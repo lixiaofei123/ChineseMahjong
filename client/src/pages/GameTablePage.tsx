@@ -10,6 +10,7 @@ import {
   TILE_LABELS,
   TileCode,
   UserProfile,
+  VoiceInvitePayload,
   WIND_NAMES,
   evaluateMcrHand,
   findWaitingTiles,
@@ -19,7 +20,7 @@ import {
 import { MahjongTile } from '../components/MahjongTile';
 import { TableVfxOverlay } from '../components/TableVfxOverlay';
 import { SettlementOverlay } from './SettlementOverlay';
-import { Bot, LogOut, MessageSquare, Send, Volume2, VolumeX } from 'lucide-react';
+import { Bot, LogOut, MessageSquare, Mic, MicOff, PhoneCall, PhoneOff, Send, Volume2, VolumeX } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 
 interface ChatBubble {
@@ -45,6 +46,17 @@ interface GameTablePageProps {
   onSetReady: (ready: boolean) => void;
   onToggleAutoManage: (enabled: boolean) => void;
   onSendChat: (text: string, phraseIndex?: number) => void;
+  voiceConnected: boolean;
+  voiceMicOn: boolean;
+  voiceSpeakerOn: boolean;
+  voiceInvite: VoiceInvitePayload | null;
+  onStartVoice: () => void;
+  onJoinVoice: () => void;
+  onDeclineVoice: () => void;
+  onLeaveVoice: () => void;
+  onEndVoice: () => void;
+  onToggleVoiceMic: () => void;
+  onToggleVoiceSpeaker: () => void;
   onMinimize: () => void;
   onLeave: () => void;
 }
@@ -142,6 +154,17 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
   onSetReady,
   onToggleAutoManage,
   onSendChat,
+  voiceConnected,
+  voiceMicOn,
+  voiceSpeakerOn,
+  voiceInvite,
+  onStartVoice,
+  onJoinVoice,
+  onDeclineVoice,
+  onLeaveVoice,
+  onEndVoice,
+  onToggleVoiceMic,
+  onToggleVoiceSpeaker,
   onMinimize,
   onLeave,
 }) => {
@@ -455,6 +478,30 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
             </div>
           )}
 
+          {/* Active Voice Call dot on avatar */}
+          {p.userId && room.voiceSession?.participantIds.includes(p.userId) && (
+            <div
+              title="正在房间语音通话中"
+              style={{
+                position: 'absolute',
+                bottom: -4,
+                right: -4,
+                width: 15,
+                height: 15,
+                borderRadius: '50%',
+                background: '#16a34a',
+                border: '1.5px solid #bbf7d0',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                boxShadow: '0 0 8px rgba(34,197,94,0.9)',
+                zIndex: 6,
+              }}
+            >
+              <Mic size={9} color="#fff" />
+            </div>
+          )}
+
           {/* Glowing 听 badge on player avatar when in Ting state */}
           {p.isTing && (
             <div
@@ -668,7 +715,126 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
           {renderMelds(room.players[topSeat])}
         </div>
 
-        <div style={{ display: 'flex', gap: 5 }}>
+        <div style={{ position: 'relative', display: 'flex', gap: 5, alignItems: 'center' }}>
+          {/* Room Voice Chat Controls (LiveKit SFU) */}
+          {(() => {
+            const vs = room.voiceSession;
+            const inVoice = Boolean(voiceConnected || (vs?.active && vs.participantIds.includes(user.id)));
+            const isVoiceHost = Boolean(vs?.active && vs.hostUserId === user.id);
+
+            if (!vs?.active) {
+              return (
+                <button
+                  onClick={onStartVoice}
+                  className="kaiji-btn-secondary"
+                  style={{ padding: '5px 8px', display: 'flex', alignItems: 'center', gap: 3 }}
+                  title="发起房间语音通话"
+                >
+                  <PhoneCall size={14} color="#4ade80" />
+                </button>
+              );
+            }
+
+            if (!inVoice) {
+              return (
+                <button
+                  onClick={onJoinVoice}
+                  className="kaiji-btn-primary"
+                  style={{
+                    position: 'relative',
+                    padding: '5px 8px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    fontSize: 11,
+                    background: 'linear-gradient(135deg, #15803d, #22c55e)',
+                    borderColor: '#bbf7d0',
+                  }}
+                  title={`加入房间语音（${vs.participantIds.length}人在麦）`}
+                >
+                  <PhoneCall size={13} color="#fff" />
+                  <span>入麦({vs.participantIds.length})</span>
+                </button>
+              );
+            }
+
+            return (
+              <>
+                <button
+                  onClick={onToggleVoiceMic}
+                  className="kaiji-btn-secondary"
+                  style={{
+                    padding: '5px 8px',
+                    borderColor: voiceMicOn ? '#4ade80' : '#ef4444',
+                    background: voiceMicOn ? 'rgba(22,163,74,0.28)' : 'rgba(220,38,38,0.28)',
+                  }}
+                  title={voiceMicOn ? '关闭麦克风' : '开启麦克风'}
+                >
+                  {voiceMicOn ? <Mic size={14} color="#4ade80" /> : <MicOff size={14} color="#f87171" />}
+                </button>
+                <button
+                  onClick={onToggleVoiceSpeaker}
+                  className="kaiji-btn-secondary"
+                  style={{
+                    padding: '5px 8px',
+                    borderColor: voiceSpeakerOn ? '#38bdf8' : '#ef4444',
+                    background: voiceSpeakerOn ? 'rgba(14,165,233,0.25)' : 'rgba(220,38,38,0.28)',
+                  }}
+                  title={voiceSpeakerOn ? '关闭语音喇叭（仅静音语音聊天）' : '开启语音喇叭'}
+                >
+                  {voiceSpeakerOn ? <Volume2 size={14} color="#38bdf8" /> : <VolumeX size={14} color="#f87171" />}
+                </button>
+                <button
+                  onClick={isVoiceHost ? onEndVoice : onLeaveVoice}
+                  className="kaiji-btn-secondary"
+                  style={{ padding: '5px 8px', borderColor: '#f87171', background: 'rgba(185,28,28,0.35)' }}
+                  title={isVoiceHost ? '结束全房语音通话' : '退出房间语音（可随时再加入）'}
+                >
+                  <PhoneOff size={14} color="#fca5a5" />
+                </button>
+              </>
+            );
+          })()}
+
+          {/* Top-right floating voice invite notification */}
+          {voiceInvite && !voiceConnected && !(room.voiceSession?.participantIds.includes(user.id)) && (
+            <div
+              className="kaiji-panel"
+              style={{
+                position: 'absolute',
+                top: '115%',
+                right: 0,
+                zIndex: 62,
+                padding: '7px 10px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                whiteSpace: 'nowrap',
+                border: '1.5px solid #4ade80',
+                boxShadow: '0 6px 22px rgba(0,0,0,0.85)',
+              }}
+            >
+              <PhoneCall size={14} color="#4ade80" />
+              <span style={{ fontSize: 12, fontWeight: 800, color: '#f8fafc' }}>
+                <b style={{ color: '#fde047' }}>{voiceInvite.hostNickname}</b> 邀请加入语音
+              </span>
+              <button
+                onClick={onJoinVoice}
+                className="kaiji-btn-primary"
+                style={{ padding: '3px 9px', fontSize: 11, background: 'linear-gradient(135deg, #15803d, #22c55e)' }}
+              >
+                同意
+              </button>
+              <button
+                onClick={onDeclineVoice}
+                className="kaiji-btn-secondary"
+                style={{ padding: '3px 8px', fontSize: 11 }}
+              >
+                拒绝
+              </button>
+            </div>
+          )}
+
           <button
             onClick={() => onToggleAutoManage(!me.isAutoManaged)}
             className={me.isAutoManaged ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}

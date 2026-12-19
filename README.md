@@ -144,6 +144,9 @@ PORT=3000 DATA_DIR=./data npm start
 | `DATA_DIR` | `/app/data` | SQLite 数据库文件（`mahjong.sqlite`）持久化目录 |
 | `JWT_SECRET` | 内置开发密钥 | **生产环境务必覆盖**，用于签发 35 天有效期的玩家/管理员 JWT |
 | `TZ` | `Asia/Shanghai` | 容器时区（用于每日签到与破产补助跨天重置） |
+| `LIVEKIT_URL` | 无（未填则关闭语音） | 开源 LiveKit SFU 语音服务公网地址（如 `wss://livekit.yourdomain.com` 或 `ws://localhost:7880`） |
+| `LIVEKIT_API_KEY` | 无 | LiveKit API Key（与 `livekit.yaml` 保持一致） |
+| `LIVEKIT_API_SECRET` | 无 | LiveKit API Secret（建议 32 位以上随机字符串，与 `livekit.yaml` 保持一致） |
 
 ### 反向代理（Nginx / WebSocket）注意项
 若前置 Nginx / Caddy / Traefik 提供 HTTPS 域名访问，请确保为 `/ws` 路径开启 WebSocket 升级头：

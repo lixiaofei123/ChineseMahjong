@@ -134,6 +134,7 @@ export interface RoomStateSnapshot {
   selfActions: SelfActionOption[];
   tingDiscardTiles: TileCode[];
   settlement: RoundSettlement | null;
+  voiceSession: VoiceSessionState | null;
 }
 
 export interface GameVfxEvent {
@@ -271,4 +272,18 @@ export interface RoomInvitePayload {
   fromNickname: string;
   fromCharacterId: CharacterId;
   rules: RoomRules;
+}
+
+export interface VoiceSessionState {
+  active: boolean;
+  hostUserId: string;
+  hostNickname: string;
+  participantIds: string[];
+}
+
+export interface VoiceInvitePayload {
+  roomCode: string;
+  hostUserId: string;
+  hostNickname: string;
+  hostCharacterId: CharacterId;
 }

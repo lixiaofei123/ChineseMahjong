@@ -10,9 +10,10 @@ import {
   RoomStateSnapshot,
   TileCode,
   UserProfile,
-  CHARACTER_MAP, CharacterId, OnlineUserSummary, RoomInvitePayload } from '@guobiao/shared';
+  CHARACTER_MAP, CharacterId, OnlineUserSummary, RoomInvitePayload, VoiceInvitePayload } from '@guobiao/shared';
 import { ApiError, apiFetch, gameSocket, getToken, setToken } from './api';
 import { soundEngine } from './audio/soundEngine';
+import { voiceClient } from './audio/voiceClient';
 import { AnnouncementBar, AnnouncementModal } from './components/AnnouncementBar';
 import { OrientationGuard } from './components/OrientationGuard';
 import { LoginPage } from './pages/LoginPage';
@@ -35,6 +36,10 @@ export const App: React.FC = () => {
   const [activeGamePrompt, setActiveGamePrompt] = useState<{ roomCode: string; roomId: string; message?: string } | null>(null);
   const [onlineUsers, setOnlineUsers] = useState<OnlineUserSummary[]>([]);
   const [pendingInvite, setPendingInvite] = useState<RoomInvitePayload | null>(null);
+  const [voiceConnected, setVoiceConnected] = useState(false);
+  const [voiceMicOn, setVoiceMicOn] = useState(true);
+  const [voiceSpeakerOn, setVoiceSpeakerOn] = useState(true);
+  const [voiceInvite, setVoiceInvite] = useState<VoiceInvitePayload | null>(null);
   const [espoirRoom, setEspoirRoom] = useState<EspoirRoomSnapshot | null>(null);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [annModalMode, setAnnModalMode] = useState<'popup' | 'center' | null>(null);
@@ -93,6 +98,16 @@ export const App: React.FC = () => {
       .finally(() => setBooting(false));
   }, []);
 
+  useEffect(() => {
+    voiceClient.setListener((st) => {
+      setVoiceConnected(st.connected);
+      setVoiceMicOn(st.micEnabled);
+      setVoiceSpeakerOn(st.speakerEnabled);
+      if (st.error) showToast(st.error);
+    });
+    return () => voiceClient.setListener(null);
+  }, []);
+
   // Subscribe to WebSocket events
   useEffect(() => {
     const unsub = gameSocket.subscribe((event, payload) => {
@@ -131,6 +146,8 @@ export const App: React.FC = () => {
         setRoom(null);
         setActiveGamePrompt(null);
         setActiveVfx(null);
+        setVoiceInvite(null);
+        voiceClient.disconnect().catch(() => {});
         refreshProfile();
         const reason = (payload as { reason?: string })?.reason;
         if (reason) showToast(reason);
@@ -179,6 +196,19 @@ export const App: React.FC = () => {
       } else if (event === 'room:invite_declined') {
         const nick = (payload as { nickname?: string })?.nickname || '对方';
         showToast(`${nick} 婉拒了你的房间邀请`);
+      } else if (event === 'voice:invite') {
+        setVoiceInvite(payload as VoiceInvitePayload);
+      } else if (event === 'voice:token') {
+        const data = payload as { url: string; token: string; roomName: string };
+        setVoiceInvite(null);
+        voiceClient.connect(data.url, data.token).catch(() => {
+          gameSocket.send('voice:leave');
+        });
+      } else if (event === 'voice:ended') {
+        const reason = (payload as { reason?: string })?.reason || '房间语音已结束';
+        setVoiceInvite(null);
+        voiceClient.disconnect().catch(() => {});
+        showToast(reason);
       } else if (event === 'system:announcement') {
         const ann = payload as AnnouncementItem;
         setAnnouncements((prev) => [ann, ...prev.filter((a) => a.id !== ann.id)]);
@@ -204,6 +234,8 @@ export const App: React.FC = () => {
   };
 
   const handleLogout = () => {
+    voiceClient.disconnect().catch(() => {});
+    setVoiceInvite(null);
     gameSocket.disconnect();
     setToken(null);
     setUser(null);
@@ -396,8 +428,38 @@ export const App: React.FC = () => {
             onSetReady={(ready: boolean) => gameSocket.send('game:set_ready', { ready })}
             onToggleAutoManage={(enabled: boolean) => gameSocket.send('game:auto_manage', { enabled })}
             onSendChat={(text: string, phraseIndex?: number) => gameSocket.send('game:chat', { text, phraseIndex })}
+            voiceConnected={voiceConnected}
+            voiceMicOn={voiceMicOn}
+            voiceSpeakerOn={voiceSpeakerOn}
+            voiceInvite={voiceInvite}
+            onStartVoice={() => gameSocket.send('voice:start')}
+            onJoinVoice={() => {
+              setVoiceInvite(null);
+              gameSocket.send('voice:join');
+            }}
+            onDeclineVoice={() => {
+              setVoiceInvite(null);
+              gameSocket.send('voice:decline');
+            }}
+            onLeaveVoice={() => {
+              voiceClient.disconnect().catch(() => {});
+              gameSocket.send('voice:leave');
+            }}
+            onEndVoice={() => {
+              voiceClient.disconnect().catch(() => {});
+              gameSocket.send('voice:end');
+            }}
+            onToggleVoiceMic={() => {
+              voiceClient.setMicEnabled(!voiceMicOn);
+            }}
+            onToggleVoiceSpeaker={() => {
+              voiceClient.setSpeakerEnabled(!voiceSpeakerOn);
+            }}
             onMinimize={() => gameSocket.send('room:minimize')}
-            onLeave={() => gameSocket.send('room:leave')}
+            onLeave={() => {
+              voiceClient.disconnect().catch(() => {});
+              gameSocket.send('room:leave');
+            }}
           />
         )
       ) : screen === 'stats' ? (

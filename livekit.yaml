@@ -1,0 +1,11 @@
+port: 7880
+rtc:
+  tcp_port: 7881
+  port_range_start: 50000
+  port_range_end: 50100
+  use_external_ip: true
+keys:
+  # 生产环境请与 docker-compose.yml 中的 LIVEKIT_API_KEY / LIVEKIT_API_SECRET 保持一致并替换为强随机密钥
+  mahjong_lk_key: mahjong_livekit_secret_please_change_32chars_min
+logging:
+  level: info

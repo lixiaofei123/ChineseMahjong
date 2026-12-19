@@ -85,6 +85,7 @@ export class MahjongRoom {
   public turnDeadlineMs = 0;
   public lastDiscard: { seatIndex: number; tile: TileCode } | null = null;
   public settlement: RoundSettlement | null = null;
+  public voiceSession: { hostUserId: string; hostNickname: string; participantIds: Set<string> } | null = null;
   public lastActivityAt = Date.now();
 
   private pendingClaimsBySeat = new Map<number, PendingClaimOption[]>();
@@ -289,7 +290,64 @@ export class MahjongRoom {
     return { ok: true };
   }
 
+  public startVoiceSession(userId: string, nickname: string): { ok: boolean; alreadyActive?: boolean; error?: string } {
+    if (this.findSeatByUserId(userId) === -1) return { ok: false, error: '你不在此房间中' };
+    if (this.voiceSession) {
+      this.voiceSession.participantIds.add(userId);
+      return { ok: true, alreadyActive: true };
+    }
+    this.voiceSession = {
+      hostUserId: userId,
+      hostNickname: nickname,
+      participantIds: new Set([userId]),
+    };
+    return { ok: true, alreadyActive: false };
+  }
+
+  public joinVoiceSession(userId: string): { ok: boolean; error?: string } {
+    if (this.findSeatByUserId(userId) === -1) return { ok: false, error: '你不在此房间中' };
+    if (!this.voiceSession) return { ok: false, error: '当前房间未开启语音会话' };
+    this.voiceSession.participantIds.add(userId);
+    return { ok: true };
+  }
+
+  public leaveVoiceSession(userId: string): { ended: boolean; affectedUserIds: string[] } {
+    if (!this.voiceSession) return { ended: false, affectedUserIds: [] };
+    this.voiceSession.participantIds.delete(userId);
+    if (this.voiceSession.hostUserId === userId || this.voiceSession.participantIds.size === 0) {
+      const affected = Array.from(this.voiceSession.participantIds);
+      this.voiceSession = null;
+      return { ended: true, affectedUserIds: affected };
+    }
+    return { ended: false, affectedUserIds: [] };
+  }
+
+  public endVoiceSession(userId: string): { ok: boolean; affectedUserIds?: string[]; error?: string } {
+    if (!this.voiceSession) return { ok: true, affectedUserIds: [] };
+    if (this.voiceSession.hostUserId !== userId) {
+      return { ok: false, error: '只有语音发起人可以结束整个语音会话' };
+    }
+    const affected = Array.from(this.voiceSession.participantIds);
+    this.voiceSession = null;
+    return { ok: true, affectedUserIds: affected };
+  }
+
+  private cleanupVoiceOnPlayerExit(userId: string, reason: string): void {
+    if (!this.voiceSession) return;
+    const wasIn = this.voiceSession.participantIds.has(userId) || this.voiceSession.hostUserId === userId;
+    if (!wasIn) return;
+    const res = this.leaveVoiceSession(userId);
+    if (res.ended) {
+      for (const s of this.seats) {
+        if (s.userId && s.connected) {
+          this.broadcaster.sendToUser(s.userId, 'voice:ended', { reason });
+        }
+      }
+    }
+  }
+
   public leavePlayer(userId: string): boolean {
+    this.cleanupVoiceOnPlayerExit(userId, '语音发起人已离开房间，语音会话结束');
     const idx = this.findSeatByUserId(userId);
     if (idx === -1) return false;
     const seat = this.seats[idx];
@@ -323,6 +381,7 @@ export class MahjongRoom {
   }
 
   public handleDisconnect(userId: string): void {
+    this.cleanupVoiceOnPlayerExit(userId, '语音发起人已断线，语音会话结束');
     const idx = this.findSeatByUserId(userId);
     if (idx === -1) return;
     const seat = this.seats[idx];
@@ -1579,6 +1638,14 @@ export class MahjongRoom {
       selfActions: this.getSelfActions(viewerSeat),
       tingDiscardTiles: this.getTingDiscardTiles(viewerSeat),
       settlement: this.settlement,
+      voiceSession: this.voiceSession
+        ? {
+            active: true,
+            hostUserId: this.voiceSession.hostUserId,
+            hostNickname: this.voiceSession.hostNickname,
+            participantIds: Array.from(this.voiceSession.participantIds),
+          }
+        : null,
     };
   }
 
@@ -1634,6 +1701,14 @@ export class MahjongRoom {
 
   public dissolve(reason: string): void {
     this.clearTimers();
+    if (this.voiceSession) {
+      this.voiceSession = null;
+      for (const s of this.seats) {
+        if (s.userId && s.connected) {
+          this.broadcaster.sendToUser(s.userId, 'voice:ended', { reason: '房间已解散，语音会话自动终止' });
+        }
+      }
+    }
     for (const s of this.seats) {
       if (s.disconnectTimer) {
         clearTimeout(s.disconnectTimer);

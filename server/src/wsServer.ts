@@ -15,6 +15,7 @@ import { RoomManager } from './game/roomManager';
 import { EspoirManager } from './game/espoirManager';
 import { RoomBroadcaster } from './game/mahjongRoom';
 import { queryOne } from './db';
+import { createLiveKitJoinToken } from './voice/livekitToken';
 
 interface ClientConn {
   ws: WebSocket;
@@ -392,6 +393,117 @@ export class GameWsServer {
         const room = this.roomManager.getRoomForUser(userId);
         if (!room) return;
         room.setAutoManage(userId, Boolean(payload.enabled));
+        break;
+      }
+      case 'voice:start': {
+        const room = this.roomManager.getRoomForUser(userId);
+        if (!room) {
+          this.sendRaw(conn.ws, 'error', { message: '你当前不在麻将房间内' });
+          break;
+        }
+        const roomName = `mahjong_${room.roomId}`;
+        createLiveKitJoinToken({ roomName, userId: profile.id, nickname: profile.nickname })
+          .then((tokRes) => {
+            if (!tokRes.ok) {
+              this.sendRaw(conn.ws, 'error', { message: tokRes.error });
+              return;
+            }
+            const started = room.startVoiceSession(profile.id, profile.nickname);
+            if (!started.ok) {
+              this.sendRaw(conn.ws, 'error', { message: started.error });
+              return;
+            }
+            this.sendRaw(conn.ws, 'voice:token', {
+              url: tokRes.url,
+              token: tokRes.token,
+              roomName: tokRes.roomName,
+            });
+            if (!started.alreadyActive) {
+              // Invite all other online human players in the same room
+              for (const s of room.seats) {
+                if (s.userId && s.userId !== profile.id && s.connected) {
+                  this.sendToUser(s.userId, 'voice:invite', {
+                    roomCode: room.roomCode,
+                    hostUserId: profile.id,
+                    hostNickname: profile.nickname,
+                    hostCharacterId: profile.equippedCharacter,
+                  });
+                }
+              }
+            }
+            room.syncAll();
+          })
+          .catch(() => {
+            this.sendRaw(conn.ws, 'error', { message: '签发语音凭证失败' });
+          });
+        break;
+      }
+      case 'voice:join': {
+        const room = this.roomManager.getRoomForUser(userId);
+        if (!room) {
+          this.sendRaw(conn.ws, 'error', { message: '你当前不在麻将房间内' });
+          break;
+        }
+        const joined = room.joinVoiceSession(profile.id);
+        if (!joined.ok) {
+          this.sendRaw(conn.ws, 'error', { message: joined.error });
+          break;
+        }
+        const roomName = `mahjong_${room.roomId}`;
+        createLiveKitJoinToken({ roomName, userId: profile.id, nickname: profile.nickname })
+          .then((tokRes) => {
+            if (!tokRes.ok) {
+              room.leaveVoiceSession(profile.id);
+              this.sendRaw(conn.ws, 'error', { message: tokRes.error });
+              room.syncAll();
+              return;
+            }
+            this.sendRaw(conn.ws, 'voice:token', {
+              url: tokRes.url,
+              token: tokRes.token,
+              roomName: tokRes.roomName,
+            });
+            room.syncAll();
+          })
+          .catch(() => {
+            room.leaveVoiceSession(profile.id);
+            this.sendRaw(conn.ws, 'error', { message: '签发语音凭证失败' });
+            room.syncAll();
+          });
+        break;
+      }
+      case 'voice:decline': {
+        // Client dismisses invite toast and retains top-right rejoin icon
+        break;
+      }
+      case 'voice:leave': {
+        const room = this.roomManager.getRoomForUser(userId);
+        if (!room) break;
+        const res = room.leaveVoiceSession(userId);
+        if (res.ended) {
+          for (const s of room.seats) {
+            if (s.userId && s.connected) {
+              this.sendToUser(s.userId, 'voice:ended', { reason: '房间语音通话已结束' });
+            }
+          }
+        }
+        room.syncAll();
+        break;
+      }
+      case 'voice:end': {
+        const room = this.roomManager.getRoomForUser(userId);
+        if (!room) break;
+        const res = room.endVoiceSession(userId);
+        if (!res.ok) {
+          this.sendRaw(conn.ws, 'error', { message: res.error });
+          break;
+        }
+        for (const s of room.seats) {
+          if (s.userId && s.connected) {
+            this.sendToUser(s.userId, 'voice:ended', { reason: `${profile.nickname} 已关闭房间语音` });
+          }
+        }
+        room.syncAll();
         break;
       }
       case 'game:chat': {

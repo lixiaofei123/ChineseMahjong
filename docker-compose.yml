@@ -11,5 +11,23 @@ services:
       - DATA_DIR=/app/data
       - TZ=Asia/Shanghai
       - JWT_SECRET=please-change-this-to-a-strong-random-secret
+      # 开源 LiveKit SFU 房间语音配置（前端通过 HTTPS 域名访问时请改为 wss://你的livekit域名）
+      - LIVEKIT_URL=ws://localhost:7880
+      - LIVEKIT_API_KEY=mahjong_lk_key
+      - LIVEKIT_API_SECRET=mahjong_livekit_secret_please_change_32chars_min
     volumes:
       - ./data:/app/data
+    depends_on:
+      - livekit
+
+  livekit:
+    image: livekit/livekit-server:latest
+    container_name: chinese-mahjong-livekit
+    restart: always
+    command: --config /etc/livekit.yaml
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "50000-50100:50000-50100/udp"
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
