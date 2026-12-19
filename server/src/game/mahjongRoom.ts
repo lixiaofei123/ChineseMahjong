@@ -1444,15 +1444,13 @@ export class MahjongRoom {
       finalCoins: this.seats.map((s) => s.coins),
       bankruptcyEvents: [],
       isMatchOver,
-      nextRoundCountdownSec: isMatchOver ? 0 : 15,
+      nextRoundCountdownSec: 0,
     };
-    this.syncAll();
 
-    if (!isMatchOver) {
-      this.nextRoundTimer = setTimeout(() => {
-        if (this.status === 'round_end') this.startNextHand();
-      }, 15000);
+    for (const s of this.seats) {
+      s.ready = s.isBot;
     }
+    this.syncAll();
   }
 
   private saveMatchRecord(data: {
