@@ -134,6 +134,7 @@ export interface RoomStateSnapshot {
   selfActions: SelfActionOption[];
   tingDiscardTiles: TileCode[];
   settlement: RoundSettlement | null;
+  voiceEnabled: boolean;
   voiceSession: VoiceSessionState | null;
 }
 
@@ -177,6 +178,9 @@ export interface SystemConfig {
   maintenanceMode: boolean;
   maintenanceMessage: string;
   characterPrices: Record<CharacterId, number>;
+  livekitUrl: string;
+  livekitApiKey: string;
+  livekitApiSecret: string;
 }
 
 export interface UserProfile {
@@ -267,11 +271,12 @@ export interface OnlineUserSummary {
 }
 
 export interface RoomInvitePayload {
+  gameType?: 'mahjong' | 'espoir';
   roomCode: string;
   fromUserId: string;
   fromNickname: string;
   fromCharacterId: CharacterId;
-  rules: RoomRules;
+  rules?: RoomRules;
 }
 
 export interface VoiceSessionState {

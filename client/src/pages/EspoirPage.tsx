@@ -2,11 +2,12 @@ import React, { useEffect, useState } from 'react';
 import {
   CHARACTER_MAP,
   EspoirRoomSnapshot,
+  OnlineUserSummary,
   RpsCard,
   UserProfile,
 } from '@guobiao/shared';
 import { soundEngine } from '../audio/soundEngine';
-import { ArrowLeft, Bot, CheckCircle2, Coins, Copy, Play, ShieldAlert, Star, X } from 'lucide-react';
+import { ArrowLeft, Bot, CheckCircle2, Coins, Copy, Play, RefreshCw, ShieldAlert, Star, UserPlus, X } from 'lucide-react';
 
 interface EspoirPageProps {
   user: UserProfile;
@@ -19,6 +20,9 @@ interface EspoirPageProps {
   onPlaceCard: (card: RpsCard) => void;
   onCheck: () => void;
   onLeave: () => void;
+  onlineUsers: OnlineUserSummary[];
+  onRequestOnlineUsers: () => void;
+  onInviteUser: (targetUserId: string) => void;
   onBackToLobby: () => void;
 }
 
@@ -39,9 +43,14 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
   onPlaceCard,
   onCheck,
   onLeave,
+  onlineUsers,
+  onRequestOnlineUsers,
+  onInviteUser,
   onBackToLobby,
 }) => {
   const [joinCode, setJoinCode] = useState('');
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [invitedIds, setInvitedIds] = useState<Set<string>>(new Set());
   const [copied, setCopied] = useState(false);
 
   // Card-flip sound on reveal start (2s flip phase)
@@ -167,13 +176,25 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
               <>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontWeight: 900, fontSize: 16, color: '#fde047' }}>房号 {room.roomCode}</span>
-                  <button
-                    onClick={() => copyCode(room.roomCode)}
-                    className="kaiji-btn-secondary"
-                    style={{ padding: '4px 10px', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}
-                  >
-                    <Copy size={12} /> {copied ? '已复制' : '复制房号'}
-                  </button>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      onClick={() => {
+                        setInviteOpen(true);
+                        onRequestOnlineUsers();
+                      }}
+                      className="kaiji-btn-primary"
+                      style={{ padding: '4px 10px', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}
+                    >
+                      <UserPlus size={12} /> 邀请好友
+                    </button>
+                    <button
+                      onClick={() => copyCode(room.roomCode)}
+                      className="kaiji-btn-secondary"
+                      style={{ padding: '4px 10px', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}
+                    >
+                      <Copy size={12} /> {copied ? '已复制' : '复制房号'}
+                    </button>
+                  </div>
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -295,6 +316,105 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Espoir Online Friends Invite Modal */}
+        {inviteOpen && room && (
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 85,
+              background: 'rgba(5,6,12,0.82)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 16,
+            }}
+          >
+            <div className="kaiji-panel" style={{ width: 440, maxWidth: '94vw', maxHeight: '84vh', padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(251,191,36,0.28)', paddingBottom: 8 }}>
+                <div style={{ fontSize: 15, fontWeight: 900, color: '#fde047', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <UserPlus size={15} />
+                  <span>邀请在线好友加入希望之船（房号 {room.roomCode}）</span>
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    onClick={onRequestOnlineUsers}
+                    className="kaiji-btn-secondary"
+                    style={{ padding: '4px 8px', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}
+                  >
+                    <RefreshCw size={12} /> 刷新
+                  </button>
+                  <button
+                    onClick={() => setInviteOpen(false)}
+                    style={{ background: 'none', border: 'none', color: '#cbd5e1', cursor: 'pointer', padding: 4 }}
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ flex: 1, minHeight: 110, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {onlineUsers.length === 0 ? (
+                  <div style={{ textAlign: 'center', color: '#94a3b8', fontSize: 13, padding: '24px 0' }}>
+                    当前暂无其他在线玩家，可点击空位「加入 AI 对手」直接测试。
+                  </div>
+                ) : (
+                  onlineUsers.map((u) => {
+                    const uc = CHARACTER_MAP[u.characterId] || CHARACTER_MAP.kaiji;
+                    const canInvite = u.status !== 'in_game';
+                    const sent = invitedIds.has(u.userId);
+                    const statusLabel = u.status === 'idle' ? '在线空闲' : u.status === 'in_room' ? '房间中' : '游戏中';
+                    const statusColor = u.status === 'idle' ? '#4ade80' : u.status === 'in_room' ? '#fbbf24' : '#f87171';
+                    return (
+                      <div
+                        key={u.userId}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          padding: '8px 10px',
+                          borderRadius: 6,
+                          background: 'rgba(15,23,42,0.82)',
+                          border: '1px solid rgba(251,191,36,0.22)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <img
+                            src={uc.avatarUrl}
+                            alt={uc.name}
+                            style={{ width: 36, height: 36, objectFit: 'cover', objectPosition: 'top', borderRadius: 4, border: `1.5px solid ${uc.accentColor}` }}
+                          />
+                          <div>
+                            <div style={{ fontWeight: 900, fontSize: 13, color: '#fff', display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <span>{u.nickname}</span>
+                              <span style={{ fontSize: 10, color: statusColor, border: `1px solid ${statusColor}`, borderRadius: 4, padding: '0 4px' }}>
+                                {statusLabel}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: 11, color: '#fbbf24' }}>金币 {u.coins.toLocaleString()}</div>
+                          </div>
+                        </div>
+                        <button
+                          disabled={!canInvite || sent}
+                          onClick={() => {
+                            onInviteUser(u.userId);
+                            setInvitedIds((prev) => new Set(prev).add(u.userId));
+                          }}
+                          className={canInvite && !sent ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
+                          style={{ padding: '5px 12px', fontSize: 12, opacity: canInvite && !sent ? 1 : 0.55 }}
+                        >
+                          {!canInvite ? '游戏中' : sent ? '已邀请' : '邀请'}
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }

@@ -740,8 +740,8 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
         </div>
 
         <div style={{ position: 'relative', display: 'flex', gap: 5, alignItems: 'center' }}>
-          {/* Room Voice Chat Controls (LiveKit SFU) */}
-          {(() => {
+          {/* Room Voice Chat Controls (LiveKit SFU — hidden when Admin has not configured LiveKit!) */}
+          {room.voiceEnabled && (() => {
             const vs = room.voiceSession;
             const inVoice = Boolean(voiceConnected || (vs?.active && vs.participantIds.includes(user.id)));
             const isVoiceHost = Boolean(vs?.active && vs.hostUserId === user.id);
@@ -821,7 +821,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
           })()}
 
           {/* Top-right floating voice invite notification */}
-          {voiceInvite && !voiceConnected && !(room.voiceSession?.participantIds.includes(user.id)) && (
+          {room.voiceEnabled && voiceInvite && !voiceConnected && !(room.voiceSession?.participantIds.includes(user.id)) && (
             <div
               className="kaiji-panel"
               style={{

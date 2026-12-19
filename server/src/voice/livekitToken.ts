@@ -1,4 +1,5 @@
 import { AccessToken } from 'livekit-server-sdk';
+import { getSystemConfig } from '../db';
 
 export interface LiveKitConfig {
   url: string;
@@ -6,12 +7,18 @@ export interface LiveKitConfig {
   apiSecret: string;
 }
 
+/** Read LiveKit SFU config dynamically from Admin system_config in SQLite */
 export function getLiveKitConfig(): LiveKitConfig | null {
-  const url = (process.env.LIVEKIT_URL || '').trim();
-  const apiKey = (process.env.LIVEKIT_API_KEY || '').trim();
-  const apiSecret = (process.env.LIVEKIT_API_SECRET || '').trim();
+  const cfg = getSystemConfig();
+  const url = (cfg.livekitUrl || '').trim();
+  const apiKey = (cfg.livekitApiKey || '').trim();
+  const apiSecret = (cfg.livekitApiSecret || '').trim();
   if (!url || !apiKey || !apiSecret) return null;
   return { url, apiKey, apiSecret };
+}
+
+export function isLiveKitConfigured(): boolean {
+  return getLiveKitConfig() !== null;
 }
 
 export async function createLiveKitJoinToken(params: {
@@ -23,7 +30,7 @@ export async function createLiveKitJoinToken(params: {
   if (!cfg) {
     return {
       ok: false,
-      error: '服务端尚未配置开源语音服务（LIVEKIT_URL / LIVEKIT_API_KEY / LIVEKIT_API_SECRET）',
+      error: '管理员尚未在后台配置 LiveKit 语音服务，暂无法开启语音',
     };
   }
 

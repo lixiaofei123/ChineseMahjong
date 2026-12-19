@@ -331,6 +331,9 @@ export function getSystemConfig(): SystemConfig {
     maintenanceMode: map.get('maintenanceMode') === 'true',
     maintenanceMessage: map.get('maintenanceMessage') || '系统维护中，请稍后再试。',
     characterPrices,
+    livekitUrl: (map.get('livekitUrl') || '').trim(),
+    livekitApiKey: (map.get('livekitApiKey') || '').trim(),
+    livekitApiSecret: (map.get('livekitApiSecret') || '').trim(),
   };
 }
 
@@ -344,6 +347,9 @@ export function updateSystemConfig(patch: Partial<SystemConfig>): SystemConfig {
   if (patch.maintenanceMode !== undefined) entries.push(['maintenanceMode', patch.maintenanceMode ? 'true' : 'false']);
   if (patch.maintenanceMessage !== undefined) entries.push(['maintenanceMessage', String(patch.maintenanceMessage)]);
   if (patch.characterPrices !== undefined) entries.push(['characterPrices', JSON.stringify(patch.characterPrices)]);
+  if (patch.livekitUrl !== undefined) entries.push(['livekitUrl', String(patch.livekitUrl).trim()]);
+  if (patch.livekitApiKey !== undefined) entries.push(['livekitApiKey', String(patch.livekitApiKey).trim()]);
+  if (patch.livekitApiSecret !== undefined) entries.push(['livekitApiSecret', String(patch.livekitApiSecret).trim()]);
 
   for (const [k, v] of entries) {
     runSql(

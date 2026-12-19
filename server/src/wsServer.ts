@@ -417,6 +417,7 @@ export class GameWsServer {
           break;
         }
         this.sendToUser(targetId, 'room:invite_received', {
+          gameType: 'mahjong',
           roomCode: room.roomCode,
           fromUserId: profile.id,
           fromNickname: profile.nickname,
@@ -426,13 +427,57 @@ export class GameWsServer {
         this.sendRaw(conn.ws, 'room:invite_sent', { targetUserId: targetId });
         break;
       }
+      case 'espoir:invite': {
+        const er = this.espoirManager.getRoomForUser(userId);
+        if (!er || er.status !== 'waiting') {
+          this.sendRaw(conn.ws, 'error', { message: '只有在等待中的希望之船房间内才能邀请好友' });
+          break;
+        }
+        const targetId = String(payload.targetUserId || '');
+        if (!targetId || targetId === userId) break;
+        const targetConn = this.clientsByUserId.get(targetId);
+        if (!targetConn || targetConn.ws.readyState !== WebSocket.OPEN) {
+          this.sendRaw(conn.ws, 'error', { message: '对方当前不在线' });
+          break;
+        }
+        const targetStatus = this.getUserPresenceStatus(targetId);
+        if (targetStatus === 'in_game') {
+          this.sendRaw(conn.ws, 'error', { message: '对方正在游戏中，暂时无法邀请' });
+          break;
+        }
+        this.sendToUser(targetId, 'room:invite_received', {
+          gameType: 'espoir',
+          roomCode: er.roomCode,
+          fromUserId: profile.id,
+          fromNickname: profile.nickname,
+          fromCharacterId: profile.equippedCharacter,
+        });
+        this.sendRaw(conn.ws, 'room:invite_sent', { targetUserId: targetId });
+        break;
+      }
       case 'room:invite_response': {
+        const gameType = payload.gameType === 'espoir' ? 'espoir' : 'mahjong';
         const roomCode = String(payload.roomCode || '');
         const accept = Boolean(payload.accept);
         const fromUserId = String(payload.fromUserId || '');
         if (!accept) {
           if (fromUserId) {
             this.sendToUser(fromUserId, 'room:invite_declined', { nickname: profile.nickname });
+          }
+          break;
+        }
+        if (gameType === 'espoir') {
+          const eres = this.espoirManager.joinByCode(
+            {
+              id: profile.id,
+              nickname: profile.nickname,
+              characterId: profile.equippedCharacter,
+              coins: profile.coins,
+            },
+            roomCode
+          );
+          if (!eres.ok) {
+            this.sendRaw(conn.ws, 'error', { message: eres.error || '加入希望之船房间失败' });
           }
           break;
         }

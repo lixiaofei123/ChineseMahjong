@@ -651,6 +651,57 @@ export const App: React.FC = () => {
               />
             </div>
 
+            <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: 14, fontWeight: 800, color: '#0f172a' }}>房间语音服务配置（开源 LiveKit SFU）</span>
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 800,
+                    padding: '2px 8px',
+                    borderRadius: 999,
+                    background: config.livekitUrl && config.livekitApiKey && config.livekitApiSecret ? '#dcfce7' : '#f1f5f9',
+                    color: config.livekitUrl && config.livekitApiKey && config.livekitApiSecret ? '#166534' : '#64748b',
+                  }}
+                >
+                  {config.livekitUrl && config.livekitApiKey && config.livekitApiSecret ? '已配置 · 牌桌显示语音按钮' : '未配置 · 牌桌隐藏语音按钮'}
+                </span>
+              </div>
+              <div style={{ fontSize: 12, color: '#64748b' }}>
+                填写完整并保存后，麻将牌桌右上角才会显示发起语音按钮；留空则自动隐藏。
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700, gridColumn: '1 / -1' }}>
+                  <span>LiveKit 公网 WebSocket 地址（例如 wss://livekit.lixf.ink）</span>
+                  <input
+                    value={config.livekitUrl || ''}
+                    onChange={(e) => setConfig({ ...config, livekitUrl: e.target.value })}
+                    placeholder="wss://livekit.lixf.ink"
+                    style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}
+                  />
+                </label>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700 }}>
+                  <span>LiveKit API Key</span>
+                  <input
+                    value={config.livekitApiKey || ''}
+                    onChange={(e) => setConfig({ ...config, livekitApiKey: e.target.value })}
+                    placeholder="mahjong_lk_key"
+                    style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}
+                  />
+                </label>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700 }}>
+                  <span>LiveKit API Secret</span>
+                  <input
+                    type="password"
+                    value={config.livekitApiSecret || ''}
+                    onChange={(e) => setConfig({ ...config, livekitApiSecret: e.target.value })}
+                    placeholder="与服务器 /var/lib/livekit/livekit.yaml 中一致"
+                    style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}
+                  />
+                </label>
+              </div>
+            </div>
+
             <button
               onClick={async () => {
                 const res = await adminFetch<{ config: SystemConfig }>('/api/admin/config', {

@@ -308,7 +308,9 @@ export const App: React.FC = () => {
           }}
         >
           <div className="kaiji-panel" style={{ width: 400, maxWidth: '92vw', padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ fontSize: 18, fontWeight: 900, color: '#fde047' }}>收到麻将房邀请</div>
+            <div style={{ fontSize: 18, fontWeight: 900, color: '#fde047' }}>
+              {pendingInvite.gameType === 'espoir' ? '收到希望之船房邀请' : '收到麻将房邀请'}
+            </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <img
                 src={(CHARACTER_MAP[pendingInvite.fromCharacterId] || CHARACTER_MAP.kaiji).avatarUrl}
@@ -318,7 +320,11 @@ export const App: React.FC = () => {
               <div style={{ fontSize: 13, color: '#e2e8f0', lineHeight: 1.55 }}>
                 <b style={{ color: '#fef08a' }}>{pendingInvite.fromNickname}</b> 邀请你加入房间 <b style={{ color: '#38bdf8' }}>{pendingInvite.roomCode}</b>
                 <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>
-                  规则：{pendingInvite.rules.minFan}番起胡 · 底分{pendingInvite.rules.baseBet} · {pendingInvite.rules.turnTimeoutSec}秒思考
+                  {pendingInvite.gameType === 'espoir'
+                    ? '希望之船 · 12张限定猜拳（需 ≥ 3,000 金币换 3 颗星）'
+                    : pendingInvite.rules
+                      ? `规则：${pendingInvite.rules.minFan}番起胡 · 底分${pendingInvite.rules.baseBet} · ${pendingInvite.rules.turnTimeoutSec}秒思考`
+                      : '国标麻将房间'}
                 </div>
               </div>
             </div>
@@ -326,6 +332,7 @@ export const App: React.FC = () => {
               <button
                 onClick={() => {
                   gameSocket.send('room:invite_response', {
+                    gameType: pendingInvite.gameType || 'mahjong',
                     roomCode: pendingInvite.roomCode,
                     accept: true,
                     fromUserId: pendingInvite.fromUserId,
@@ -340,6 +347,7 @@ export const App: React.FC = () => {
               <button
                 onClick={() => {
                   gameSocket.send('room:invite_response', {
+                    gameType: pendingInvite.gameType || 'mahjong',
                     roomCode: pendingInvite.roomCode,
                     accept: false,
                     fromUserId: pendingInvite.fromUserId,
@@ -502,6 +510,9 @@ export const App: React.FC = () => {
           onPlaceCard={(card: RpsCard) => gameSocket.send('espoir:place_card', { card })}
           onCheck={() => gameSocket.send('espoir:check')}
           onLeave={() => gameSocket.send('espoir:leave')}
+          onlineUsers={onlineUsers}
+          onRequestOnlineUsers={() => gameSocket.send('social:online_users')}
+          onInviteUser={(targetUserId: string) => gameSocket.send('espoir:invite', { targetUserId })}
           onBackToLobby={() => {
             setEspoirRoom(null);
             setScreen('lobby');

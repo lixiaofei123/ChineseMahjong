@@ -18,7 +18,27 @@ main:
             username: $REMOTE_USERNAME
             key: $PRIVATE_KEY
             script: |
-              sudo mkdir -p /var/lib/chinese-mahjong
+              sudo mkdir -p /var/lib/chinese-mahjong /var/lib/livekit
+              if [ ! -f /var/lib/livekit/livekit.yaml ]; then
+                LK_SECRET=$(cat /proc/sys/kernel/random/uuid | tr -d '-')$(cat /proc/sys/kernel/random/uuid | tr -d '-' | cut -c1-8)
+                sudo tee /var/lib/livekit/livekit.yaml > /dev/null << YAML_EOF
+              port: 7880
+              rtc:
+                tcp_port: 7881
+                port_range_start: 50000
+                port_range_end: 50100
+                use_external_ip: true
+              keys:
+                mahjong_lk_key: ${LK_SECRET}
+              logging:
+                level: info
+              YAML_EOF
+                echo "Initialized /var/lib/livekit/livekit.yaml"
+              fi
+              sudo docker pull docker.cnb.cool/xiaofei/docker-sync/livekit-livekit-server:latest_amd64
+              sudo docker stop livekit || true
+              sudo docker rm livekit || true
+              sudo docker run -d --restart always --name livekit --network mynetwork -p 7881:7881/tcp -p 50000-50100:50000-50100/udp -v /var/lib/livekit/livekit.yaml:/etc/livekit.yaml:ro -e "VIRTUAL_HOST=livekit.lixf.ink" -e "VIRTUAL_PORT=7880" -e "LETSENCRYPT_HOST=livekit.lixf.ink" docker.cnb.cool/xiaofei/docker-sync/livekit-livekit-server:latest_amd64 --config /etc/livekit.yaml
               sudo docker pull ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:${CNB_BRANCH}
               sudo docker stop majiang || true
               sudo docker rm majiang || true

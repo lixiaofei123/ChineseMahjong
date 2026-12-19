@@ -1,3 +1,4 @@
+import { isLiveKitConfigured } from '../voice/livekitToken';
 import { v4 as uuidv4 } from 'uuid';
 import {
   AI_DIFFICULTY_LABELS,
@@ -1675,6 +1676,7 @@ export class MahjongRoom {
       selfActions: this.getSelfActions(viewerSeat),
       tingDiscardTiles: this.getTingDiscardTiles(viewerSeat),
       settlement: this.settlement,
+      voiceEnabled: isLiveKitConfigured(),
       voiceSession: this.voiceSession
         ? {
             active: true,
