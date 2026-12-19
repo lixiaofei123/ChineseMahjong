@@ -8,6 +8,7 @@ import {
   VoiceInvitePayload,
 } from '@guobiao/shared';
 import { soundEngine } from '../audio/soundEngine';
+import { ConfirmModal } from '../components/ConfirmModal';
 import { ArrowLeft, Bot, CheckCircle2, Coins, Copy, Mic, MicOff, PhoneCall, PhoneOff, Play, RefreshCw, ShieldAlert, Star, UserPlus, Volume2, VolumeX, X } from 'lucide-react';
 
 interface EspoirPageProps {
@@ -74,6 +75,7 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
   const [joinCode, setJoinCode] = useState('');
   const [inviteOpen, setInviteOpen] = useState(false);
   const [forfeitConfirmOpen, setForfeitConfirmOpen] = useState(false);
+  const [endVoiceConfirmOpen, setEndVoiceConfirmOpen] = useState(false);
   const [invitedIds, setInvitedIds] = useState<Set<string>>(new Set());
   const [copied, setCopied] = useState(false);
 
@@ -533,6 +535,20 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
         </div>
       )}
 
+      {endVoiceConfirmOpen && (
+        <ConfirmModal
+          title="结束全房语音？"
+          message="你是本次语音发起人，确认后将结束当前希望之船房间的语音通话。"
+          confirmLabel="结束全房语音"
+          danger
+          onCancel={() => setEndVoiceConfirmOpen(false)}
+          onConfirm={() => {
+            setEndVoiceConfirmOpen(false);
+            onEndVoice();
+          }}
+        />
+      )}
+
       {/* Top-Right Espoir Voice Controls (LiveKit SFU — hidden when unconfigured) */}
       <div style={{ position: 'absolute', top: 30, right: 'max(20px, env(safe-area-inset-right))', zIndex: 25, display: 'flex', gap: 6, alignItems: 'center' }}>
         {room.voiceEnabled && (() => {
@@ -561,7 +577,7 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
               <button onClick={onToggleVoiceSpeaker} className="kaiji-btn-secondary" style={{ padding: '5px 8px', borderColor: voiceSpeakerOn ? '#38bdf8' : '#ef4444' }}>
                 {voiceSpeakerOn ? <Volume2 size={14} color="#38bdf8" /> : <VolumeX size={14} color="#f87171" />}
               </button>
-              <button onClick={isVoiceHost ? onEndVoice : onLeaveVoice} className="kaiji-btn-secondary" style={{ padding: '5px 8px', borderColor: '#f87171' }}>
+              <button onClick={isVoiceHost ? () => setEndVoiceConfirmOpen(true) : onLeaveVoice} className="kaiji-btn-secondary" style={{ padding: '5px 8px', borderColor: '#f87171' }}>
                 <PhoneOff size={14} color="#fca5a5" />
               </button>
             </>

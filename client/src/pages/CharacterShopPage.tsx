@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CharacterDef, CharacterId, CosmeticDef, UserProfile } from '@guobiao/shared';
 import { apiFetch } from '../api';
 import { LiveKaijiScene } from '../components/LiveKaijiScene';
+import { ConfirmModal } from '../components/ConfirmModal';
 import { ArrowLeft, Check, Coins, Lock, Sparkles } from 'lucide-react';
 
 interface CharacterShopPageProps {
@@ -25,6 +26,14 @@ export const CharacterShopPage: React.FC<CharacterShopPageProps> = ({
   const [cosmetics, setCosmetics] = useState<ShopCos[]>([]);
   const [selectedCharId, setSelectedCharId] = useState<CharacterId>(user.equippedCharacter);
   const [msg, setMsg] = useState('');
+  const [buyConfirm, setBuyConfirm] = useState<{
+    itemType: 'character' | 'cosmetic';
+    itemId: string;
+    name: string;
+    price: number;
+    originalPrice?: number;
+    discount?: number;
+  } | null>(null);
 
   const loadShop = () => {
     apiFetch<{ characters: ShopChar[]; cosmetics: ShopCos[] }>('/api/player/shop')
@@ -186,7 +195,7 @@ export const CharacterShopPage: React.FC<CharacterShopPageProps> = ({
                 </button>
               ) : (
                 <button
-                  onClick={() => handleBuy('character', selectedChar.id)}
+                  onClick={() => setBuyConfirm({ itemType: 'character', itemId: selectedChar.id, name: selectedChar.name, price: selectedChar.price, originalPrice: selectedChar.originalPrice, discount: selectedChar.discount })}
                   className="kaiji-btn-primary"
                   style={{ padding: '10px 0', fontSize: 15, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
                 >
@@ -237,7 +246,7 @@ export const CharacterShopPage: React.FC<CharacterShopPageProps> = ({
                       </button>
                     ) : (
                       <button
-                        onClick={() => handleBuy('cosmetic', cos.id)}
+                        onClick={() => setBuyConfirm({ itemType: 'cosmetic', itemId: cos.id, name: cos.name, price: cos.price, originalPrice: cos.originalPrice, discount: cos.discount })}
                         className="kaiji-btn-primary"
                         style={{ padding: '7px 0', fontSize: 13 }}
                       >
@@ -250,6 +259,32 @@ export const CharacterShopPage: React.FC<CharacterShopPageProps> = ({
           </div>
         )}
       </div>
+      {buyConfirm && (
+        <ConfirmModal
+          title="确认购买"
+          message={
+            <>
+              确定解锁「<b style={{ color: '#fde047' }}>{buyConfirm.name}</b>」吗？<br />
+              {buyConfirm.discount !== undefined && buyConfirm.discount < 100 && (buyConfirm.originalPrice ?? buyConfirm.price) > 0 ? (
+                <span>原价 <s>{(buyConfirm.originalPrice ?? buyConfirm.price).toLocaleString()}</s> → 折后 <b style={{ color: '#4ade80' }}>{buyConfirm.price.toLocaleString()}</b> 金币</span>
+              ) : (
+                <span>花费 <b style={{ color: '#fde047' }}>{buyConfirm.price.toLocaleString()}</b> 金币</span>
+              )}
+              <br />
+              <span style={{ fontSize: 12, color: '#94a3b8' }}>
+                购买后预计剩余：{Math.max(0, user.coins - buyConfirm.price).toLocaleString()} 金币
+              </span>
+            </>
+          }
+          confirmLabel="确认购买"
+          onCancel={() => setBuyConfirm(null)}
+          onConfirm={() => {
+            const b = buyConfirm;
+            setBuyConfirm(null);
+            handleBuy(b.itemType, b.itemId);
+          }}
+        />
+      )}
     </LiveKaijiScene>
   );
 };

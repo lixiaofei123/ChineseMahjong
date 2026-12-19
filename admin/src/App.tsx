@@ -114,6 +114,7 @@ export const App: React.FC = () => {
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditRow[]>([]);
   const [notice, setNotice] = useState('');
+  const [admConfirm, setAdmConfirm] = useState<{ title: string; message: string; action: () => Promise<void> | void } | null>(null);
 
   // New announcement form state
   const [annTitle, setAnnTitle] = useState('');
@@ -430,11 +431,15 @@ export const App: React.FC = () => {
                       <td style={{ padding: 10 }}>{r.status}</td>
                       <td style={{ padding: 10 }}>
                         <button
-                          onClick={async () => {
-                            await adminFetch(`/api/admin/rooms/${r.roomId}/dissolve`, { method: 'POST', body: JSON.stringify({ reason: '管理员强制解散房间' }) });
-                            flash(`已解散房间 ${r.roomCode}`);
-                            loadCurrentTab('rooms');
-                          }}
+                          onClick={() => setAdmConfirm({
+                            title: '确认强制解散房间？',
+                            message: `确定强制解散房间 ${r.roomCode} 吗？房间内玩家将被踢回大厅。`,
+                            action: async () => {
+                              await adminFetch(`/api/admin/rooms/${r.roomId}/dissolve`, { method: 'POST', body: JSON.stringify({ reason: '管理员强制解散房间' }) });
+                              flash(`已解散房间 ${r.roomCode}`);
+                              loadCurrentTab('rooms');
+                            },
+                          })}
                           style={{ padding: '4px 10px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}
                         >
                           强制解散
@@ -504,14 +509,18 @@ export const App: React.FC = () => {
                       </button>
                       {u.role !== 'admin' && (
                         <button
-                          onClick={async () => {
-                            await adminFetch(`/api/admin/users/${u.id}/ban`, {
-                              method: 'POST',
-                              body: JSON.stringify({ banned: u.banned === 0 }),
-                            });
-                            flash(u.banned ? `已解封 ${u.username}` : `已封禁 ${u.username}`);
-                            loadCurrentTab('users');
-                          }}
+                          onClick={() => setAdmConfirm({
+                            title: u.banned ? '确认解封玩家？' : '确认封禁玩家？',
+                            message: u.banned ? `确定解封账号「${u.username}」吗？` : `确定封禁账号「${u.username}」并立即强制踢下线吗？`,
+                            action: async () => {
+                              await adminFetch(`/api/admin/users/${u.id}/ban`, {
+                                method: 'POST',
+                                body: JSON.stringify({ banned: u.banned === 0 }),
+                              });
+                              flash(u.banned ? `已解封 ${u.username}` : `已封禁 ${u.username}`);
+                              loadCurrentTab('users');
+                            },
+                          })}
                           style={{
                             padding: '3px 8px',
                             background: u.banned ? '#16a34a' : '#dc2626',
@@ -823,22 +832,26 @@ export const App: React.FC = () => {
                 </button>
                 <button
                   disabled={sysSaving}
-                  onClick={async () => {
-                    setSysSaving(true);
-                    setSysFeedback(null);
-                    try {
-                      const res = await adminFetch<{ config: SystemConfig }>('/api/admin/config', {
-                        method: 'PUT',
-                        body: JSON.stringify({ livekitUrl: '', livekitApiKey: '', livekitApiSecret: '' }),
-                      });
-                      setConfig(res.config);
-                      setSysFeedback({ ok: true, text: '已清空语音配置，牌桌语音按钮已隐藏。' });
-                    } catch (err) {
-                      setSysFeedback({ ok: false, text: err instanceof Error ? err.message : '清空失败' });
-                    } finally {
-                      setSysSaving(false);
-                    }
-                  }}
+                  onClick={() => setAdmConfirm({
+                    title: '确认清空 LiveKit 语音配置？',
+                    message: '清空后，麻将与希望之船房间内的发起语音按钮将立即隐藏。',
+                    action: async () => {
+                      setSysSaving(true);
+                      setSysFeedback(null);
+                      try {
+                        const res = await adminFetch<{ config: SystemConfig }>('/api/admin/config', {
+                          method: 'PUT',
+                          body: JSON.stringify({ livekitUrl: '', livekitApiKey: '', livekitApiSecret: '' }),
+                        });
+                        setConfig(res.config);
+                        setSysFeedback({ ok: true, text: '已清空语音配置，牌桌语音按钮已隐藏。' });
+                      } catch (err) {
+                        setSysFeedback({ ok: false, text: err instanceof Error ? err.message : '清空失败' });
+                      } finally {
+                        setSysSaving(false);
+                      }
+                    },
+                  })}
                   style={{ padding: '9px 18px', background: '#f1f5f9', color: '#475569', fontWeight: 700, border: '1px solid #cbd5e1', borderRadius: 6, cursor: 'pointer' }}
                 >
                   清空配置
@@ -938,10 +951,14 @@ export const App: React.FC = () => {
                           {a.active ? '下线' : '重新上线'}
                         </button>
                         <button
-                          onClick={async () => {
-                            await adminFetch(`/api/admin/announcements/${a.id}`, { method: 'DELETE' });
-                            loadCurrentTab('announcements');
-                          }}
+                          onClick={() => setAdmConfirm({
+                            title: '确认删除公告？',
+                            message: `确定永久删除公告「${a.title}」吗？`,
+                            action: async () => {
+                              await adminFetch(`/api/admin/announcements/${a.id}`, { method: 'DELETE' });
+                              loadCurrentTab('announcements');
+                            },
+                          })}
                           style={{ padding: '3px 8px', fontSize: 12, background: '#dc2626', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer' }}
                         >
                           删除
@@ -987,6 +1004,30 @@ export const App: React.FC = () => {
           </div>
         )}
       </main>
+      {admConfirm && (
+        <div
+          onClick={() => setAdmConfirm(null)}
+          style={{ position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(15,23,42,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+        >
+          <div onClick={(e) => e.stopPropagation()} style={{ width: 380, maxWidth: '92vw', background: '#fff', borderRadius: 10, padding: '20px 22px', boxShadow: '0 20px 50px rgba(0,0,0,0.3)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <h3 style={{ margin: 0, fontSize: 16, color: '#0f172a' }}>{admConfirm.title}</h3>
+            <div style={{ fontSize: 13, color: '#475569', lineHeight: 1.5 }}>{admConfirm.message}</div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+              <button onClick={() => setAdmConfirm(null)} style={{ padding: '7px 16px', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: 6, cursor: 'pointer', fontSize: 13 }}>取消</button>
+              <button
+                onClick={async () => {
+                  const fn = admConfirm.action;
+                  setAdmConfirm(null);
+                  await fn();
+                }}
+                style={{ padding: '7px 16px', background: '#dc2626', color: '#fff', fontWeight: 700, border: 'none', borderRadius: 6, cursor: 'pointer', fontSize: 13 }}
+              >
+                确认执行
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

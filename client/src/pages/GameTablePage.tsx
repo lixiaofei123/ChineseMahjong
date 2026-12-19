@@ -19,6 +19,7 @@ import {
   isFlower,
 } from '@guobiao/shared';
 import { MahjongTile } from '../components/MahjongTile';
+import { ConfirmModal } from '../components/ConfirmModal';
 import { TableVfxOverlay } from '../components/TableVfxOverlay';
 import { SettlementOverlay } from './SettlementOverlay';
 import { Bot, LogOut, MessageSquare, Mic, MicOff, PhoneCall, PhoneOff, Send, Volume2, VolumeX } from 'lucide-react';
@@ -175,6 +176,13 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
   const [chatOpen, setChatOpen] = useState(false);
   const [countdown, setCountdown] = useState(15);
   const [stackModalSeat, setStackModalSeat] = useState<number | null>(null);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    message: React.ReactNode;
+    confirmLabel?: string;
+    danger?: boolean;
+    action: () => void;
+  } | null>(null);
 
   const mySeat = room.mySeat;
   const me = room.players[mySeat];
@@ -909,7 +917,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
                 {voiceSpeakerOn ? <Volume2 size={14} color="#38bdf8" /> : <VolumeX size={14} color="#f87171" />}
               </button>
               <button
-                onClick={isVoiceHost ? onEndVoice : onLeaveVoice}
+                onClick={isVoiceHost ? () => setConfirmState({ title: '结束全房语音？', message: '你是本次语音发起人，确认后将结束整个房间的语音通话。', confirmLabel: '结束全房语音', danger: true, action: onEndVoice }) : onLeaveVoice}
                 className="kaiji-btn-secondary"
                 style={{ padding: '5px 8px', borderColor: '#f87171', background: 'rgba(185,28,28,0.35)' }}
                 title={isVoiceHost ? '结束全房语音通话' : '退出房间语音（可随时再加入）'}
@@ -1266,7 +1274,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
                 borderColor="#fef08a"
                 glowColor="rgba(244,63,94,0.9)"
                 size={58}
-                onClick={handleConfirmTing}
+                onClick={() => setConfirmState({ title: '确认报听？', message: '报听后将锁定手牌，只能自摸或等点炮（和牌 +1 番），确定报听吗？', confirmLabel: '确认报听', action: handleConfirmTing })}
               />
             )}
 
@@ -1719,6 +1727,21 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
             </div>
           );
         })()}
+
+      {confirmState && (
+        <ConfirmModal
+          title={confirmState.title}
+          message={confirmState.message}
+          confirmLabel={confirmState.confirmLabel}
+          danger={confirmState.danger}
+          onCancel={() => setConfirmState(null)}
+          onConfirm={() => {
+            const fn = confirmState.action;
+            setConfirmState(null);
+            fn();
+          }}
+        />
+      )}
 
       {/* Action & Special Cut-in VFX Overlay */}
       <TableVfxOverlay activeVfx={activeVfx} lowPower={lowPower} />

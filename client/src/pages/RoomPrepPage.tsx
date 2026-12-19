@@ -9,6 +9,7 @@ import {
   WIND_NAMES,
 } from '@guobiao/shared';
 import { LiveKaijiScene } from '../components/LiveKaijiScene';
+import { ConfirmModal } from '../components/ConfirmModal';
 import { ArrowLeft, Bot, Copy, Play, RefreshCw, Trash2, UserPlus, X } from 'lucide-react';
 
 interface RoomPrepPageProps {
@@ -41,6 +42,13 @@ export const RoomPrepPage: React.FC<RoomPrepPageProps> = ({
   const [inviteOpen, setInviteOpen] = useState(false);
   const [invitedIds, setInvitedIds] = useState<Set<string>>(new Set());
   const [giftTarget, setGiftTarget] = useState<FriendSummary | null>(null);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    message: React.ReactNode;
+    confirmLabel?: string;
+    danger?: boolean;
+    action: () => void;
+  } | null>(null);
   const isHost = room.mySeat === room.hostSeat;
   const myChar = room.players[room.mySeat]?.characterId || 'kaiji';
 
@@ -63,7 +71,7 @@ export const RoomPrepPage: React.FC<RoomPrepPageProps> = ({
         {/* Top bar */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <button className="kaiji-btn-secondary" style={{ padding: '6px 12px', display: 'flex', alignItems: 'center', gap: 4 }} onClick={onLeave}>
+            <button className="kaiji-btn-secondary" style={{ padding: '6px 12px', display: 'flex', alignItems: 'center', gap: 4 }} onClick={() => setConfirmState({ title: '确认离开房间？', message: isHost ? '你是当前房主，离开后房间可能会移交或解散，确定离开吗？' : '确定离开当前准备房间返回大厅吗？', confirmLabel: '确认离开', danger: true, action: onLeave })}>
               <ArrowLeft size={16} />
               <span>离开</span>
             </button>
@@ -495,8 +503,16 @@ export const RoomPrepPage: React.FC<RoomPrepPageProps> = ({
                 <button
                   key={amt}
                   onClick={() => {
-                    onGiftCoins(giftTarget.userId, amt);
-                    setGiftTarget(null);
+                    const target = giftTarget;
+                    setConfirmState({
+                      title: '确认赠送金币',
+                      message: `确定向好友「${target.nickname}」赠送 ${amt.toLocaleString()} 金币吗？`,
+                      confirmLabel: '确认赠送',
+                      action: () => {
+                        onGiftCoins(target.userId, amt);
+                        setGiftTarget(null);
+                      },
+                    });
                   }}
                   className="kaiji-btn-primary"
                   style={{ padding: '9px 0', fontSize: 13 }}
@@ -510,6 +526,20 @@ export const RoomPrepPage: React.FC<RoomPrepPageProps> = ({
             </button>
           </div>
         </div>
+      )}
+      {confirmState && (
+        <ConfirmModal
+          title={confirmState.title}
+          message={confirmState.message}
+          confirmLabel={confirmState.confirmLabel}
+          danger={confirmState.danger}
+          onCancel={() => setConfirmState(null)}
+          onConfirm={() => {
+            const fn = confirmState.action;
+            setConfirmState(null);
+            fn();
+          }}
+        />
       )}
     </LiveKaijiScene>
   );

@@ -8,6 +8,7 @@ import {
   UserProfile,
 } from '@guobiao/shared';
 import { LiveKaijiScene } from '../components/LiveKaijiScene';
+import { ConfirmModal } from '../components/ConfirmModal';
 import {
   Award,
   BookOpen,
@@ -83,6 +84,13 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
   const [roomCode, setRoomCode] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [checkinMsg, setCheckinMsg] = useState('');
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    message: React.ReactNode;
+    confirmLabel?: string;
+    danger?: boolean;
+    action: () => void;
+  } | null>(null);
 
   const charDef = CHARACTER_MAP[user.equippedCharacter] || CHARACTER_MAP.kaiji;
   const unreadCount = announcements.filter((a) => !a.isRead).length;
@@ -223,7 +231,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
             </button>
 
             <button
-              onClick={onLogout}
+              onClick={() => setConfirmState({ title: '确认退出登录？', message: '退出后需重新登录账号才能继续游戏。', confirmLabel: '确认退出', danger: true, action: onLogout })}
               className="kaiji-btn-secondary"
               style={{ padding: '7px 10px' }}
               title="退出登录"
@@ -667,8 +675,16 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                     <button
                       key={amt}
                       onClick={() => {
-                        onGiftCoins(selectedRecipient.userId, amt);
-                        setSelectedRecipient(null);
+                        const target = selectedRecipient;
+                        setConfirmState({
+                          title: '确认赠送金币',
+                          message: `确定向好友「${target.nickname}」赠送 ${amt.toLocaleString()} 金币吗？${target.status === 'offline' ? '（对方离线，上线后将立即收到通知）' : ''}`,
+                          confirmLabel: '确认赠送',
+                          action: () => {
+                            onGiftCoins(target.userId, amt);
+                            setSelectedRecipient(null);
+                          },
+                        });
                       }}
                       className="kaiji-btn-primary"
                       style={{ padding: '8px 0', fontSize: 12 }}
@@ -692,8 +708,16 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                     onClick={() => {
                       const v = Math.floor(Number(customGiftAmt));
                       if (v >= 100) {
-                        onGiftCoins(selectedRecipient.userId, v);
-                        setSelectedRecipient(null);
+                        const target = selectedRecipient;
+                        setConfirmState({
+                          title: '确认赠送金币',
+                          message: `确定向好友「${target.nickname}」赠送 ${v.toLocaleString()} 金币吗？${target.status === 'offline' ? '（对方离线，上线后将立即收到通知）' : ''}`,
+                          confirmLabel: '确认赠送',
+                          action: () => {
+                            onGiftCoins(target.userId, v);
+                            setSelectedRecipient(null);
+                          },
+                        });
                       }
                     }}
                     className="kaiji-btn-primary"
@@ -741,7 +765,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                           <button onClick={() => setSelectedRecipient(f)} className="kaiji-btn-primary" style={{ padding: '5px 10px', fontSize: 11 }}>
                             赠金币
                           </button>
-                          <button onClick={() => onRemoveFriend(f.userId)} className="kaiji-btn-secondary" style={{ padding: '5px 8px', fontSize: 11, color: '#fca5a5' }}>
+                          <button onClick={() => setConfirmState({ title: '确认删除好友？', message: `确定将「${f.nickname}」从好友列表中删除吗？删除后将无法向其赠送金币或邀请游戏。`, confirmLabel: '确认删除', danger: true, action: () => onRemoveFriend(f.userId) })} className="kaiji-btn-secondary" style={{ padding: '5px 8px', fontSize: 11, color: '#fca5a5' }}>
                             删除
                           </button>
                         </div>
@@ -827,6 +851,20 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
             )}
           </div>
         </div>
+      )}
+      {confirmState && (
+        <ConfirmModal
+          title={confirmState.title}
+          message={confirmState.message}
+          confirmLabel={confirmState.confirmLabel}
+          danger={confirmState.danger}
+          onCancel={() => setConfirmState(null)}
+          onConfirm={() => {
+            const fn = confirmState.action;
+            setConfirmState(null);
+            fn();
+          }}
+        />
       )}
     </LiveKaijiScene>
   );
