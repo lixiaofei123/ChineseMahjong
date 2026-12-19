@@ -1,0 +1,20 @@
+{
+  "name": "guobiao-mahjong",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "shared",
+    "server",
+    "client",
+    "admin"
+  ],
+  "scripts": {
+    "build:shared": "npm --workspace=shared run build",
+    "build:server": "npm --workspace=server run build",
+    "build:client": "npm --workspace=client run build",
+    "build:admin": "npm --workspace=admin run build",
+    "build": "npm run build:shared && npm run build:server && npm run build:client && npm run build:admin",
+    "start": "node server/dist/index.js",
+    "test": "npm --workspace=server run test"
+  }
+}

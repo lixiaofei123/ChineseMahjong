@@ -1,0 +1,280 @@
+import React, { useEffect, useState } from 'react';
+import {
+  AiDifficulty,
+  AnnouncementItem,
+  ClaimActionType,
+  GameVfxEvent,
+  RoomRules,
+  RoomStateSnapshot,
+  TileCode,
+  UserProfile,
+} from '@guobiao/shared';
+import { apiFetch, gameSocket, getToken, setToken } from './api';
+import { soundEngine } from './audio/soundEngine';
+import { AnnouncementBar, AnnouncementModal } from './components/AnnouncementBar';
+import { OrientationGuard } from './components/OrientationGuard';
+import { LoginPage } from './pages/LoginPage';
+import { LobbyPage } from './pages/LobbyPage';
+import { RoomPrepPage } from './pages/RoomPrepPage';
+import { GameTablePage } from './pages/GameTablePage';
+import { StatsLeaderboardPage } from './pages/StatsLeaderboardPage';
+import { FanEncyclopediaPage } from './pages/FanEncyclopediaPage';
+import { CharacterShopPage } from './pages/CharacterShopPage';
+
+type Screen = 'lobby' | 'stats' | 'encyclopedia' | 'shop';
+
+export const App: React.FC = () => {
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [booting, setBooting] = useState(true);
+  const [screen, setScreen] = useState<Screen>('lobby');
+  const [room, setRoom] = useState<RoomStateSnapshot | null>(null);
+  const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
+  const [annModalMode, setAnnModalMode] = useState<'popup' | 'center' | null>(null);
+  const [activeVfx, setActiveVfx] = useState<GameVfxEvent | null>(null);
+  const [chatBubbles, setChatBubbles] = useState<{ seatIndex: number; nickname: string; text: string; ts: number }[]>([]);
+  const [toast, setToast] = useState('');
+  const [soundOn, setSoundOn] = useState(true);
+  const [lowPower, setLowPower] = useState(false);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(''), 3000);
+  };
+
+  const refreshProfile = async () => {
+    try {
+      const res = await apiFetch<{ user: UserProfile }>('/api/auth/me');
+      setUser(res.user);
+    } catch {
+      setToken(null);
+      setUser(null);
+    }
+  };
+
+  const loadAnnouncements = async (showPopupIfUnread = false) => {
+    try {
+      const res = await apiFetch<{ announcements: AnnouncementItem[] }>('/api/player/announcements');
+      setAnnouncements(res.announcements);
+      if (showPopupIfUnread) {
+        const unreadPopup = res.announcements.find((a) => a.displayTypes.includes('popup') && !a.isRead);
+        if (unreadPopup) setAnnModalMode('popup');
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  // Boot check existing token
+  useEffect(() => {
+    const token = getToken();
+    if (!token) {
+      setBooting(false);
+      return;
+    }
+    apiFetch<{ user: UserProfile }>('/api/auth/me')
+      .then((res) => {
+        setUser(res.user);
+        gameSocket.connect(token);
+        loadAnnouncements(true);
+      })
+      .catch(() => {
+        setToken(null);
+      })
+      .finally(() => setBooting(false));
+  }, []);
+
+  // Subscribe to WebSocket events
+  useEffect(() => {
+    const unsub = gameSocket.subscribe((event, payload) => {
+      if (event === 'room:state') {
+        const snap = payload as RoomStateSnapshot;
+        setRoom(snap);
+        if (snap.settlement) {
+          refreshProfile();
+        }
+      } else if (event === 'room:left' || event === 'room:dissolved' || event === 'room:kicked') {
+        setRoom(null);
+        refreshProfile();
+        const reason = (payload as { reason?: string })?.reason;
+        if (reason) showToast(reason);
+      } else if (event === 'game:vfx') {
+        const vfx = payload as GameVfxEvent;
+        setActiveVfx(vfx);
+        if (vfx.type === 'special_cutin') soundEngine.playHu(true);
+        else if (vfx.type === 'hu') soundEngine.playHu(false);
+        else if (vfx.type === 'chi' || vfx.type === 'pong' || vfx.type === 'kong' || vfx.type === 'flower') {
+          soundEngine.playAction(vfx.type);
+        }
+        const duration = vfx.type === 'special_cutin' ? 2900 : vfx.type === 'discard' ? 500 : 1200;
+        window.setTimeout(() => {
+          setActiveVfx((cur) => (cur?.id === vfx.id ? null : cur));
+        }, duration);
+      } else if (event === 'game:chat') {
+        const msg = payload as { seatIndex: number; nickname: string; text: string };
+        const ts = Date.now();
+        setChatBubbles((prev) => [...prev.filter((b) => b.seatIndex !== msg.seatIndex), { ...msg, ts }]);
+        window.setTimeout(() => {
+          setChatBubbles((prev) => prev.filter((b) => b.ts !== ts));
+        }, 3800);
+      } else if (event === 'system:announcement') {
+        const ann = payload as AnnouncementItem;
+        setAnnouncements((prev) => [ann, ...prev.filter((a) => a.id !== ann.id)]);
+      } else if (event === 'system:kicked') {
+        const reason = (payload as { reason?: string })?.reason || '连接已断开';
+        showToast(reason);
+        setToken(null);
+        setUser(null);
+        setRoom(null);
+        gameSocket.disconnect();
+      } else if (event === 'error') {
+        const msg = (payload as { message?: string })?.message || '操作失败';
+        showToast(msg);
+      }
+    });
+    return unsub;
+  }, []);
+
+  const handleLoggedIn = (u: UserProfile, token: string) => {
+    setUser(u);
+    gameSocket.connect(token);
+    loadAnnouncements(true);
+  };
+
+  const handleLogout = () => {
+    gameSocket.disconnect();
+    setToken(null);
+    setUser(null);
+    setRoom(null);
+    setScreen('lobby');
+  };
+
+  const handleMarkRead = (id: string) => {
+    setAnnouncements((prev) => prev.map((a) => (a.id === id ? { ...a, isRead: true } : a)));
+    if (!id.startsWith('live-')) {
+      apiFetch(`/api/player/announcements/${id}/read`, { method: 'POST' }).catch(() => {});
+    }
+  };
+
+  if (booting) {
+    return (
+      <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fde047', fontWeight: 900 }}>
+        正在进入绝命雀局…
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <OrientationGuard />
+
+      {toast && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 42,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 95,
+            background: 'rgba(136,19,55,0.95)',
+            border: '1.5px solid #fbbf24',
+            color: '#fef08a',
+            padding: '7px 18px',
+            fontSize: 13,
+            fontWeight: 800,
+          }}
+        >
+          {toast}
+        </div>
+      )}
+
+      {user && <AnnouncementBar announcements={announcements} compact={Boolean(room && room.status === 'playing')} />}
+
+      {!user ? (
+        <LoginPage onLoggedIn={handleLoggedIn} lowPower={lowPower} />
+      ) : room ? (
+        room.status === 'waiting' ? (
+          <RoomPrepPage
+            room={room}
+            lowPower={lowPower}
+            onLeave={() => gameSocket.send('room:leave')}
+            onAddOrUpdateBot={(seatIndex: number, difficulty: AiDifficulty) =>
+              gameSocket.send('room:add_bot', { seatIndex, difficulty })
+            }
+            onRemoveSeat={(seatIndex: number) => gameSocket.send('room:remove_seat', { seatIndex })}
+            onUpdateRules={(rules: Partial<RoomRules>) => gameSocket.send('room:update_rules', { rules })}
+            onStartGame={() => gameSocket.send('room:start')}
+          />
+        ) : (
+          <GameTablePage
+            user={user}
+            room={room}
+            activeVfx={activeVfx}
+            chatBubbles={chatBubbles}
+            soundOn={soundOn}
+            lowPower={lowPower}
+            onToggleSound={() => {
+              soundEngine.enabled = !soundOn;
+              setSoundOn(!soundOn);
+            }}
+            onDiscard={(tile: TileCode) => gameSocket.send('game:discard', { tile })}
+            onSelfAction={(actionType, tile) => gameSocket.send('game:self_action', { actionType, tile })}
+            onClaim={(actionType: ClaimActionType, tiles?: TileCode[]) =>
+              gameSocket.send('game:claim', { actionType, tiles })
+            }
+            onReadyNext={() => gameSocket.send('game:ready_next')}
+            onToggleAutoManage={(enabled: boolean) => gameSocket.send('game:auto_manage', { enabled })}
+            onSendChat={(text: string) => gameSocket.send('game:chat', { text })}
+            onLeave={() => gameSocket.send('room:leave')}
+          />
+        )
+      ) : screen === 'stats' ? (
+        <StatsLeaderboardPage user={user} lowPower={lowPower} onBack={() => setScreen('lobby')} />
+      ) : screen === 'encyclopedia' ? (
+        <FanEncyclopediaPage user={user} lowPower={lowPower} onBack={() => setScreen('lobby')} />
+      ) : screen === 'shop' ? (
+        <CharacterShopPage
+          user={user}
+          lowPower={lowPower}
+          onUserUpdated={setUser}
+          onBack={() => setScreen('lobby')}
+        />
+      ) : (
+        <LobbyPage
+          user={user}
+          announcements={announcements}
+          soundOn={soundOn}
+          lowPower={lowPower}
+          onToggleSound={() => {
+            soundEngine.enabled = !soundOn;
+            setSoundOn(!soundOn);
+          }}
+          onToggleLowPower={() => setLowPower((v) => !v)}
+          onCheckin={async () => {
+            const res = await apiFetch<{ user: UserProfile }>('/api/auth/checkin', { method: 'POST' });
+            setUser(res.user);
+          }}
+          onOpenAnnouncements={() => setAnnModalMode('center')}
+          onQuickMatch={() => gameSocket.send('room:quick_match', { difficulty: 'intermediate' })}
+          onCreateRoom={() => gameSocket.send('room:create', {})}
+          onJoinRoom={(roomCode) => gameSocket.send('room:join', { roomCode })}
+          onNavigate={setScreen}
+          onLogout={handleLogout}
+        />
+      )}
+
+      {/* Announcement Popup (only when NOT actively mid-playing) or Center */}
+      {user && annModalMode && !(annModalMode === 'popup' && room?.status === 'playing') && (
+        <AnnouncementModal
+          mode={annModalMode}
+          announcements={
+            annModalMode === 'popup'
+              ? announcements.filter((a) => a.displayTypes.includes('popup') && !a.isRead)
+              : announcements
+          }
+          onClose={() => setAnnModalMode(null)}
+          onMarkRead={handleMarkRead}
+        />
+      )}
+    </>
+  );
+};

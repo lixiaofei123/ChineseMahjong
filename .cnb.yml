@@ -1,0 +1,38 @@
+main:
+  push:
+    - name: release
+      services:
+        - docker
+      env:
+        IMAGE_TAG: ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:${CNB_BRANCH}
+      stages:
+        - name: build and push
+          script: |
+            docker buildx build -t ${IMAGE_TAG} --platform linux/amd64,linux/arm64 --push .
+        - name: deploy
+          image: cnbcool/ssh
+          imports: https://cnb.cool/xiaofei/secrets/-/blob/main/134_126.yml
+          settings:
+            host: $REMOTE_HOST
+            port: $REMOTE_PORT
+            username: $REMOTE_USERNAME
+            key: $PRIVATE_KEY
+            script: |
+              sudo mkdir -p /var/lib/chinese-mahjong
+              sudo docker pull ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:${CNB_BRANCH}
+              sudo docker stop majiang || true
+              sudo docker rm majiang || true
+              sudo docker run -d --restart always --name majiang -v /var/lib/chinese-mahjong:/app/data -e TZ=Asia/Shanghai -e "PORT=3000" -e "DATA_DIR=/app/data" -e "VIRTUAL_HOST=majiang.lixf.ink" -e "VIRTUAL_PORT=3000" -e "LETSENCRYPT_HOST=majiang.lixf.ink" --network mynetwork ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:${CNB_BRANCH}
+              sudo docker ps
+
+"$":
+  tag_push:
+    - name: release
+      services:
+        - docker
+      env:
+        IMAGE_TAG: ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:${CNB_BRANCH}
+      stages:
+        - name: build and push
+          script: |
+            docker buildx build -t ${IMAGE_TAG} --platform linux/amd64,linux/arm64 --push .

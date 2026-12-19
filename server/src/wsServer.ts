@@ -1,0 +1,322 @@
+import http from 'http';
+import { WebSocket, WebSocketServer } from 'ws';
+import {
+  AiDifficulty,
+  AnnouncementItem,
+  ClaimActionType,
+  GameVfxEvent,
+  RoomRules,
+  TileCode,
+} from '@guobiao/shared';
+import { verifyToken } from './auth';
+import { buildUserProfile } from './routes/authRoutes';
+import { RoomManager } from './game/roomManager';
+import { RoomBroadcaster } from './game/mahjongRoom';
+import { queryOne } from './db';
+
+interface ClientConn {
+  ws: WebSocket;
+  userId: string;
+  isAlive: boolean;
+  lastChatAt: number;
+}
+
+export class GameWsServer {
+  private wss: WebSocketServer;
+  private clientsByUserId = new Map<string, ClientConn>();
+  public readonly roomManager: RoomManager;
+  private heartbeatInterval: NodeJS.Timeout;
+
+  constructor(server: http.Server) {
+    this.wss = new WebSocketServer({ server, path: '/ws' });
+
+    const broadcaster: RoomBroadcaster = {
+      sendToUser: (userId, event, payload) => this.sendToUser(userId, event, payload),
+      broadcastVfx: (roomId, vfx) => this.broadcastToRoom(roomId, 'game:vfx', vfx),
+      broadcastChat: (roomId, msg) => this.broadcastToRoom(roomId, 'game:chat', msg),
+      broadcastGlobalMarquee: (title, content) =>
+        this.broadcastAll('system:announcement', {
+          id: `live-${Date.now()}`,
+          title,
+          content,
+          displayTypes: ['marquee'],
+          priority: 99,
+          pinned: false,
+          popupFrequency: 'once',
+          marqueeRepeat: 1,
+          startAt: null,
+          endAt: null,
+          active: true,
+          createdAt: new Date().toISOString(),
+        } as AnnouncementItem),
+    };
+
+    this.roomManager = new RoomManager(broadcaster);
+    this.wss.on('connection', (ws, req) => this.handleConnection(ws, req));
+
+    this.heartbeatInterval = setInterval(() => {
+      for (const [uid, conn] of this.clientsByUserId.entries()) {
+        if (!conn.isAlive) {
+          conn.ws.terminate();
+          this.clientsByUserId.delete(uid);
+          this.roomManager.handleDisconnect(uid);
+          continue;
+        }
+        conn.isAlive = false;
+        conn.ws.ping();
+      }
+    }, 30000);
+  }
+
+  private handleConnection(ws: WebSocket, req: http.IncomingMessage): void {
+    const url = new URL(req.url || '/ws', 'http://localhost');
+    const token = url.searchParams.get('token') || '';
+    const payload = verifyToken(token);
+    if (!payload) {
+      ws.close(4001, 'Unauthorized');
+      return;
+    }
+
+    const dbUser = queryOne<{ banned: number }>('SELECT banned FROM users WHERE id = ?', [payload.userId]);
+    if (!dbUser || dbUser.banned === 1) {
+      ws.close(4003, 'Account banned');
+      return;
+    }
+
+    // Close existing duplicate connection for same user
+    const prev = this.clientsByUserId.get(payload.userId);
+    if (prev && prev.ws !== ws) {
+      prev.ws.close(4002, 'Logged in elsewhere');
+    }
+
+    const conn: ClientConn = { ws, userId: payload.userId, isAlive: true, lastChatAt: 0 };
+    this.clientsByUserId.set(payload.userId, conn);
+
+    ws.on('pong', () => {
+      conn.isAlive = true;
+    });
+
+    // If user already in a room, reconnect seamlessly and send snapshot
+    const existingRoom = this.roomManager.getRoomForUser(payload.userId);
+    if (existingRoom) {
+      const profile = buildUserProfile(payload.userId);
+      if (profile) {
+        existingRoom.joinPlayer({
+          id: profile.id,
+          nickname: profile.nickname,
+          characterId: profile.equippedCharacter,
+          avatarFrame: profile.equippedAvatarFrame,
+          coins: profile.coins,
+        });
+      }
+    }
+
+    ws.on('message', (raw) => {
+      try {
+        const msg = JSON.parse(String(raw)) as { event: string; payload?: Record<string, unknown> };
+        this.handleMessage(conn, msg.event, msg.payload || {});
+      } catch {
+        this.sendRaw(ws, 'error', { message: '消息格式错误' });
+      }
+    });
+
+    ws.on('close', () => {
+      if (this.clientsByUserId.get(payload.userId)?.ws === ws) {
+        this.clientsByUserId.delete(payload.userId);
+        this.roomManager.handleDisconnect(payload.userId);
+      }
+    });
+  }
+
+  private handleMessage(conn: ClientConn, event: string, payload: Record<string, unknown>): void {
+    const userId = conn.userId;
+
+    if (event === 'ping') {
+      conn.isAlive = true;
+      this.sendRaw(conn.ws, 'pong', { ts: Date.now() });
+      return;
+    }
+
+    const profile = buildUserProfile(userId);
+    if (!profile) return;
+
+    const playerInfo = {
+      id: profile.id,
+      nickname: profile.nickname,
+      characterId: profile.equippedCharacter,
+      avatarFrame: profile.equippedAvatarFrame,
+      coins: profile.coins,
+    };
+
+    switch (event) {
+      case 'room:create': {
+        const res = this.roomManager.createRoom(playerInfo, payload.rules as Partial<RoomRules> | undefined);
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'room:quick_match': {
+        const diff = (payload.difficulty as AiDifficulty) || 'intermediate';
+        const res = this.roomManager.quickMatch(playerInfo, diff);
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'room:join': {
+        const code = String(payload.roomCode || '');
+        const res = this.roomManager.joinByCode(playerInfo, code);
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'room:leave': {
+        this.roomManager.leaveCurrentRoom(userId);
+        this.sendRaw(conn.ws, 'room:left', { ok: true });
+        break;
+      }
+      case 'room:add_bot': {
+        const room = this.roomManager.getRoomForUser(userId);
+        if (!room) return;
+        const seat = room.findSeatByUserId(userId);
+        const res = room.addOrUpdateBot(
+          seat,
+          Number(payload.seatIndex),
+          (payload.difficulty as AiDifficulty) || 'intermediate'
+        );
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'room:remove_seat': {
+        const room = this.roomManager.getRoomForUser(userId);
+        if (!room) return;
+        const seat = room.findSeatByUserId(userId);
+        const res = room.removeSeatOccupant(seat, Number(payload.seatIndex));
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'room:update_rules': {
+        const room = this.roomManager.getRoomForUser(userId);
+        if (!room) return;
+        const seat = room.findSeatByUserId(userId);
+        const res = room.updateRules(seat, (payload.rules as Partial<RoomRules>) || {});
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'room:start': {
+        const room = this.roomManager.getRoomForUser(userId);
+        if (!room) return;
+        const seat = room.findSeatByUserId(userId);
+        const res = room.startGame(seat);
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'game:discard': {
+        const room = this.roomManager.getRoomForUser(userId);
+        if (!room) return;
+        const seat = room.findSeatByUserId(userId);
+        const res = room.performDiscard(seat, payload.tile as TileCode);
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'game:self_action': {
+        const room = this.roomManager.getRoomForUser(userId);
+        if (!room) return;
+        const seat = room.findSeatByUserId(userId);
+        const res = room.performSelfAction(
+          seat,
+          payload.actionType as 'hu' | 'kong_concealed' | 'kong_added',
+          payload.tile as TileCode
+        );
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'game:claim': {
+        const room = this.roomManager.getRoomForUser(userId);
+        if (!room) return;
+        const seat = room.findSeatByUserId(userId);
+        const res = room.submitClaim(
+          seat,
+          payload.actionType as ClaimActionType,
+          payload.tiles as TileCode[] | undefined
+        );
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'game:ready_next': {
+        const room = this.roomManager.getRoomForUser(userId);
+        if (!room) return;
+        room.readyForNextRound(userId);
+        break;
+      }
+      case 'game:auto_manage': {
+        const room = this.roomManager.getRoomForUser(userId);
+        if (!room) return;
+        room.setAutoManage(userId, Boolean(payload.enabled));
+        break;
+      }
+      case 'game:chat': {
+        const now = Date.now();
+        if (now - conn.lastChatAt < 2000) return; // 2s anti-spam cooldown
+        conn.lastChatAt = now;
+        const room = this.roomManager.getRoomForUser(userId);
+        if (!room) return;
+        const seatIdx = room.findSeatByUserId(userId);
+        if (seatIdx === -1) return;
+        const text = String(payload.text || '').trim().slice(0, 40);
+        if (!text) return;
+        this.broadcastToRoom(room.roomId, 'game:chat', {
+          seatIndex: seatIdx,
+          nickname: profile.nickname,
+          characterId: profile.equippedCharacter,
+          text,
+        });
+        break;
+      }
+    }
+  }
+
+  public sendToUser(userId: string, event: string, payload: unknown): void {
+    const conn = this.clientsByUserId.get(userId);
+    if (conn && conn.ws.readyState === WebSocket.OPEN) {
+      this.sendRaw(conn.ws, event, payload);
+    }
+  }
+
+  public broadcastToRoom(roomId: string, event: string, payload: unknown): void {
+    const room = this.roomManager.getRoomById(roomId);
+    if (!room) return;
+    for (const s of room.seats) {
+      if (s.userId && s.connected) {
+        this.sendToUser(s.userId, event, payload);
+      }
+    }
+  }
+
+  public broadcastAll(event: string, payload: unknown): void {
+    for (const conn of this.clientsByUserId.values()) {
+      if (conn.ws.readyState === WebSocket.OPEN) {
+        this.sendRaw(conn.ws, event, payload);
+      }
+    }
+  }
+
+  public disconnectUser(userId: string, reason: string): void {
+    const conn = this.clientsByUserId.get(userId);
+    if (conn) {
+      this.sendRaw(conn.ws, 'system:kicked', { reason });
+      conn.ws.close(4003, reason);
+      this.clientsByUserId.delete(userId);
+    }
+  }
+
+  public getOnlineCount(): number {
+    return this.clientsByUserId.size;
+  }
+
+  private sendRaw(ws: WebSocket, event: string, payload: unknown): void {
+    ws.send(JSON.stringify({ event, payload }));
+  }
+
+  public close(): void {
+    clearInterval(this.heartbeatInterval);
+    this.roomManager.destroy();
+    this.wss.close();
+  }
+}

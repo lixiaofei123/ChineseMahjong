@@ -1,0 +1,464 @@
+import initSqlJs, { Database, SqlValue } from 'sql.js';
+import fs from 'fs';
+import path from 'path';
+import bcrypt from 'bcryptjs';
+import { v4 as uuidv4 } from 'uuid';
+import {
+  AnnouncementDisplayType,
+  AnnouncementItem,
+  CHARACTERS,
+  CharacterId,
+  STARTER_CHARACTER_IDS,
+  STARTER_COSMETIC_IDS,
+  SystemConfig,
+} from '@guobiao/shared';
+
+const DATA_DIR = process.env.DATA_DIR || path.resolve(__dirname, '../../data');
+const DB_PATH = path.join(DATA_DIR, 'mahjong.sqlite');
+
+let db: Database;
+
+export function getTodayStr(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function saveDb(): void {
+  if (!db) return;
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+  const data = db.export();
+  const tmpPath = `${DB_PATH}.tmp`;
+  fs.writeFileSync(tmpPath, Buffer.from(data));
+  fs.renameSync(tmpPath, DB_PATH);
+}
+
+export function queryAll<T = Record<string, unknown>>(sql: string, params: SqlValue[] = []): T[] {
+  const stmt = db.prepare(sql);
+  stmt.bind(params);
+  const rows: T[] = [];
+  while (stmt.step()) {
+    rows.push(stmt.getAsObject() as T);
+  }
+  stmt.free();
+  return rows;
+}
+
+export function queryOne<T = Record<string, unknown>>(sql: string, params: SqlValue[] = []): T | null {
+  const rows = queryAll<T>(sql, params);
+  return rows.length > 0 ? rows[0] : null;
+}
+
+export function runSql(sql: string, params: SqlValue[] = [], persist = true): void {
+  db.run(sql, params);
+  if (persist) saveDb();
+}
+
+export function getRankName(coins: number, totalWins: number): string {
+  if (coins >= 100000 || totalWins >= 100) return '帝爱雀神';
+  if (coins >= 50000 || totalWins >= 50) return '绝命雀圣';
+  if (coins >= 25000 || totalWins >= 25) return '雀豪三段';
+  if (coins >= 12000 || totalWins >= 10) return '雀豪一段';
+  if (coins >= 5000 || totalWins >= 3) return '雀士二段';
+  return '地下新秀';
+}
+
+export async function initDatabase(): Promise<void> {
+  const SQL = await initSqlJs();
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+  if (fs.existsSync(DB_PATH)) {
+    const fileBuf = fs.readFileSync(DB_PATH);
+    db = new SQL.Database(fileBuf);
+  } else {
+    db = new SQL.Database();
+  }
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      username TEXT UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      nickname TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'player',
+      coins INTEGER NOT NULL DEFAULT 3000,
+      banned INTEGER NOT NULL DEFAULT 0,
+      equipped_character TEXT NOT NULL DEFAULT 'kaiji',
+      equipped_table_mat TEXT NOT NULL DEFAULT 'mat_emerald_noir',
+      equipped_tile_back TEXT NOT NULL DEFAULT 'back_jade_classic',
+      equipped_avatar_frame TEXT NOT NULL DEFAULT 'frame_steel_edge',
+      total_games INTEGER NOT NULL DEFAULT 0,
+      total_wins INTEGER NOT NULL DEFAULT 0,
+      self_draw_wins INTEGER NOT NULL DEFAULT 0,
+      highest_fan INTEGER NOT NULL DEFAULT 0,
+      highest_fan_name TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS user_unlocks (
+      user_id TEXT NOT NULL,
+      item_type TEXT NOT NULL,
+      item_id TEXT NOT NULL,
+      unlocked_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, item_type, item_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS system_config (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS bankruptcy_claims (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      claim_date TEXT NOT NULL,
+      amount INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS daily_checkins (
+      user_id TEXT NOT NULL,
+      checkin_date TEXT NOT NULL,
+      reward INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, checkin_date)
+    );
+
+    CREATE TABLE IF NOT EXISTS matches (
+      id TEXT PRIMARY KEY,
+      room_code TEXT NOT NULL,
+      hand_number INTEGER NOT NULL,
+      round_wind INTEGER NOT NULL,
+      is_draw INTEGER NOT NULL DEFAULT 0,
+      winner_user_id TEXT,
+      winner_nickname TEXT,
+      winner_character TEXT,
+      win_type TEXT NOT NULL,
+      total_fan INTEGER NOT NULL DEFAULT 0,
+      fans_json TEXT NOT NULL,
+      base_bet INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS match_players (
+      id TEXT PRIMARY KEY,
+      match_id TEXT NOT NULL,
+      user_id TEXT,
+      seat_index INTEGER NOT NULL,
+      nickname TEXT NOT NULL,
+      is_bot INTEGER NOT NULL DEFAULT 0,
+      ai_difficulty TEXT,
+      character_id TEXT NOT NULL,
+      coin_delta INTEGER NOT NULL,
+      score_delta INTEGER NOT NULL,
+      is_winner INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS announcements (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      content TEXT NOT NULL,
+      display_types_json TEXT NOT NULL,
+      priority INTEGER NOT NULL DEFAULT 0,
+      pinned INTEGER NOT NULL DEFAULT 0,
+      popup_frequency TEXT NOT NULL DEFAULT 'once',
+      marquee_repeat INTEGER NOT NULL DEFAULT 2,
+      start_at TEXT,
+      end_at TEXT,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS announcement_reads (
+      user_id TEXT NOT NULL,
+      announcement_id TEXT NOT NULL,
+      read_date TEXT NOT NULL,
+      PRIMARY KEY (user_id, announcement_id, read_date)
+    );
+
+    CREATE TABLE IF NOT EXISTS admin_audit_logs (
+      id TEXT PRIMARY KEY,
+      admin_id TEXT NOT NULL,
+      admin_username TEXT NOT NULL,
+      action TEXT NOT NULL,
+      target TEXT NOT NULL,
+      details TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+  `);
+
+  // Seed default system config if absent
+  const defaultPrices: Record<string, number> = {};
+  for (const c of CHARACTERS) defaultPrices[c.id] = c.price;
+
+  const defaults: Record<string, string> = {
+    initialCoins: '3000',
+    dailyBankruptcyAmount: '1500',
+    dailyBankruptcyLimit: '3',
+    dailyCheckinReward: '500',
+    maintenanceMode: 'false',
+    maintenanceMessage: '帝爱地下雀庄正在紧急升级维护，请稍后再试。',
+    characterPrices: JSON.stringify(defaultPrices),
+  };
+
+  for (const [k, v] of Object.entries(defaults)) {
+    const existing = queryOne('SELECT key FROM system_config WHERE key = ?', [k]);
+    if (!existing) {
+      runSql('INSERT INTO system_config (key, value) VALUES (?, ?)', [k, v], false);
+    }
+  }
+
+  // Seed default admin account if absent (admin / admin123)
+  const adminExists = queryOne('SELECT id FROM users WHERE username = ?', ['admin']);
+  if (!adminExists) {
+    const adminId = uuidv4();
+    const hash = bcrypt.hashSync(process.env.ADMIN_PASSWORD || 'admin123', 10);
+    const now = new Date().toISOString();
+    runSql(
+      `INSERT INTO users (id, username, password_hash, nickname, role, coins, equipped_character, created_at)
+       VALUES (?, ?, ?, ?, 'admin', 99999, 'hyoudou', ?)`,
+      [adminId, 'admin', hash, '帝爱总管', now],
+      false
+    );
+    // Unlock all characters & cosmetics for admin
+    for (const c of CHARACTERS) {
+      runSql(
+        'INSERT OR IGNORE INTO user_unlocks (user_id, item_type, item_id, unlocked_at) VALUES (?, ?, ?, ?)',
+        [adminId, 'character', c.id, now],
+        false
+      );
+    }
+    for (const cid of STARTER_COSMETIC_IDS) {
+      runSql(
+        'INSERT OR IGNORE INTO user_unlocks (user_id, item_type, item_id, unlocked_at) VALUES (?, ?, ?, ?)',
+        [adminId, 'cosmetic', cid, now],
+        false
+      );
+    }
+  }
+
+  // Seed a welcome player account for testing/demo if absent (kaiji_demo / 123456)
+  const demoExists = queryOne('SELECT id FROM users WHERE username = ?', ['kaiji_demo']);
+  if (!demoExists) {
+    const uid = uuidv4();
+    const hash = bcrypt.hashSync('123456', 10);
+    const now = new Date().toISOString();
+    runSql(
+      `INSERT INTO users (id, username, password_hash, nickname, role, coins, equipped_character, created_at)
+       VALUES (?, ?, ?, ?, 'player', 6000, 'kaiji', ?)`,
+      [uid, 'kaiji_demo', hash, '伊藤开司', now],
+      false
+    );
+    grantStarterUnlocks(uid, now);
+  }
+
+  // Seed initial welcome announcement if none exist
+  const annCount = queryOne<{ cnt: number }>('SELECT COUNT(*) as cnt FROM announcements');
+  if (!annCount || annCount.cnt === 0) {
+    runSql(
+      `INSERT INTO announcements (id, title, content, display_types_json, priority, pinned, popup_frequency, marquee_repeat, active, created_at)
+       VALUES (?, ?, ?, ?, 10, 1, 'once', 2, 1, ?)`,
+      [
+        uuidv4(),
+        '欢迎踏入《绝命雀局》国标麻将地下雀庄',
+        '1. 本服采用完整 144 张国标 81 番规则（8 番起胡，含 8 张花牌）。\n2. 初始免费赠送【伊藤开司】与【远藤勇次】两位角色，其余原著角色可通过赢取金币解锁。\n3. 金币输至负数时，系统将自动发放每日破产补助，助你绝境逆转！',
+        JSON.stringify(['center', 'marquee', 'popup']),
+        new Date().toISOString(),
+      ],
+      false
+    );
+  }
+
+  saveDb();
+}
+
+export function grantStarterUnlocks(userId: string, now = new Date().toISOString()): void {
+  for (const cid of STARTER_CHARACTER_IDS) {
+    runSql(
+      'INSERT OR IGNORE INTO user_unlocks (user_id, item_type, item_id, unlocked_at) VALUES (?, ?, ?, ?)',
+      [userId, 'character', cid, now],
+      false
+    );
+  }
+  for (const cosId of STARTER_COSMETIC_IDS) {
+    runSql(
+      'INSERT OR IGNORE INTO user_unlocks (user_id, item_type, item_id, unlocked_at) VALUES (?, ?, ?, ?)',
+      [userId, 'cosmetic', cosId, now],
+      false
+    );
+  }
+}
+
+export function getSystemConfig(): SystemConfig {
+  const rows = queryAll<{ key: string; value: string }>('SELECT key, value FROM system_config');
+  const map = new Map(rows.map((r) => [r.key, r.value]));
+  const defaultPrices: Record<string, number> = {};
+  for (const c of CHARACTERS) defaultPrices[c.id] = c.price;
+
+  let characterPrices = defaultPrices as Record<CharacterId, number>;
+  try {
+    const parsed = JSON.parse(map.get('characterPrices') || '{}');
+    characterPrices = { ...defaultPrices, ...parsed } as Record<CharacterId, number>;
+  } catch {
+    // keep default
+  }
+
+  return {
+    initialCoins: Number(map.get('initialCoins') ?? 3000),
+    dailyBankruptcyAmount: Number(map.get('dailyBankruptcyAmount') ?? 1500),
+    dailyBankruptcyLimit: Number(map.get('dailyBankruptcyLimit') ?? 3),
+    dailyCheckinReward: Number(map.get('dailyCheckinReward') ?? 500),
+    maintenanceMode: map.get('maintenanceMode') === 'true',
+    maintenanceMessage: map.get('maintenanceMessage') || '系统维护中，请稍后再试。',
+    characterPrices,
+  };
+}
+
+export function updateSystemConfig(patch: Partial<SystemConfig>): SystemConfig {
+  const entries: [string, string][] = [];
+  if (patch.initialCoins !== undefined) entries.push(['initialCoins', String(Math.max(0, Math.floor(patch.initialCoins)))]);
+  if (patch.dailyBankruptcyAmount !== undefined) entries.push(['dailyBankruptcyAmount', String(Math.max(0, Math.floor(patch.dailyBankruptcyAmount)))]);
+  if (patch.dailyBankruptcyLimit !== undefined) entries.push(['dailyBankruptcyLimit', String(Math.max(0, Math.floor(patch.dailyBankruptcyLimit)))]);
+  if (patch.dailyCheckinReward !== undefined) entries.push(['dailyCheckinReward', String(Math.max(0, Math.floor(patch.dailyCheckinReward)))]);
+  if (patch.maintenanceMode !== undefined) entries.push(['maintenanceMode', patch.maintenanceMode ? 'true' : 'false']);
+  if (patch.maintenanceMessage !== undefined) entries.push(['maintenanceMessage', String(patch.maintenanceMessage)]);
+  if (patch.characterPrices !== undefined) entries.push(['characterPrices', JSON.stringify(patch.characterPrices)]);
+
+  for (const [k, v] of entries) {
+    runSql(
+      'INSERT INTO system_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+      [k, v],
+      false
+    );
+  }
+  saveDb();
+  return getSystemConfig();
+}
+
+export function getBankruptcyUsedToday(userId: string): number {
+  const row = queryOne<{ cnt: number }>(
+    'SELECT COUNT(*) as cnt FROM bankruptcy_claims WHERE user_id = ? AND claim_date = ?',
+    [userId, getTodayStr()]
+  );
+  return row ? Number(row.cnt) : 0;
+}
+
+export function tryTriggerBankruptcySubsidy(userId: string): {
+  triggered: boolean;
+  amount: number;
+  newCoins: number;
+  remainingToday: number;
+} {
+  const user = queryOne<{ coins: number }>('SELECT coins FROM users WHERE id = ?', [userId]);
+  if (!user) return { triggered: false, amount: 0, newCoins: 0, remainingToday: 0 };
+  if (user.coins >= 0) {
+    const cfg = getSystemConfig();
+    const used = getBankruptcyUsedToday(userId);
+    return {
+      triggered: false,
+      amount: 0,
+      newCoins: user.coins,
+      remainingToday: Math.max(0, cfg.dailyBankruptcyLimit - used),
+    };
+  }
+
+  const cfg = getSystemConfig();
+  const used = getBankruptcyUsedToday(userId);
+  if (used >= cfg.dailyBankruptcyLimit || cfg.dailyBankruptcyAmount <= 0) {
+    return { triggered: false, amount: 0, newCoins: user.coins, remainingToday: 0 };
+  }
+
+  // Reset negative debt to 0 and grant daily subsidy
+  const newCoins = cfg.dailyBankruptcyAmount;
+  const now = new Date().toISOString();
+  runSql('UPDATE users SET coins = ? WHERE id = ?', [newCoins, userId], false);
+  runSql(
+    'INSERT INTO bankruptcy_claims (id, user_id, claim_date, amount, created_at) VALUES (?, ?, ?, ?, ?)',
+    [uuidv4(), userId, getTodayStr(), cfg.dailyBankruptcyAmount, now],
+    true
+  );
+
+  return {
+    triggered: true,
+    amount: cfg.dailyBankruptcyAmount,
+    newCoins,
+    remainingToday: Math.max(0, cfg.dailyBankruptcyLimit - (used + 1)),
+  };
+}
+
+export function getActiveAnnouncements(userId?: string): AnnouncementItem[] {
+  const now = new Date().toISOString();
+  const rows = queryAll<{
+    id: string;
+    title: string;
+    content: string;
+    display_types_json: string;
+    priority: number;
+    pinned: number;
+    popup_frequency: string;
+    marquee_repeat: number;
+    start_at: string | null;
+    end_at: string | null;
+    active: number;
+    created_at: string;
+  }>(
+    `SELECT * FROM announcements
+     WHERE active = 1
+       AND (start_at IS NULL OR start_at = '' OR start_at <= ?)
+       AND (end_at IS NULL OR end_at = '' OR end_at >= ?)
+     ORDER BY pinned DESC, priority DESC, created_at DESC`,
+    [now, now]
+  );
+
+  const readSet = new Set<string>();
+  const readTodaySet = new Set<string>();
+  if (userId) {
+    const today = getTodayStr();
+    const reads = queryAll<{ announcement_id: string; read_date: string }>(
+      'SELECT announcement_id, read_date FROM announcement_reads WHERE user_id = ?',
+      [userId]
+    );
+    for (const r of reads) {
+      readSet.add(r.announcement_id);
+      if (r.read_date === today) readTodaySet.add(r.announcement_id);
+    }
+  }
+
+  return rows.map((r) => {
+    let displayTypes: AnnouncementDisplayType[] = ['center'];
+    try {
+      displayTypes = JSON.parse(r.display_types_json);
+    } catch {
+      displayTypes = ['center'];
+    }
+    const freq = r.popup_frequency === 'daily' ? 'daily' : 'once';
+    const isRead = freq === 'daily' ? readTodaySet.has(r.id) : readSet.has(r.id);
+    return {
+      id: r.id,
+      title: r.title,
+      content: r.content,
+      displayTypes,
+      priority: r.priority,
+      pinned: r.pinned === 1,
+      popupFrequency: freq,
+      marqueeRepeat: r.marquee_repeat,
+      startAt: r.start_at,
+      endAt: r.end_at,
+      active: r.active === 1,
+      createdAt: r.created_at,
+      isRead,
+    };
+  });
+}
+
+export function logAdminAudit(
+  adminId: string,
+  adminUsername: string,
+  action: string,
+  target: string,
+  details: string
+): void {
+  runSql(
+    'INSERT INTO admin_audit_logs (id, admin_id, admin_username, action, target, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [uuidv4(), adminId, adminUsername, action, target, details, new Date().toISOString()]
+  );
+}

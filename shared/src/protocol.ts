@@ -1,0 +1,191 @@
+import { TileCode, Wind } from './tiles';
+import { CharacterId } from './characters';
+
+export type AiDifficulty = 'beginner' | 'intermediate' | 'master';
+export const AI_DIFFICULTY_LABELS: Record<AiDifficulty, string> = {
+  beginner: '入门AI',
+  intermediate: '进阶AI',
+  master: '大师AI',
+};
+
+export type MeldType = 'chi' | 'pong' | 'kong_exposed' | 'kong_concealed' | 'kong_added';
+
+export interface Meld {
+  type: MeldType;
+  tiles: TileCode[];
+  fromSeat?: number; // seat index of discarder if claimed
+}
+
+export interface RoomRules {
+  circles: 1 | 4;          // 1=东风一圈(4局), 4=东南西北四圈(16局)
+  minFan: number;          // 国标默认 8
+  baseBet: number;         // 底分金币/番 (0=休闲练习房, 10, 50, 100)
+  turnTimeoutSec: 15 | 30; // 出牌时限
+  includeFlowers: boolean; // 含8花牌
+}
+
+export interface SeatSummary {
+  seatIndex: number; // 0..3
+  userId: string | null; // null if empty or bot
+  isBot: boolean;
+  aiDifficulty?: AiDifficulty;
+  nickname: string;
+  characterId: CharacterId;
+  avatarFrame: string;
+  coins: number;
+  score: number;      // 当前房间累计分
+  ready: boolean;
+  connected: boolean;
+  isAutoManaged: boolean; // 掉线或超时自动AI托管
+  wind: Wind;
+}
+
+export interface PublicPlayerState {
+  seatIndex: number;
+  userId: string | null;
+  isBot: boolean;
+  aiDifficulty?: AiDifficulty;
+  nickname: string;
+  characterId: CharacterId;
+  avatarFrame: string;
+  coins: number;
+  score: number;
+  wind: Wind;
+  connected: boolean;
+  isAutoManaged: boolean;
+  handCount: number;
+  hand?: TileCode[]; // ONLY populated for the receiving player's own seat (strict info isolation)
+  melds: Meld[];
+  discards: TileCode[];
+  flowers: TileCode[];
+  lastDrawn?: TileCode | null; // ONLY for self
+}
+
+export type ClaimActionType = 'chi' | 'pong' | 'kong' | 'hu' | 'pass';
+
+export interface PendingClaimOption {
+  type: ClaimActionType;
+  tiles?: TileCode[]; // e.g. for chi: the 2 tiles from hand, or kong tile
+  fanTotal?: number;
+  fanNames?: string[];
+}
+
+export interface SelfActionOption {
+  type: 'hu' | 'kong_concealed' | 'kong_added';
+  tile: TileCode;
+  fanTotal?: number;
+  fanNames?: string[];
+}
+
+export interface FanItem {
+  id: string;
+  name: string;
+  points: number;
+  count: number;
+}
+
+export interface BankruptcyEvent {
+  userId: string;
+  seatIndex: number;
+  nickname: string;
+  amount: number;
+  remainingToday: number;
+}
+
+export interface RoundSettlement {
+  isDraw: boolean; // 荒庄
+  winnerSeat: number | null;
+  loserSeat: number | null; // null if self-draw (自摸)
+  winType: 'self_draw' | 'discard' | 'robbing_kong' | 'kong_bloom' | 'last_tile' | 'draw';
+  winningTile: TileCode | null;
+  winnerHand: TileCode[];
+  winnerMelds: Meld[];
+  winnerFlowers: TileCode[];
+  fans: FanItem[];
+  totalFan: number;
+  specialCutIn?: string | null; // e.g. '十三幺', '大四喜', '大三元', '九莲宝灯', '绿一色', '海底捞月', '杠上开花', '抢杠和'
+  coinDeltas: number[];   // length 4
+  scoreDeltas: number[];  // length 4
+  finalCoins: number[];   // length 4
+  bankruptcyEvents: BankruptcyEvent[];
+  isMatchOver: boolean;
+  nextRoundCountdownSec: number;
+}
+
+export interface RoomStateSnapshot {
+  roomId: string;
+  roomCode: string;
+  hostSeat: number;
+  status: 'waiting' | 'playing' | 'round_end' | 'finished';
+  rules: RoomRules;
+  roundWind: Wind;    // 圈风 0..3
+  dealerSeat: number; // 庄家座位 0..3
+  handNumber: number; // 当前第几局 (1..16)
+  totalHands: number;
+  wallRemaining: number;
+  currentTurnSeat: number;
+  turnDeadlineMs: number;
+  lastDiscard: { seatIndex: number; tile: TileCode } | null;
+  players: PublicPlayerState[];
+  mySeat: number;
+  pendingClaims: PendingClaimOption[];
+  selfActions: SelfActionOption[];
+  settlement: RoundSettlement | null;
+}
+
+export interface GameVfxEvent {
+  id: string;
+  type: 'discard' | 'chi' | 'pong' | 'kong' | 'flower' | 'hu' | 'special_cutin' | 'bankruptcy';
+  seatIndex: number;
+  characterId: CharacterId;
+  tile?: TileCode;
+  label?: string;
+  subLabel?: string;
+  fanTotal?: number;
+  tiles?: TileCode[];
+}
+
+export type AnnouncementDisplayType = 'marquee' | 'popup' | 'center' | 'maintenance';
+
+export interface AnnouncementItem {
+  id: string;
+  title: string;
+  content: string;
+  displayTypes: AnnouncementDisplayType[];
+  priority: number;
+  pinned: boolean;
+  popupFrequency: 'once' | 'daily';
+  marqueeRepeat: number;
+  startAt: string | null;
+  endAt: string | null;
+  active: boolean;
+  createdAt: string;
+  isRead?: boolean;
+}
+
+export interface SystemConfig {
+  initialCoins: number;
+  dailyBankruptcyAmount: number;
+  dailyBankruptcyLimit: number;
+  dailyCheckinReward: number;
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  characterPrices: Record<CharacterId, number>;
+}
+
+export interface UserProfile {
+  id: string;
+  username: string;
+  nickname: string;
+  role: 'player' | 'admin';
+  coins: number;
+  rankName: string;
+  equippedCharacter: CharacterId;
+  equippedTableMat: string;
+  equippedTileBack: string;
+  equippedAvatarFrame: string;
+  unlockedCharacters: CharacterId[];
+  unlockedCosmetics: string[];
+  checkedInToday: boolean;
+  bankruptcyRemainingToday: number;
+}

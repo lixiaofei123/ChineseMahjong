@@ -1,0 +1,15 @@
+version: "3.9"
+services:
+  mahjong:
+    build: .
+    container_name: guobiao-mahjong
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - DATA_DIR=/app/data
+      - JWT_SECRET=${JWT_SECRET:-change-me-in-production-secret}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-admin123}
+    volumes:
+      - ./data:/app/data

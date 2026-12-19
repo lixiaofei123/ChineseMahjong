@@ -1,0 +1,275 @@
+import { Router } from 'express';
+import { CHARACTERS, CHARACTER_MAP, COSMETICS, CharacterId } from '@guobiao/shared';
+import { AuthedRequest, requireAuth } from '../auth';
+import {
+  getActiveAnnouncements,
+  getRankName,
+  getSystemConfig,
+  getTodayStr,
+  queryAll,
+  queryOne,
+  runSql,
+  saveDb,
+} from '../db';
+import { buildUserProfile } from './authRoutes';
+
+export const playerRouter = Router();
+
+playerRouter.use(requireAuth);
+
+playerRouter.get('/stats', (req: AuthedRequest, res) => {
+  const userId = req.auth!.userId;
+  const user = queryOne<{
+    total_games: number;
+    total_wins: number;
+    self_draw_wins: number;
+    highest_fan: number;
+    highest_fan_name: string;
+    coins: number;
+  }>(
+    'SELECT total_games, total_wins, self_draw_wins, highest_fan, highest_fan_name, coins FROM users WHERE id = ?',
+    [userId]
+  );
+  if (!user) {
+    res.status(404).json({ error: '用户不存在' });
+    return;
+  }
+
+  const recent = queryAll<{ is_winner: number; coin_delta: number; created_at: string }>(
+    'SELECT is_winner, coin_delta, created_at FROM match_players WHERE user_id = ? ORDER BY created_at DESC LIMIT 10',
+    [userId]
+  ).reverse();
+
+  const winRate = user.total_games > 0 ? Number(((user.total_wins / user.total_games) * 100).toFixed(1)) : 0;
+  const selfDrawRate = user.total_wins > 0 ? Number(((user.self_draw_wins / user.total_wins) * 100).toFixed(1)) : 0;
+
+  res.json({
+    totalGames: user.total_games,
+    totalWins: user.total_wins,
+    selfDrawWins: user.self_draw_wins,
+    winRate,
+    selfDrawRate,
+    highestFan: user.highest_fan,
+    highestFanName: user.highest_fan_name || '暂无',
+    coins: user.coins,
+    rankName: getRankName(user.coins, user.total_wins),
+    recentTrend: recent.map((r, idx) => ({
+      index: idx + 1,
+      won: r.is_winner === 1,
+      coinDelta: r.coin_delta,
+    })),
+  });
+});
+
+playerRouter.get('/history', (req: AuthedRequest, res) => {
+  const userId = req.auth!.userId;
+  const rows = queryAll<{
+    match_id: string;
+    coin_delta: number;
+    score_delta: number;
+    is_winner: number;
+    created_at: string;
+    room_code: string;
+    total_fan: number;
+    fans_json: string;
+    win_type: string;
+    is_draw: number;
+    winner_nickname: string | null;
+  }>(
+    `SELECT mp.match_id, mp.coin_delta, mp.score_delta, mp.is_winner, mp.created_at,
+            m.room_code, m.total_fan, m.fans_json, m.win_type, m.is_draw, m.winner_nickname
+     FROM match_players mp
+     JOIN matches m ON mp.match_id = m.id
+     WHERE mp.user_id = ?
+     ORDER BY mp.created_at DESC
+     LIMIT 30`,
+    [userId]
+  );
+
+  res.json({
+    history: rows.map((r) => {
+      let fans: { name: string; points: number; count: number }[] = [];
+      try {
+        fans = JSON.parse(r.fans_json);
+      } catch {
+        fans = [];
+      }
+      return {
+        matchId: r.match_id,
+        roomCode: r.room_code,
+        isDraw: r.is_draw === 1,
+        isWinner: r.is_winner === 1,
+        winnerNickname: r.winner_nickname,
+        winType: r.win_type,
+        totalFan: r.total_fan,
+        fans,
+        coinDelta: r.coin_delta,
+        scoreDelta: r.score_delta,
+        createdAt: r.created_at,
+      };
+    }),
+  });
+});
+
+playerRouter.get('/leaderboard', (_req, res) => {
+  const rows = queryAll<{
+    id: string;
+    nickname: string;
+    coins: number;
+    total_games: number;
+    total_wins: number;
+    highest_fan: number;
+    equipped_character: CharacterId;
+  }>(
+    `SELECT id, nickname, coins, total_games, total_wins, highest_fan, equipped_character
+     FROM users
+     WHERE banned = 0 AND role = 'player'
+     ORDER BY coins DESC, total_wins DESC
+     LIMIT 50`
+  );
+
+  res.json({
+    leaderboard: rows.map((r, idx) => ({
+      rank: idx + 1,
+      userId: r.id,
+      nickname: r.nickname,
+      coins: r.coins,
+      totalGames: r.total_games,
+      totalWins: r.total_wins,
+      winRate: r.total_games > 0 ? Number(((r.total_wins / r.total_games) * 100).toFixed(1)) : 0,
+      highestFan: r.highest_fan,
+      characterId: r.equipped_character,
+      rankName: getRankName(r.coins, r.total_wins),
+    })),
+  });
+});
+
+playerRouter.get('/shop', (req: AuthedRequest, res) => {
+  const cfg = getSystemConfig();
+  const profile = buildUserProfile(req.auth!.userId);
+  const ownedChars = new Set(profile?.unlockedCharacters || []);
+  const ownedCos = new Set(profile?.unlockedCosmetics || []);
+
+  res.json({
+    characters: CHARACTERS.map((c) => ({
+      ...c,
+      price: cfg.characterPrices[c.id] ?? c.price,
+      owned: ownedChars.has(c.id),
+    })),
+    cosmetics: COSMETICS.map((cos) => ({
+      ...cos,
+      owned: ownedCos.has(cos.id),
+    })),
+  });
+});
+
+playerRouter.post('/shop/buy', (req: AuthedRequest, res) => {
+  const userId = req.auth!.userId;
+  const { itemType, itemId } = req.body || {};
+
+  if (itemType !== 'character' && itemType !== 'cosmetic') {
+    res.status(400).json({ error: '无效的商品类型' });
+    return;
+  }
+
+  const already = queryOne(
+    'SELECT 1 FROM user_unlocks WHERE user_id = ? AND item_type = ? AND item_id = ?',
+    [userId, itemType, String(itemId)]
+  );
+  if (already) {
+    res.status(400).json({ error: '你已拥有该物品' });
+    return;
+  }
+
+  const cfg = getSystemConfig();
+  let price = 0;
+  if (itemType === 'character') {
+    const def = CHARACTER_MAP[itemId as CharacterId];
+    if (!def) {
+      res.status(404).json({ error: '角色不存在' });
+      return;
+    }
+    price = cfg.characterPrices[def.id] ?? def.price;
+  } else {
+    const cos = COSMETICS.find((c) => c.id === itemId);
+    if (!cos) {
+      res.status(404).json({ error: '装扮不存在' });
+      return;
+    }
+    price = cos.price;
+  }
+
+  const user = queryOne<{ coins: number }>('SELECT coins FROM users WHERE id = ?', [userId]);
+  if (!user || user.coins < price) {
+    res.status(400).json({ error: `金币不足，需要 ${price} 金币` });
+    return;
+  }
+
+  runSql('UPDATE users SET coins = coins - ? WHERE id = ?', [price, userId], false);
+  runSql(
+    'INSERT INTO user_unlocks (user_id, item_type, item_id, unlocked_at) VALUES (?, ?, ?, ?)',
+    [userId, itemType, String(itemId), new Date().toISOString()],
+    false
+  );
+  saveDb();
+
+  res.json({ ok: true, user: buildUserProfile(userId) });
+});
+
+playerRouter.post('/equip', (req: AuthedRequest, res) => {
+  const userId = req.auth!.userId;
+  const { characterId, tableMat, tileBack, avatarFrame } = req.body || {};
+  if (!characterId && !tableMat && !tileBack && !avatarFrame) {
+    res.status(400).json({ error: '请提供要装配的角色或装扮参数' });
+    return;
+  }
+
+  if (characterId) {
+    const owned = queryOne(
+      'SELECT 1 FROM user_unlocks WHERE user_id = ? AND item_type = ? AND item_id = ?',
+      [userId, 'character', String(characterId)]
+    );
+    if (!owned) {
+      res.status(403).json({ error: '尚未解锁该角色，请先使用金币购买' });
+      return;
+    }
+    runSql('UPDATE users SET equipped_character = ? WHERE id = ?', [String(characterId), userId], false);
+  }
+
+  const cosUpdates: [string, string | undefined][] = [
+    ['equipped_table_mat', tableMat],
+    ['equipped_tile_back', tileBack],
+    ['equipped_avatar_frame', avatarFrame],
+  ];
+
+  for (const [col, val] of cosUpdates) {
+    if (!val) continue;
+    const owned = queryOne(
+      'SELECT 1 FROM user_unlocks WHERE user_id = ? AND item_type = ? AND item_id = ?',
+      [userId, 'cosmetic', String(val)]
+    );
+    if (!owned) {
+      res.status(403).json({ error: '尚未解锁该装扮' });
+      return;
+    }
+    runSql(`UPDATE users SET ${col} = ? WHERE id = ?`, [String(val), userId], false);
+  }
+
+  saveDb();
+  res.json({ ok: true, user: buildUserProfile(userId) });
+});
+
+playerRouter.get('/announcements', (req: AuthedRequest, res) => {
+  const announcements = getActiveAnnouncements(req.auth!.userId);
+  res.json({ announcements });
+});
+
+playerRouter.post('/announcements/:id/read', (req: AuthedRequest, res) => {
+  const userId = req.auth!.userId;
+  const annId = req.params.id;
+  runSql(
+    'INSERT OR IGNORE INTO announcement_reads (user_id, announcement_id, read_date) VALUES (?, ?, ?)',
+    [userId, annId, getTodayStr()]
+  );
+  res.json({ ok: true });
+});

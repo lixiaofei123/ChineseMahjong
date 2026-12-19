@@ -1,0 +1,803 @@
+import React, { useEffect, useState } from 'react';
+import {
+  AnnouncementDisplayType,
+  AnnouncementItem,
+  CHARACTERS,
+  SystemConfig,
+  WIND_NAMES,
+} from '@guobiao/shared';
+import { adminFetch, getAdminToken, setAdminToken } from './api';
+import {
+  Activity,
+  ClipboardList,
+  Coins,
+  LayoutDashboard,
+  LogOut,
+  Megaphone,
+  Monitor,
+  RefreshCw,
+  Shield,
+  Users,
+} from 'lucide-react';
+
+type AdminTab = 'overview' | 'rooms' | 'users' | 'matches' | 'config' | 'announcements' | 'audit';
+
+interface OverviewData {
+  onlinePlayers: number;
+  activeTables: number;
+  aiTables: number;
+  aiRatio: number;
+  totalUsers: number;
+  todayMatches: number;
+  totalMatches: number;
+  todayBankruptcies: number;
+  topFans: { name: string; count: number }[];
+}
+
+interface LiveRoomRow {
+  roomId: string;
+  roomCode: string;
+  status: string;
+  hostNickname: string;
+  composition: string;
+  roundWind: number;
+  handNumber: number;
+  totalHands: number;
+  baseBet: number;
+  wallRemaining: number;
+  players: {
+    seatIndex: number;
+    userId: string | null;
+    nickname: string;
+    isBot: boolean;
+    aiDifficulty: string | null;
+    connected: boolean;
+    isAutoManaged: boolean;
+    coins: number;
+  }[];
+}
+
+interface UserRow {
+  id: string;
+  username: string;
+  nickname: string;
+  role: string;
+  coins: number;
+  banned: number;
+  equipped_character: string;
+  total_games: number;
+  total_wins: number;
+  highest_fan: number;
+  created_at: string;
+}
+
+interface MatchRow {
+  id: string;
+  room_code: string;
+  hand_number: number;
+  isDraw: boolean;
+  winner_nickname: string | null;
+  win_type: string;
+  total_fan: number;
+  fans: { name: string; points: number }[];
+  base_bet: number;
+  created_at: string;
+}
+
+interface AuditRow {
+  id: string;
+  admin_username: string;
+  action: string;
+  target: string;
+  details: string;
+  created_at: string;
+}
+
+export const App: React.FC = () => {
+  const [authed, setAuthed] = useState(Boolean(getAdminToken()));
+  const [username, setUsername] = useState('admin');
+  const [password, setPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+
+  const [tab, setTab] = useState<AdminTab>('overview');
+  const [overview, setOverview] = useState<OverviewData | null>(null);
+  const [rooms, setRooms] = useState<LiveRoomRow[]>([]);
+  const [users, setUsers] = useState<UserRow[]>([]);
+  const [userSearch, setUserSearch] = useState('');
+  const [matches, setMatches] = useState<MatchRow[]>([]);
+  const [config, setConfig] = useState<SystemConfig | null>(null);
+  const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditRow[]>([]);
+  const [notice, setNotice] = useState('');
+
+  // New announcement form state
+  const [annTitle, setAnnTitle] = useState('');
+  const [annContent, setAnnContent] = useState('');
+  const [annTypes, setAnnTypes] = useState<AnnouncementDisplayType[]>(['marquee', 'center']);
+  const [annPinned, setAnnPinned] = useState(false);
+  const [annPopupFreq, setAnnPopupFreq] = useState<'once' | 'daily'>('once');
+
+  const flash = (msg: string) => {
+    setNotice(msg);
+    setTimeout(() => setNotice(''), 2800);
+  };
+
+  const loadCurrentTab = async (t: AdminTab = tab) => {
+    try {
+      if (t === 'overview') {
+        const [ov, rm] = await Promise.all([
+          adminFetch<OverviewData>('/api/admin/overview'),
+          adminFetch<{ rooms: LiveRoomRow[] }>('/api/admin/rooms'),
+        ]);
+        setOverview(ov);
+        setRooms(rm.rooms);
+      } else if (t === 'rooms') {
+        const rm = await adminFetch<{ rooms: LiveRoomRow[] }>('/api/admin/rooms');
+        setRooms(rm.rooms);
+      } else if (t === 'users') {
+        const res = await adminFetch<{ users: UserRow[] }>(`/api/admin/users?q=${encodeURIComponent(userSearch)}`);
+        setUsers(res.users);
+      } else if (t === 'matches') {
+        const res = await adminFetch<{ matches: MatchRow[] }>('/api/admin/matches');
+        setMatches(res.matches);
+      } else if (t === 'config') {
+        const res = await adminFetch<{ config: SystemConfig }>('/api/admin/config');
+        setConfig(res.config);
+      } else if (t === 'announcements') {
+        const res = await adminFetch<{ announcements: AnnouncementItem[] }>('/api/admin/announcements');
+        setAnnouncements(res.announcements);
+      } else if (t === 'audit') {
+        const res = await adminFetch<{ logs: AuditRow[] }>('/api/admin/audit-logs');
+        setAuditLogs(res.logs);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '加载失败';
+      if (msg.includes('401') || msg.includes('登录') || msg.includes('权限')) {
+        setAdminToken(null);
+        setAuthed(false);
+      } else {
+        flash(msg);
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (authed) loadCurrentTab(tab);
+  }, [authed, tab]);
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError('');
+    try {
+      const res = await adminFetch<{ token: string; user: { role: string } }>('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ username, password }),
+      });
+      if (res.user.role !== 'admin') {
+        setLoginError('该账号不是管理员');
+        return;
+      }
+      setAdminToken(res.token);
+      setAuthed(true);
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : '登录失败');
+    }
+  };
+
+  if (!authed) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0f172a' }}>
+        <form
+          onSubmit={handleLogin}
+          style={{
+            width: 360,
+            background: '#fff',
+            borderRadius: 10,
+            padding: 28,
+            boxShadow: '0 20px 50px rgba(0,0,0,0.45)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 14,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <Shield size={28} color="#0f4c3a" />
+            <div>
+              <h2 style={{ margin: 0, fontSize: 18, color: '#0f172a' }}>国标麻将 · 服务端管理后台</h2>
+              <div style={{ fontSize: 12, color: '#64748b' }}>MCR Server Admin Console</div>
+            </div>
+          </div>
+
+          <input
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder="管理员账号"
+            required
+            style={{ padding: '10px 12px', border: '1px solid #cbd5e1', borderRadius: 6, fontSize: 14 }}
+          />
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="管理员密码"
+            required
+            style={{ padding: '10px 12px', border: '1px solid #cbd5e1', borderRadius: 6, fontSize: 14 }}
+          />
+          {loginError && <div style={{ color: '#dc2626', fontSize: 12 }}>{loginError}</div>}
+          <button
+            type="submit"
+            style={{
+              padding: '10px 0',
+              background: '#0f4c3a',
+              color: '#fef08a',
+              fontWeight: 800,
+              border: 'none',
+              borderRadius: 6,
+              cursor: 'pointer',
+              fontSize: 15,
+            }}
+          >
+            登录管理后台
+          </button>
+          <a href="/" style={{ fontSize: 12, color: '#0f4c3a', textAlign: 'center', textDecoration: 'none' }}>
+            返回玩家游戏端
+          </a>
+        </form>
+      </div>
+    );
+  }
+
+  const toggleAnnType = (t: AnnouncementDisplayType) => {
+    setAnnTypes((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]));
+  };
+
+  const navItems: [AdminTab, string, React.ReactNode][] = [
+    ['overview', '数据总览', <LayoutDashboard size={16} />],
+    ['rooms', '活跃房间监控', <Monitor size={16} />],
+    ['users', '玩家账号管理', <Users size={16} />],
+    ['matches', '对局与番型日志', <Activity size={16} />],
+    ['config', '经济与破产补助', <Coins size={16} />],
+    ['announcements', '系统公告管理', <Megaphone size={16} />],
+    ['audit', '操作审计日志', <ClipboardList size={16} />],
+  ];
+
+  return (
+    <div style={{ display: 'flex', minHeight: '100vh', background: '#f1f5f9', color: '#0f172a' }}>
+      {/* Sidebar */}
+      <aside
+        style={{
+          width: 230,
+          background: 'linear-gradient(180deg, #0b2e26 0%, #091d19 100%)',
+          color: '#e2e8f0',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between',
+          padding: '18px 12px',
+          flexShrink: 0,
+        }}
+      >
+        <div>
+          <div style={{ padding: '0 10px 18px', borderBottom: '1px solid rgba(251,191,36,0.2)', marginBottom: 14 }}>
+            <div style={{ fontWeight: 900, fontSize: 16, color: '#fde047' }}>国标麻将 · 服务端管理</div>
+            <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>绝命雀局 Server Console</div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {navItems.map(([key, label, icon]) => (
+              <button
+                key={key}
+                onClick={() => setTab(key)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  padding: '10px 12px',
+                  borderRadius: 6,
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: 13,
+                  fontWeight: tab === key ? 800 : 500,
+                  background: tab === key ? 'rgba(251,191,36,0.18)' : 'transparent',
+                  color: tab === key ? '#fde047' : '#cbd5e1',
+                  textAlign: 'left',
+                }}
+              >
+                {icon}
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <button
+          onClick={() => {
+            setAdminToken(null);
+            setAuthed(false);
+          }}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            padding: '10px 12px',
+            background: 'rgba(220,38,38,0.15)',
+            color: '#fca5a5',
+            border: 'none',
+            borderRadius: 6,
+            cursor: 'pointer',
+            fontSize: 13,
+          }}
+        >
+          <LogOut size={15} /> 退出登录
+        </button>
+      </aside>
+
+      {/* Main Content */}
+      <main style={{ flex: 1, padding: 24, overflowY: 'auto' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
+          <h1 style={{ margin: 0, fontSize: 20 }}>{navItems.find((n) => n[0] === tab)?.[1]}</h1>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {notice && (
+              <span style={{ background: '#0f4c3a', color: '#fde047', padding: '5px 12px', borderRadius: 6, fontSize: 12, fontWeight: 700 }}>
+                {notice}
+              </span>
+            )}
+            <button
+              onClick={() => loadCurrentTab(tab)}
+              style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 14px', background: '#fff', border: '1px solid #cbd5e1', borderRadius: 6, cursor: 'pointer', fontSize: 13 }}
+            >
+              <RefreshCw size={14} /> 刷新数据
+            </button>
+          </div>
+        </div>
+
+        {/* 1. Overview */}
+        {tab === 'overview' && overview && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14 }}>
+              {[
+                ['当前在线玩家', overview.onlinePlayers, '#0f4c3a'],
+                ['活跃牌桌数', overview.activeTables, '#b45309'],
+                ['今日完赛局数', overview.todayMatches, '#1d4ed8'],
+                ['今日触发破产补助', overview.todayBankruptcies, '#be123c'],
+              ].map(([label, val, color]) => (
+                <div key={String(label)} style={{ background: '#fff', padding: 18, borderRadius: 8, borderTop: `4px solid ${color}`, boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
+                  <div style={{ fontSize: 12, color: '#64748b' }}>{label}</div>
+                  <div style={{ fontSize: 28, fontWeight: 900, marginTop: 6 }}>{val}</div>
+                </div>
+              ))}
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+              <div style={{ background: '#fff', padding: 18, borderRadius: 8, boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
+                <h3 style={{ margin: '0 0 12px', fontSize: 15 }}>国标高频和牌番型分布</h3>
+                {overview.topFans.length === 0 ? (
+                  <div style={{ color: '#94a3b8', fontSize: 13 }}>暂无完赛数据</div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {overview.topFans.map((f) => (
+                      <div key={f.name} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
+                        <span>{f.name}</span>
+                        <strong>{f.count} 次</strong>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div style={{ background: '#fff', padding: 18, borderRadius: 8, boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
+                <h3 style={{ margin: '0 0 12px', fontSize: 15 }}>平台基础指标</h3>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>注册玩家总数</span><strong>{overview.totalUsers}</strong></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>累计完赛总局数</span><strong>{overview.totalMatches}</strong></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>当前含 AI 牌桌占比</span><strong>{overview.aiRatio}%</strong></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 2. Live Rooms */}
+        {tab === 'rooms' && (
+          <div style={{ background: '#fff', borderRadius: 8, padding: 16, boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
+            {rooms.length === 0 ? (
+              <div style={{ color: '#94a3b8', padding: 24, textAlign: 'center' }}>当前没有活跃房间</div>
+            ) : (
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                <thead>
+                  <tr style={{ textAlign: 'left', borderBottom: '2px solid #e2e8f0', color: '#475569' }}>
+                    <th style={{ padding: 10 }}>房号</th>
+                    <th style={{ padding: 10 }}>房主</th>
+                    <th style={{ padding: 10 }}>构成</th>
+                    <th style={{ padding: 10 }}>进度 / 圈风</th>
+                    <th style={{ padding: 10 }}>状态</th>
+                    <th style={{ padding: 10 }}>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rooms.map((r) => (
+                    <tr key={r.roomId} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                      <td style={{ padding: 10, fontWeight: 800 }}>{r.roomCode}</td>
+                      <td style={{ padding: 10 }}>{r.hostNickname}</td>
+                      <td style={{ padding: 10 }}>{r.composition}</td>
+                      <td style={{ padding: 10 }}>
+                        {WIND_NAMES[r.roundWind]}风圈 · 第{r.handNumber}/{r.totalHands}局 (底分{r.baseBet})
+                      </td>
+                      <td style={{ padding: 10 }}>{r.status}</td>
+                      <td style={{ padding: 10 }}>
+                        <button
+                          onClick={async () => {
+                            await adminFetch(`/api/admin/rooms/${r.roomId}/dissolve`, { method: 'POST', body: JSON.stringify({ reason: '管理员强制解散房间' }) });
+                            flash(`已解散房间 ${r.roomCode}`);
+                            loadCurrentTab('rooms');
+                          }}
+                          style={{ padding: '4px 10px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}
+                        >
+                          强制解散
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        )}
+
+        {/* 3. Users */}
+        {tab === 'users' && (
+          <div style={{ background: '#fff', borderRadius: 8, padding: 16, boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+              <input
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+                placeholder="搜索用户名或昵称"
+                style={{ padding: '7px 12px', border: '1px solid #cbd5e1', borderRadius: 6, width: 260 }}
+              />
+              <button
+                onClick={() => loadCurrentTab('users')}
+                style={{ padding: '7px 16px', background: '#0f4c3a', color: '#fff', border: 'none', borderRadius: 6, cursor: 'pointer' }}
+              >
+                搜索
+              </button>
+            </div>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+              <thead>
+                <tr style={{ textAlign: 'left', borderBottom: '2px solid #e2e8f0', color: '#475569' }}>
+                  <th style={{ padding: 8 }}>用户名</th>
+                  <th style={{ padding: 8 }}>昵称</th>
+                  <th style={{ padding: 8 }}>角色</th>
+                  <th style={{ padding: 8 }}>金币</th>
+                  <th style={{ padding: 8 }}>战绩</th>
+                  <th style={{ padding: 8 }}>状态</th>
+                  <th style={{ padding: 8 }}>管理操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {users.map((u) => (
+                  <tr key={u.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                    <td style={{ padding: 8, fontWeight: 700 }}>{u.username}</td>
+                    <td style={{ padding: 8 }}>{u.nickname}</td>
+                    <td style={{ padding: 8 }}>{u.role}</td>
+                    <td style={{ padding: 8, fontWeight: 800, color: '#b45309' }}>{u.coins.toLocaleString()}</td>
+                    <td style={{ padding: 8 }}>{u.total_wins}/{u.total_games} (最高{u.highest_fan}番)</td>
+                    <td style={{ padding: 8, color: u.banned ? '#dc2626' : '#16a34a', fontWeight: 700 }}>
+                      {u.banned ? '已封禁' : '正常'}
+                    </td>
+                    <td style={{ padding: 8, display: 'flex', gap: 6 }}>
+                      <button
+                        onClick={async () => {
+                          await adminFetch(`/api/admin/users/${u.id}/coins`, {
+                            method: 'POST',
+                            body: JSON.stringify({ delta: 5000, reason: '管理员赠送测试金币' }),
+                          });
+                          flash(`已为 ${u.username} 增加 5,000 金币`);
+                          loadCurrentTab('users');
+                        }}
+                        style={{ padding: '3px 8px', background: '#0f4c3a', color: '#fde047', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}
+                      >
+                        +5000金币
+                      </button>
+                      {u.role !== 'admin' && (
+                        <button
+                          onClick={async () => {
+                            await adminFetch(`/api/admin/users/${u.id}/ban`, {
+                              method: 'POST',
+                              body: JSON.stringify({ banned: u.banned === 0 }),
+                            });
+                            flash(u.banned ? `已解封 ${u.username}` : `已封禁 ${u.username}`);
+                            loadCurrentTab('users');
+                          }}
+                          style={{
+                            padding: '3px 8px',
+                            background: u.banned ? '#16a34a' : '#dc2626',
+                            color: '#fff',
+                            border: 'none',
+                            borderRadius: 4,
+                            cursor: 'pointer',
+                            fontSize: 12,
+                          }}
+                        >
+                          {u.banned ? '解封' : '封禁'}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* 4. Matches */}
+        {tab === 'matches' && (
+          <div style={{ background: '#fff', borderRadius: 8, padding: 16, boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+              <thead>
+                <tr style={{ textAlign: 'left', borderBottom: '2px solid #e2e8f0' }}>
+                  <th style={{ padding: 8 }}>时间</th>
+                  <th style={{ padding: 8 }}>房号</th>
+                  <th style={{ padding: 8 }}>胜者</th>
+                  <th style={{ padding: 8 }}>总番数</th>
+                  <th style={{ padding: 8 }}>番种明细</th>
+                  <th style={{ padding: 8 }}>底分</th>
+                </tr>
+              </thead>
+              <tbody>
+                {matches.map((m) => (
+                  <tr key={m.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                    <td style={{ padding: 8 }}>{new Date(m.created_at).toLocaleString('zh-CN')}</td>
+                    <td style={{ padding: 8 }}>{m.room_code}</td>
+                    <td style={{ padding: 8, fontWeight: 700 }}>{m.isDraw ? '荒庄' : m.winner_nickname}</td>
+                    <td style={{ padding: 8, color: '#be123c', fontWeight: 800 }}>{m.total_fan} 番</td>
+                    <td style={{ padding: 8 }}>{m.fans.map((f) => `${f.name}(${f.points})`).join('、') || '-'}</td>
+                    <td style={{ padding: 8 }}>{m.base_bet}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* 5. Economy & Bankruptcy Subsidy Config */}
+        {tab === 'config' && config && (
+          <div style={{ background: '#fff', borderRadius: 8, padding: 20, maxWidth: 680, boxShadow: '0 2px 8px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ fontSize: 13, color: '#64748b' }}>
+              说明：AI 难度由玩家在开房时按座位自选；服务端仅管理金币经济、每日破产自动补助、角色价格与维护模式。
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+                <span>新账号初始金币</span>
+                <input
+                  type="number"
+                  value={config.initialCoins}
+                  onChange={(e) => setConfig({ ...config, initialCoins: Number(e.target.value) })}
+                  style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}
+                />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+                <span>每日签到奖励金币</span>
+                <input
+                  type="number"
+                  value={config.dailyCheckinReward}
+                  onChange={(e) => setConfig({ ...config, dailyCheckinReward: Number(e.target.value) })}
+                  style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}
+                />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+                <span>破产自动补助金额（金币为负时触发）</span>
+                <input
+                  type="number"
+                  value={config.dailyBankruptcyAmount}
+                  onChange={(e) => setConfig({ ...config, dailyBankruptcyAmount: Number(e.target.value) })}
+                  style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}
+                />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+                <span>每日破产补助最大次数</span>
+                <input
+                  type="number"
+                  value={config.dailyBankruptcyLimit}
+                  onChange={(e) => setConfig({ ...config, dailyBankruptcyLimit: Number(e.target.value) })}
+                  style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}
+                />
+              </label>
+            </div>
+
+            <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 12 }}>
+              <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 8 }}>角色金币售价配置（开司/远藤为初始免费）</div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+                {CHARACTERS.map((c) => (
+                  <label key={c.id} style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+                    <span>{c.name}</span>
+                    <input
+                      type="number"
+                      disabled={c.isStarter}
+                      value={config.characterPrices[c.id] ?? c.price}
+                      onChange={(e) =>
+                        setConfig({
+                          ...config,
+                          characterPrices: { ...config.characterPrices, [c.id]: Number(e.target.value) },
+                        })
+                      }
+                      style={{ padding: 6, border: '1px solid #cbd5e1', borderRadius: 5 }}
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700 }}>
+                <input
+                  type="checkbox"
+                  checked={config.maintenanceMode}
+                  onChange={(e) => setConfig({ ...config, maintenanceMode: e.target.checked })}
+                />
+                <span>开启全服停服维护模式（禁止普通玩家登录，登录页展示维护公告）</span>
+              </label>
+              <input
+                value={config.maintenanceMessage}
+                onChange={(e) => setConfig({ ...config, maintenanceMessage: e.target.value })}
+                placeholder="维护公告内容"
+                style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}
+              />
+            </div>
+
+            <button
+              onClick={async () => {
+                const res = await adminFetch<{ config: SystemConfig }>('/api/admin/config', {
+                  method: 'PUT',
+                  body: JSON.stringify(config),
+                });
+                setConfig(res.config);
+                flash('经济与系统配置已保存并立即生效');
+              }}
+              style={{ padding: '10px 0', background: '#0f4c3a', color: '#fde047', fontWeight: 800, border: 'none', borderRadius: 6, cursor: 'pointer' }}
+            >
+              保存配置
+            </button>
+          </div>
+        )}
+
+        {/* 6. Announcements Manager */}
+        {tab === 'announcements' && (
+          <div style={{ display: 'grid', gridTemplateColumns: '380px 1fr', gap: 18 }}>
+            <div style={{ background: '#fff', borderRadius: 8, padding: 18, boxShadow: '0 2px 8px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <h3 style={{ margin: 0, fontSize: 15 }}>发布新公告（实时推送在线玩家）</h3>
+              <input
+                value={annTitle}
+                onChange={(e) => setAnnTitle(e.target.value)}
+                placeholder="公告标题"
+                style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}
+              />
+              <textarea
+                rows={4}
+                value={annContent}
+                onChange={(e) => setAnnContent(e.target.value)}
+                placeholder="公告正文内容"
+                style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}
+              />
+              <div style={{ fontSize: 12, fontWeight: 700 }}>客户端展示形式（可多选）：</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 12 }}>
+                {([
+                  ['marquee', '顶部跑马灯'],
+                  ['popup', '进大厅弹窗'],
+                  ['center', '公告中心存档'],
+                  ['maintenance', '登录页维护条'],
+                ] as [AnnouncementDisplayType, string][]).map(([t, label]) => (
+                  <label key={t} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <input type="checkbox" checked={annTypes.includes(t)} onChange={() => toggleAnnType(t)} />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+              <div style={{ display: 'flex', gap: 14, fontSize: 12 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <input type="checkbox" checked={annPinned} onChange={(e) => setAnnPinned(e.target.checked)} />
+                  <span>置顶</span>
+                </label>
+                <select value={annPopupFreq} onChange={(e) => setAnnPopupFreq(e.target.value as 'once' | 'daily')}>
+                  <option value="once">弹窗仅弹一次</option>
+                  <option value="daily">弹窗每日首次弹出</option>
+                </select>
+              </div>
+              <button
+                onClick={async () => {
+                  if (!annTitle.trim() || !annContent.trim()) return;
+                  await adminFetch('/api/admin/announcements', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      title: annTitle,
+                      content: annContent,
+                      displayTypes: annTypes,
+                      pinned: annPinned,
+                      popupFrequency: annPopupFreq,
+                    }),
+                  });
+                  setAnnTitle('');
+                  setAnnContent('');
+                  flash('公告已发布并实时推送至全服客户端！');
+                  loadCurrentTab('announcements');
+                }}
+                style={{ padding: '9px 0', background: '#be123c', color: '#fff', fontWeight: 800, border: 'none', borderRadius: 6, cursor: 'pointer' }}
+              >
+                立即发布公告
+              </button>
+            </div>
+
+            <div style={{ background: '#fff', borderRadius: 8, padding: 18, boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
+              <h3 style={{ margin: '0 0 12px', fontSize: 15 }}>已发布公告列表</h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {announcements.map((a) => (
+                  <div key={a.id} style={{ border: '1px solid #e2e8f0', borderRadius: 6, padding: 12 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div style={{ fontWeight: 800 }}>
+                        {a.pinned && <span style={{ color: '#dc2626', marginRight: 6 }}>[置顶]</span>}
+                        {a.title}
+                      </div>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          onClick={async () => {
+                            await adminFetch(`/api/admin/announcements/${a.id}`, {
+                              method: 'PUT',
+                              body: JSON.stringify({ active: !a.active }),
+                            });
+                            loadCurrentTab('announcements');
+                          }}
+                          style={{ padding: '3px 8px', fontSize: 12, borderRadius: 4, border: '1px solid #cbd5e1', cursor: 'pointer' }}
+                        >
+                          {a.active ? '下线' : '重新上线'}
+                        </button>
+                        <button
+                          onClick={async () => {
+                            await adminFetch(`/api/admin/announcements/${a.id}`, { method: 'DELETE' });
+                            loadCurrentTab('announcements');
+                          }}
+                          style={{ padding: '3px 8px', fontSize: 12, background: '#dc2626', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer' }}
+                        >
+                          删除
+                        </button>
+                      </div>
+                    </div>
+                    <div style={{ fontSize: 12, color: '#475569', marginTop: 6, whiteSpace: 'pre-wrap' }}>{a.content}</div>
+                    <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 6 }}>
+                      展示形式：{a.displayTypes.join(', ')} · 状态：{a.active ? '生效中' : '已下线'}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 7. Audit Logs */}
+        {tab === 'audit' && (
+          <div style={{ background: '#fff', borderRadius: 8, padding: 16, boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+              <thead>
+                <tr style={{ textAlign: 'left', borderBottom: '2px solid #e2e8f0' }}>
+                  <th style={{ padding: 8 }}>时间</th>
+                  <th style={{ padding: 8 }}>管理员</th>
+                  <th style={{ padding: 8 }}>操作类型</th>
+                  <th style={{ padding: 8 }}>目标</th>
+                  <th style={{ padding: 8 }}>详情</th>
+                </tr>
+              </thead>
+              <tbody>
+                {auditLogs.map((l) => (
+                  <tr key={l.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                    <td style={{ padding: 8 }}>{new Date(l.created_at).toLocaleString('zh-CN')}</td>
+                    <td style={{ padding: 8, fontWeight: 700 }}>{l.admin_username}</td>
+                    <td style={{ padding: 8 }}>{l.action}</td>
+                    <td style={{ padding: 8 }}>{l.target}</td>
+                    <td style={{ padding: 8, color: '#475569' }}>{l.details}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+};
