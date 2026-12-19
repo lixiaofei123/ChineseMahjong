@@ -23,6 +23,7 @@ import { ConfirmModal } from '../components/ConfirmModal';
 import { voiceClient } from '../audio/voiceClient';
 import { useIsTablet } from '../hooks/useIsTablet';
 import { TableVfxOverlay } from '../components/TableVfxOverlay';
+import { HuBufferOverlay } from '../components/HuBufferOverlay';
 import { SettlementOverlay } from './SettlementOverlay';
 import { Bot, LogOut, MessageSquare, Mic, MicOff, PhoneCall, PhoneOff, Send, Video, VideoOff, Volume2, VolumeX } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
@@ -188,6 +189,18 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
   const isTablet = useIsTablet();
   const [stackModalSeat, setStackModalSeat] = useState<number | null>(null);
   const [voiceModePickerOpen, setVoiceModePickerOpen] = useState(false);
+  const [huBufferDoneKey, setHuBufferDoneKey] = useState<string | null>(null);
+
+  const settlementKey = room.settlement
+    ? `${room.handNumber}-${room.settlement.winnerSeat ?? 'd'}-${room.settlement.winType}-${room.settlement.totalFan}-${room.settlement.winningTile ?? ''}`
+    : null;
+  const showHuBuffer = Boolean(room.settlement && settlementKey && huBufferDoneKey !== settlementKey);
+
+  useEffect(() => {
+    if (!room.settlement) {
+      setHuBufferDoneKey(null);
+    }
+  }, [room.settlement]);
   const [confirmState, setConfirmState] = useState<{
     title: string;
     message: React.ReactNode;
@@ -431,10 +444,10 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
       : '';
 
   const getFixedCardPosStyle = (pos: 'top' | 'left' | 'right' | 'bottom'): React.CSSProperties => {
-    if (pos === 'top') return { top: isTablet ? 14 : 8, left: '50%', transform: 'translateX(-50%)' };
-    if (pos === 'left') return { top: isTablet ? 86 : 68, left: isTablet ? 18 : 10 };
-    if (pos === 'right') return { top: isTablet ? 86 : 68, right: isTablet ? 18 : 10 };
-    return { bottom: isTablet ? 18 : 10, left: isTablet ? 18 : 10 };
+    if (pos === 'top') return { top: isTablet ? 10 : 8, left: '50%', transform: 'translateX(-50%)' };
+    if (pos === 'left') return { top: isTablet ? 74 : 68, left: isTablet ? 14 : 10 };
+    if (pos === 'right') return { top: isTablet ? 74 : 68, right: isTablet ? 14 : 10 };
+    return { bottom: isTablet ? 14 : 10, left: isTablet ? 14 : 10 };
   };
 
   const AvatarVideo: React.FC<{ userId: string; isSelf: boolean }> = ({ userId, isSelf }) => {
@@ -475,14 +488,15 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
         style={{
           position: 'absolute',
           ...getFixedCardPosStyle(pos),
-          width: isTablet ? 176 : 132,
-          height: isTablet ? 62 : 48,
-          minWidth: isTablet ? 176 : 132,
-          maxWidth: isTablet ? 176 : 132,
+          width: isTablet ? 132 : 132,
+          height: isTablet ? 228 : 48,
+          minWidth: isTablet ? 132 : 132,
+          maxWidth: isTablet ? 132 : 132,
           display: 'flex',
+          flexDirection: isTablet ? 'column' : 'row',
           alignItems: 'center',
-          gap: 6,
-          padding: '4px 7px 4px 5px',
+          gap: isTablet ? 4 : 6,
+          padding: isTablet ? '5px 5px 4px 5px' : '4px 7px 4px 5px',
           background: activeTurn
             ? 'linear-gradient(135deg, rgba(136,19,55,0.92), rgba(15,23,42,0.95))'
             : 'rgba(11, 13, 20, 0.9)',
@@ -502,13 +516,13 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
           flexShrink: 0,
         }}
       >
-        <div style={{ position: 'relative', width: isTablet ? 46 : 34, height: isTablet ? 46 : 34, flexShrink: 0 }}>
+        <div style={{ position: 'relative', width: isTablet ? 120 : 34, height: isTablet ? 184 : 34, flexShrink: 0 }}>
           {isTablet && p.userId && videoUserIds.includes(p.userId) ? (
             <div
               style={{
-                width: 46,
-                height: 46,
-                borderRadius: 4,
+                width: 120,
+                height: 184,
+                borderRadius: 6,
                 border: `1.5px solid ${p.isTing ? '#f43f5e' : '#4ade80'}`,
                 background: '#0f172a',
                 overflow: 'hidden',
@@ -518,16 +532,18 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
             </div>
           ) : (
             <img
-              src={cdef.avatarUrl}
+              src={isTablet ? cdef.portraitUrl : cdef.avatarUrl}
               alt={cdef.name}
               style={{
-                width: isTablet ? 46 : 34,
-                height: isTablet ? 46 : 34,
-                objectFit: 'cover',
-                objectPosition: 'top',
-                borderRadius: 4,
+                width: isTablet ? 120 : 34,
+                height: isTablet ? 184 : 34,
+                objectFit: isTablet ? 'contain' : 'cover',
+                objectPosition: isTablet ? 'bottom center' : 'top',
+                borderRadius: isTablet ? 6 : 4,
                 border: `1.5px solid ${p.isTing ? '#f43f5e' : cdef.accentColor}`,
-                background: '#0f172a',
+                background: isTablet
+                  ? `radial-gradient(circle at 50% 62%, ${cdef.themeColor}44, #0b101d 78%)`
+                  : '#0f172a',
                 display: 'block',
               }}
             />
@@ -657,8 +673,8 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
         </div>
 
         {/* Fixed 2-line info: Wind + Nickname, Coins only (no dynamic tags that stretch card!) */}
-        <div style={{ minWidth: 0, flex: 1, overflow: 'hidden', lineHeight: 1.25 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+        <div style={{ minWidth: 0, flex: 1, width: isTablet ? '100%' : undefined, overflow: 'hidden', lineHeight: 1.25, textAlign: isTablet ? 'center' : 'left' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: isTablet ? 'center' : 'flex-start', gap: 3 }}>
             <span
               style={{
                 background: isDealer ? '#e11d48' : '#334155',
@@ -766,12 +782,12 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
     const alignRight = pos === 'right';
     const posStyle: React.CSSProperties =
       pos === 'top'
-        ? { top: isTablet ? 18 : 8, left: isTablet ? 'calc(50% + 98px)' : 'calc(50% + 72px)', height: isTablet ? 60 : 48, transform: isTablet ? 'scale(1.22)' : undefined, transformOrigin: 'left top' }
+        ? { top: isTablet ? 16 : 8, left: isTablet ? 'calc(50% + 76px)' : 'calc(50% + 72px)', height: isTablet ? 60 : 48, transform: isTablet ? 'scale(1.18)' : undefined, transformOrigin: 'left top' }
         : pos === 'left'
-          ? { top: isTablet ? 178 : 138, left: isTablet ? 18 : 10, height: isTablet ? 60 : 48, transform: isTablet ? 'scale(1.24)' : undefined, transformOrigin: 'left top' }
+          ? { top: isTablet ? 330 : 138, left: isTablet ? 14 : 10, height: isTablet ? 60 : 48, transform: isTablet ? 'scale(1.2)' : undefined, transformOrigin: 'left top' }
           : pos === 'right'
-            ? { top: isTablet ? 178 : 138, right: isTablet ? 18 : 10, height: isTablet ? 60 : 48, transform: isTablet ? 'scale(1.24)' : undefined, transformOrigin: 'right top' }
-            : { bottom: isTablet ? 90 : 64, left: isTablet ? 18 : 10, height: isTablet ? 60 : 48, transform: isTablet ? 'scale(1.24)' : undefined, transformOrigin: 'left bottom' };
+            ? { top: isTablet ? 330 : 138, right: isTablet ? 14 : 10, height: isTablet ? 60 : 48, transform: isTablet ? 'scale(1.2)' : undefined, transformOrigin: 'right top' }
+            : { bottom: isTablet ? 250 : 64, left: isTablet ? 14 : 10, height: isTablet ? 60 : 48, transform: isTablet ? 'scale(1.2)' : undefined, transformOrigin: 'left bottom' };
 
     return (
       <div
@@ -1123,10 +1139,10 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
       {renderStackZone(me, 'bottom')}
 
       {/* Subtle Side Hand-Count Indicators (directly below avatar card, above meld/flower stack) */}
-      <div style={{ position: 'absolute', top: isTablet ? 154 : 120, left: isTablet ? 20 : 12, fontSize: isTablet ? 12.5 : 10, color: '#cbd5e1', zIndex: 12, pointerEvents: 'none' }}>
+      <div style={{ position: 'absolute', top: isTablet ? 308 : 120, left: isTablet ? 16 : 12, fontSize: isTablet ? 12.5 : 10, color: '#cbd5e1', zIndex: 12, pointerEvents: 'none' }}>
         手牌 {room.players[leftSeat].handCount} 张
       </div>
-      <div style={{ position: 'absolute', top: isTablet ? 154 : 120, right: isTablet ? 20 : 12, fontSize: isTablet ? 12.5 : 10, color: '#cbd5e1', zIndex: 12, pointerEvents: 'none' }}>
+      <div style={{ position: 'absolute', top: isTablet ? 308 : 120, right: isTablet ? 16 : 12, fontSize: isTablet ? 12.5 : 10, color: '#cbd5e1', zIndex: 12, pointerEvents: 'none' }}>
         手牌 {room.players[rightSeat].handCount} 张
       </div>
 
@@ -1134,11 +1150,11 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
       <div
         style={{
           position: 'absolute',
-          top: isTablet ? 90 : 64,
-          bottom: isTablet ? 168 : 112,
-          left: isTablet ? 210 : 152,
-          right: isTablet ? 210 : 152,
-          transform: isTablet ? 'scale(1.32)' : undefined,
+          top: isTablet ? 246 : 64,
+          bottom: isTablet ? 158 : 112,
+          left: isTablet ? 172 : 152,
+          right: isTablet ? 172 : 152,
+          transform: isTablet ? 'scale(1.16)' : undefined,
           transformOrigin: 'center center',
           display: 'flex',
           flexDirection: 'column',
@@ -1286,7 +1302,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
             alignItems: 'flex-end',
             gap: 8,
             minHeight: 42,
-            padding: isTablet ? '0 10px 0 198px' : '0 4px 0 144px',
+            padding: isTablet ? '0 10px 0 158px' : '0 4px 0 144px',
           }}
         >
           {/* Left: Tenpai Preview Pill with Remaining Copy Count */}
@@ -1486,7 +1502,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
         </div>
 
         {/* Bottom Hand Row: Left space reserved for strictly fixed bottom avatar card */}
-        <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'flex-end', gap: 6, overflow: 'visible', paddingLeft: isTablet ? 196 : 142 }}>
+        <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'flex-end', gap: 6, overflow: 'visible', paddingLeft: isTablet ? 158 : 142 }}>
 
           <div
             className={isMyTurn ? 'my-turn-glow' : ''}
@@ -1854,10 +1870,20 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
       )}
 
       {/* Action & Special Cut-in VFX Overlay */}
-      <TableVfxOverlay activeVfx={activeVfx} lowPower={lowPower} />
+      {!showHuBuffer && <TableVfxOverlay activeVfx={activeVfx} lowPower={lowPower} />}
+
+      {/* 5s Win Buffer Showcase (2s on draw) with 6-character VFX, portrait & winner hand */}
+      {room.settlement && showHuBuffer && settlementKey && (
+        <HuBufferOverlay
+          room={room}
+          settlement={room.settlement}
+          lowPower={lowPower}
+          onComplete={() => setHuBufferDoneKey(settlementKey)}
+        />
+      )}
 
       {/* Round / Match Settlement Overlay */}
-      {room.settlement && (
+      {room.settlement && !showHuBuffer && (
         <SettlementOverlay
           room={room}
           settlement={room.settlement}
