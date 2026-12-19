@@ -19,8 +19,9 @@ main:
             key: $PRIVATE_KEY
             script: |
               sudo mkdir -p /var/lib/chinese-mahjong /var/lib/livekit
-              if [ ! -f /var/lib/livekit/livekit.yaml ]; then
-                LK_SECRET=$(cat /proc/sys/kernel/random/uuid | tr -d '-')$(cat /proc/sys/kernel/random/uuid | tr -d '-' | cut -c1-8)
+              LK_KEY="${LIVEKIT_API_KEY:-mahjong_lk_key}"
+              LK_SECRET="${LIVEKIT_API_SECRET:-}"
+              if [ -n "$LK_SECRET" ]; then
                 sudo tee /var/lib/livekit/livekit.yaml > /dev/null << YAML_EOF
               port: 7880
               rtc:
@@ -29,11 +30,11 @@ main:
                 port_range_end: 50100
                 use_external_ip: true
               keys:
-                mahjong_lk_key: ${LK_SECRET}
+                ${LK_KEY}: ${LK_SECRET}
               logging:
                 level: info
               YAML_EOF
-                echo "Initialized /var/lib/livekit/livekit.yaml"
+                echo "Updated /var/lib/livekit/livekit.yaml from CNB secrets"
               fi
               sudo docker pull docker.cnb.cool/xiaofei/docker-sync/livekit-livekit-server:latest_amd64
               sudo docker stop livekit || true
