@@ -352,7 +352,7 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
 }) => {
   const [coins, setCoins] = useState(user.coins);
   const [balls, setBalls] = useState(0);
-  const [jackpot, setJackpot] = useState(68500);
+  const [jackpot, setJackpot] = useState(100000);
   const [power, setPower] = useState(74);
   const [batchCount, setBatchCount] = useState<BatchCount>(1);
   const [autoFire, setAutoFire] = useState(false);
@@ -1040,8 +1040,9 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
               {jackpot.toLocaleString()} 珠
             </div>
             <div style={{ fontSize: 10, color: '#cbd5e1', marginTop: 4, textAlign: 'left', lineHeight: 1.5 }}>
-              • 一层侧奖：+2 珠 · 二层银奖：+15 珠<br />
-              • 三层红孔突破：<strong style={{ color: '#f87171' }}>+267 珠大奖!</strong>
+              • 一层侧奖：+10 珠 · 二层侧奖：+50 珠<br />
+              • 三层侧奖：+200 珠 · 红孔：<strong style={{ color: '#f87171' }}>+267 珠大奖!</strong><br />
+              • 每日凌晨刷新 100,000 珠
             </div>
           </div>
         </div>

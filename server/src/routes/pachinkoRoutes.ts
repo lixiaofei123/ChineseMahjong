@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { AuthedRequest, requireAuth } from '../auth';
-import { getSystemConfig, queryOne, runSql, saveDb } from '../db';
+import { getSystemConfig, getTodayStr, queryOne, runSql, saveDb } from '../db';
 import { buildUserProfile } from './authRoutes';
 
 export const pachinkoRouter = Router();
@@ -18,62 +18,90 @@ export type PachinkoOutcome =
   | 'tier3_jackpot';  //  0.3% -> 267 balls (EV = 0.801) => Total Expected Payout = 1.201x (1.2 RTP)
 
 const CASHOUT_RATE = 0.9;
-const BASE_EV = 1.201; // 0.060*2 + 0.017*15 + 0.005*5 + 0.003*267
+const DAILY_JACKPOT_INITIAL = 100000;
+const ALLOWED_BATCH_COUNTS = new Set([1, 5, 10, 20, 50]);
+
+// Fixed payout table (probability-only scaling for RTP 0.01 ~ 100)
+const REWARD_T1 = 10;
+const REWARD_T2 = 50;
+const REWARD_T3_SIDE = 200;
+const REWARD_T3_JACKPOT = 267;
+
+// Base win weights (total P0 = 0.085, E0 = 0.60 + 0.85 + 1.00 + 0.801 = 3.251, avgWin = 38.247)
+const BASE_W1 = 0.060;
+const BASE_W2 = 0.017;
+const BASE_W3 = 0.005;
+const BASE_W4 = 0.003;
+const BASE_P0 = BASE_W1 + BASE_W2 + BASE_W3 + BASE_W4; // 0.085
+const BASE_E0 = BASE_W1 * REWARD_T1 + BASE_W2 * REWARD_T2 + BASE_W3 * REWARD_T3_SIDE + BASE_W4 * REWARD_T3_JACKPOT; // 3.251
+const MAX_PROPORTIONAL_RTP = BASE_E0 / BASE_P0; // ~38.247
 
 function getTargetRtp(): number {
   const val = Number(getSystemConfig().pachinkoRtp ?? 1.2);
-  return Number.isFinite(val) && val >= 0.01 ? val : 1.2;
+  if (!Number.isFinite(val)) return 1.2;
+  return Math.max(0.01, Math.min(100, val));
 }
 
-function stochasticRound(x: number): number {
-  const base = Math.floor(x);
-  return base + (Math.random() < x - base ? 1 : 0);
+function getUserJackpot(userId: string): number {
+  const today = getTodayStr();
+  const row = queryOne<{ pachinko_jackpot: number; pachinko_jackpot_date: string }>(
+    'SELECT pachinko_jackpot, pachinko_jackpot_date FROM users WHERE id = ?',
+    [userId]
+  );
+  if (!row) return DAILY_JACKPOT_INITIAL;
+  if (row.pachinko_jackpot_date !== today) {
+    runSql(
+      'UPDATE users SET pachinko_jackpot = ?, pachinko_jackpot_date = ? WHERE id = ?',
+      [DAILY_JACKPOT_INITIAL, today, userId],
+      false
+    );
+    return DAILY_JACKPOT_INITIAL;
+  }
+  return Math.max(0, Math.floor(row.pachinko_jackpot ?? DAILY_JACKPOT_INITIAL));
 }
-const ALLOWED_BATCH_COUNTS = new Set([1, 5, 10, 20, 50]);
 
-function getJackpot(): number {
-  const row = queryOne<{ value: string }>('SELECT value FROM system_config WHERE key = ?', ['pachinkoJackpot']);
-  return row ? Number(row.value) : 68500;
-}
-
-function setJackpot(val: number): void {
+function setUserJackpot(userId: string, val: number): void {
+  const today = getTodayStr();
   runSql(
-    'INSERT INTO system_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-    ['pachinkoJackpot', String(Math.max(5000, Math.floor(val)))],
+    'UPDATE users SET pachinko_jackpot = ?, pachinko_jackpot_date = ? WHERE id = ?',
+    [Math.max(0, Math.floor(val)), today, userId],
     false
   );
 }
 
 function rollPachinkoOutcome(targetRtp: number): { outcome: PachinkoOutcome; rewardBalls: number } {
   const r = Math.random();
-  const scale = targetRtp / BASE_EV;
+  let p1: number;
+  let p2: number;
+  let p3: number;
+  let p4: number;
 
-  if (targetRtp < BASE_EV) {
-    // Low RTP (< 1.201): keep authentic payout sizes, scale win probabilities proportionally.
-    const p1 = 0.060 * scale;
-    const p2 = 0.017 * scale;
-    const p3 = 0.005 * scale;
-    const p4 = 0.003 * scale;
-    if (r < p4) return { outcome: 'tier3_jackpot', rewardBalls: 267 };
-    if (r < p4 + p3) return { outcome: 'tier3_near_miss', rewardBalls: 5 };
-    if (r < p4 + p3 + p2) return { outcome: 'tier2_win', rewardBalls: 15 };
-    if (r < p4 + p3 + p2 + p1) return { outcome: 'tier1_bonus', rewardBalls: 2 };
-    const missR = Math.random();
-    if (missR < 0.57) return { outcome: 'nail_miss', rewardBalls: 0 };
-    if (missR < 0.81) return { outcome: 'gate_bounce', rewardBalls: 0 };
-    if (missR < 0.96) return { outcome: 'tier1_fail', rewardBalls: 0 };
-    return { outcome: 'tier2_fail', rewardBalls: 0 };
+  if (targetRtp <= MAX_PROPORTIONAL_RTP) {
+    // 0.01 ~ 38.247: scale all 4 win probabilities proportionally, rewards stay strictly fixed.
+    const s = targetRtp / BASE_E0;
+    p1 = BASE_W1 * s;
+    p2 = BASE_W2 * s;
+    p3 = BASE_W3 * s;
+    p4 = BASE_W4 * s;
+  } else {
+    // 38.247 ~ 100: 100% win rate; blend probability mass toward jackpot (267), rewards stay strictly fixed.
+    const t = Math.min(1, (targetRtp - MAX_PROPORTIONAL_RTP) / (REWARD_T3_JACKPOT - MAX_PROPORTIONAL_RTP));
+    p1 = (BASE_W1 / BASE_P0) * (1 - t);
+    p2 = (BASE_W2 / BASE_P0) * (1 - t);
+    p3 = (BASE_W3 / BASE_P0) * (1 - t);
+    p4 = (BASE_W4 / BASE_P0) * (1 - t) + t;
   }
 
-  // Normal/High RTP (>= 1.201, no upper cap): keep classic drop rates, scale payouts proportionally.
-  if (r < 0.520) return { outcome: 'nail_miss', rewardBalls: 0 };
-  if (r < 0.740) return { outcome: 'gate_bounce', rewardBalls: 0 };
-  if (r < 0.880) return { outcome: 'tier1_fail', rewardBalls: 0 };
-  if (r < 0.940) return { outcome: 'tier1_bonus', rewardBalls: stochasticRound(2 * scale) };
-  if (r < 0.975) return { outcome: 'tier2_fail', rewardBalls: 0 };
-  if (r < 0.992) return { outcome: 'tier2_win', rewardBalls: stochasticRound(15 * scale) };
-  if (r < 0.997) return { outcome: 'tier3_near_miss', rewardBalls: stochasticRound(5 * scale) };
-  return { outcome: 'tier3_jackpot', rewardBalls: stochasticRound(267 * scale) };
+  if (r < p4) return { outcome: 'tier3_jackpot', rewardBalls: REWARD_T3_JACKPOT };
+  if (r < p4 + p3) return { outcome: 'tier3_near_miss', rewardBalls: REWARD_T3_SIDE };
+  if (r < p4 + p3 + p2) return { outcome: 'tier2_win', rewardBalls: REWARD_T2 };
+  if (r < p4 + p3 + p2 + p1) return { outcome: 'tier1_bonus', rewardBalls: REWARD_T1 };
+
+  const missR = Math.random();
+  if (missR < 0.57) return { outcome: 'nail_miss', rewardBalls: 0 };
+  if (missR < 0.81) return { outcome: 'gate_bounce', rewardBalls: 0 };
+  if (missR < 0.96) return { outcome: 'tier1_fail', rewardBalls: 0 };
+  return { outcome: 'tier2_fail', rewardBalls: 0 };
 }
 
 pachinkoRouter.get('/state', (req: AuthedRequest, res) => {
@@ -92,7 +120,7 @@ pachinkoRouter.get('/state', (req: AuthedRequest, res) => {
     ballPriceCoins: 1,
     cashoutRate: CASHOUT_RATE,
     rtp: getTargetRtp(),
-    jackpot: getJackpot(),
+    jackpot: getUserJackpot(userId),
     allowedBatchCounts: [1, 5, 10, 20, 50],
   });
 });
@@ -136,7 +164,7 @@ pachinkoRouter.post('/buy', (req: AuthedRequest, res) => {
     boughtBalls: count,
     coins: nextCoins,
     balls: nextBalls,
-    jackpot: getJackpot(),
+    jackpot: getUserJackpot(userId),
     user: buildUserProfile(userId),
   });
 });
@@ -161,7 +189,7 @@ pachinkoRouter.post('/shoot', (req: AuthedRequest, res) => {
     return;
   }
 
-  let jackpot = getJackpot();
+  let jackpot = getUserJackpot(userId);
   let totalRewardBalls = 0;
   const shots: {
     outcome: PachinkoOutcome;
@@ -179,14 +207,17 @@ pachinkoRouter.post('/shoot', (req: AuthedRequest, res) => {
     };
   }[] = [];
 
+  const targetRtp = getTargetRtp();
   for (let i = 0; i < batchCount; i++) {
-    const { outcome, rewardBalls } = rollPachinkoOutcome(getTargetRtp());
+    // Player's spent ball replenishes their daily pool
+    jackpot += 1;
+    const rolled = rollPachinkoOutcome(targetRtp);
+    // Payout is strictly capped by remaining pool (can never go below 0)
+    const rewardBalls = rolled.rewardBalls > 0 ? Math.min(rolled.rewardBalls, jackpot) : 0;
+    const outcome: PachinkoOutcome =
+      rolled.rewardBalls > 0 && rewardBalls === 0 ? 'tier1_fail' : rolled.outcome;
+    jackpot -= rewardBalls;
     totalRewardBalls += rewardBalls;
-    if (outcome === 'tier3_jackpot') {
-      jackpot = Math.max(50000, jackpot - 267);
-    } else if (rewardBalls === 0) {
-      jackpot += 1;
-    }
 
     // Spread entry positions evenly + randomly across top opening (-0.82 .. +0.82)
     const baseBucket = batchCount > 1 ? ((i / (batchCount - 1)) * 2 - 1) * 0.72 : (Math.random() * 2 - 1) * 0.72;
@@ -210,7 +241,7 @@ pachinkoRouter.post('/shoot', (req: AuthedRequest, res) => {
   }
 
   const nextBalls = currentBalls - batchCount + totalRewardBalls;
-  setJackpot(jackpot);
+  setUserJackpot(userId, jackpot);
   runSql('UPDATE users SET pachinko_balls = ? WHERE id = ?', [nextBalls, userId], false);
   runSql(
     'INSERT INTO pachinko_logs (id, user_id, action, balls_delta, coins_delta, outcome, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',

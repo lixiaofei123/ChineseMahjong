@@ -409,7 +409,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                 </svg>
                 <div style={{ position: 'relative', zIndex: 2, transform: 'skewX(8deg)' }}>
                   <div style={{ fontSize: 17, fontWeight: 900, color: '#fde047' }}>深渊沼泽</div>
-                  <div style={{ fontSize: 11, color: '#fef3c7', marginTop: 2 }}>柏青哥 · 1.2倍赔率</div>
+                  <div style={{ fontSize: 11, color: '#fef3c7', marginTop: 2 }}>柏青哥 · 三层转盘</div>
                 </div>
               </button>
 

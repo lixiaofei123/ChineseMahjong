@@ -233,6 +233,16 @@ export async function initDatabase(): Promise<void> {
   } catch {
     // column already exists
   }
+  try {
+    db.run('ALTER TABLE users ADD COLUMN pachinko_jackpot INTEGER NOT NULL DEFAULT 100000');
+  } catch {
+    // column already exists
+  }
+  try {
+    db.run("ALTER TABLE users ADD COLUMN pachinko_jackpot_date TEXT NOT NULL DEFAULT ''");
+  } catch {
+    // column already exists
+  }
 
   // Seed default system config if absent
   const defaultPrices: Record<string, number> = {};
@@ -375,7 +385,7 @@ export function getSystemConfig(): SystemConfig {
     dailyCheckinReward: Number(map.get('dailyCheckinReward') ?? 500),
     pachinkoRtp: (() => {
       const raw = Number(map.get('pachinkoRtp') ?? 1.2);
-      return Number.isFinite(raw) && raw >= 0.01 ? raw : 1.2;
+      return Number.isFinite(raw) && raw >= 0.01 ? Math.min(100, raw) : 1.2;
     })(),
     allowRegistration: map.get('allowRegistration') !== 'false',
     maintenanceMode: map.get('maintenanceMode') === 'true',
@@ -399,7 +409,7 @@ export function updateSystemConfig(patch: Partial<SystemConfig>): SystemConfig {
   if (patch.pachinkoRtp !== undefined) {
     const rtp = Number(patch.pachinkoRtp);
     if (Number.isFinite(rtp)) {
-      entries.push(['pachinkoRtp', String(Math.max(0.01, rtp))]);
+      entries.push(['pachinkoRtp', String(Math.max(0.01, Math.min(100, rtp)))]);
     }
   }
   if (patch.allowRegistration !== undefined) entries.push(['allowRegistration', patch.allowRegistration ? 'true' : 'false']);
