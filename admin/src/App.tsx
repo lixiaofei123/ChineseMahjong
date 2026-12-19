@@ -704,16 +704,21 @@ export const App: React.FC = () => {
 
             <button
               onClick={async () => {
-                const res = await adminFetch<{ config: SystemConfig }>('/api/admin/config', {
-                  method: 'PUT',
-                  body: JSON.stringify(config),
-                });
-                setConfig(res.config);
-                flash('经济与系统配置已保存并立即生效');
+                try {
+                  flash('正在验证并保存配置…');
+                  const res = await adminFetch<{ config: SystemConfig }>('/api/admin/config', {
+                    method: 'PUT',
+                    body: JSON.stringify(config),
+                  });
+                  setConfig(res.config);
+                  flash('配置验证通过，已保存并立即生效');
+                } catch (err) {
+                  flash(err instanceof Error ? err.message : '保存失败，请检查配置');
+                }
               }}
               style={{ padding: '10px 0', background: '#0f4c3a', color: '#fde047', fontWeight: 800, border: 'none', borderRadius: 6, cursor: 'pointer' }}
             >
-              保存配置
+              验证并保存配置
             </button>
           </div>
         )}

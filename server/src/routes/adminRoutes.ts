@@ -1,3 +1,4 @@
+import { verifyLiveKitConnection } from '../voice/livekitToken';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
@@ -219,9 +220,41 @@ export function createAdminRouter(hooks: AdminHooks): Router {
     res.json({ config: getSystemConfig() });
   });
 
-  router.put('/config', (req: AuthedRequest, res) => {
-    const updated = updateSystemConfig(req.body || {});
-    logAdminAudit(req.auth!.userId, req.auth!.username, 'UPDATE_CONFIG', 'system_config', JSON.stringify(req.body || {}));
+  router.put('/config', async (req: AuthedRequest, res) => {
+    const body = req.body || {};
+    const cur = getSystemConfig();
+    const touchesLiveKit =
+      body.livekitUrl !== undefined ||
+      body.livekitApiKey !== undefined ||
+      body.livekitApiSecret !== undefined;
+
+    if (touchesLiveKit) {
+      const nextUrl = String(body.livekitUrl !== undefined ? body.livekitUrl : cur.livekitUrl).trim();
+      const nextKey = String(body.livekitApiKey !== undefined ? body.livekitApiKey : cur.livekitApiKey).trim();
+      const nextSecret = String(body.livekitApiSecret !== undefined ? body.livekitApiSecret : cur.livekitApiSecret).trim();
+
+      const anyFilled = Boolean(nextUrl || nextKey || nextSecret);
+      const allFilled = Boolean(nextUrl && nextKey && nextSecret);
+
+      if (anyFilled && !allFilled) {
+        res.status(400).json({ error: '请完整填写 LiveKit 地址、API Key 和 API Secret，或全部留空以关闭语音功能' });
+        return;
+      }
+
+      if (allFilled) {
+        const check = await verifyLiveKitConnection(nextUrl, nextKey, nextSecret);
+        if (!check.ok) {
+          res.status(400).json({ error: `${check.error}，配置未保存` });
+          return;
+        }
+      }
+    }
+
+    const updated = updateSystemConfig(body);
+    // Mask secret in audit log
+    const auditBody = { ...body };
+    if (auditBody.livekitApiSecret) auditBody.livekitApiSecret = '***';
+    logAdminAudit(req.auth!.userId, req.auth!.username, 'UPDATE_CONFIG', 'system_config', JSON.stringify(auditBody));
     res.json({ config: updated });
   });
 

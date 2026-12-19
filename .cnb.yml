@@ -11,7 +11,9 @@ main:
             docker buildx build -t ${IMAGE_TAG} --platform linux/amd64,linux/arm64 --push .
         - name: deploy
           image: cnbcool/ssh
-          imports: https://cnb.cool/xiaofei/secrets/-/blob/main/134_126.yml
+          imports:
+            - https://cnb.cool/xiaofei/secrets/-/blob/main/134_126.yml
+            - https://cnb.cool/xiaofei/secrets/-/blob/main/livekit.yml
           settings:
             host: $REMOTE_HOST
             port: $REMOTE_PORT

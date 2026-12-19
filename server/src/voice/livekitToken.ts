@@ -1,4 +1,8 @@
-import { AccessToken } from 'livekit-server-sdk';
+import { webcrypto } from 'node:crypto';
+if (!globalThis.crypto) {
+  (globalThis as unknown as { crypto: typeof webcrypto }).crypto = webcrypto;
+}
+import { AccessToken, RoomServiceClient } from 'livekit-server-sdk';
 import { getSystemConfig } from '../db';
 
 export interface LiveKitConfig {
@@ -19,6 +23,44 @@ export function getLiveKitConfig(): LiveKitConfig | null {
 
 export function isLiveKitConfigured(): boolean {
   return getLiveKitConfig() !== null;
+}
+
+/**
+ * Verify live connectivity AND API Key/Secret validity against a LiveKit server
+ * by executing an authenticated RoomServiceClient.listRooms() RPC call.
+ */
+export async function verifyLiveKitConnection(
+  url: string,
+  apiKey: string,
+  apiSecret: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const cleanUrl = url.trim();
+  const cleanKey = apiKey.trim();
+  const cleanSecret = apiSecret.trim();
+
+  if (!/^wss?:\/\/.+/i.test(cleanUrl) && !/^https?:\/\/.+/i.test(cleanUrl)) {
+    return { ok: false, error: 'LiveKit 地址格式不正确，请以 wss:// 或 ws:// 开头' };
+  }
+
+  const httpUrl = cleanUrl.replace(/^wss:\/\//i, 'https://').replace(/^ws:\/\//i, 'http://').replace(/\/+$/, '');
+  const client = new RoomServiceClient(httpUrl, cleanKey, cleanSecret);
+
+  try {
+    await Promise.race([
+      client.listRooms(),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('连接 LiveKit 超时（8秒）')), 8000)
+      ),
+    ]);
+    return { ok: true };
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const lower = rawMsg.toLowerCase();
+    if (lower.includes('401') || lower.includes('unauthorized') || lower.includes('invalid') || lower.includes('token') || lower.includes('signature')) {
+      return { ok: false, error: 'LiveKit API Key 或 Secret 校验失败（鉴权未通过），请检查是否与服务器 livekit.yaml 一致' };
+    }
+    return { ok: false, error: `无法连接到 LiveKit 服务（${rawMsg}）` };
+  }
 }
 
 export async function createLiveKitJoinToken(params: {
