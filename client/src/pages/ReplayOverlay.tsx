@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CHARACTER_MAP, MatchReplayData, ReplaySeatState, Wind } from '@guobiao/shared';
 import { MahjongTile } from '../components/MahjongTile';
+import { useIsTablet } from '../hooks/useIsTablet';
 import {
   ChevronLeft,
   ChevronRight,
@@ -26,6 +27,7 @@ export const ReplayOverlay: React.FC<ReplayOverlayProps> = ({
   tileBackStyle = 'tile_crimson',
   onClose,
 }) => {
+  const isTablet = useIsTablet();
   const frames = replay.frames || [];
   const [stepIdx, setStepIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -98,7 +100,8 @@ export const ReplayOverlay: React.FC<ReplayOverlayProps> = ({
       ? frame.seats.find((s) => s.seatIndex === replay.winnerSeat)
       : null;
 
-  const renderSeatBadge = (seat: ReplaySeatState) => {
+  // Strictly fixed-height single-line badge so badges NEVER change height or push layout!
+  const renderFixedBadge = (seat: ReplaySeatState, maxWidth: number) => {
     const cdef = CHARACTER_MAP[seat.characterId] || CHARACTER_MAP.kaiji;
     const isActive = frame.actionSeat === seat.seatIndex;
     const isDealer = replay.dealerSeat === seat.seatIndex;
@@ -106,44 +109,158 @@ export const ReplayOverlay: React.FC<ReplayOverlayProps> = ({
     return (
       <div
         style={{
-          display: 'flex',
+          height: 26,
+          maxWidth,
+          display: 'inline-flex',
           alignItems: 'center',
-          gap: 6,
-          padding: '3px 8px',
-          background: isActive ? 'rgba(251,191,36,0.22)' : 'rgba(10,15,24,0.78)',
+          gap: 5,
+          padding: '0 7px 0 3px',
+          background: isActive ? 'rgba(251,191,36,0.22)' : 'rgba(10,15,24,0.82)',
           border: `1.5px solid ${isActive ? '#fbbf24' : 'rgba(255,255,255,0.16)'}`,
-          borderRadius: 4,
+          borderRadius: 5,
           flexShrink: 0,
+          overflow: 'hidden',
+          whiteSpace: 'nowrap',
         }}
       >
         <img
           src={cdef.avatarUrl}
           alt={seat.nickname}
-          style={{ width: 26, height: 26, objectFit: 'cover', objectPosition: 'top', borderRadius: 3 }}
+          style={{ width: 20, height: 20, objectFit: 'cover', objectPosition: 'top', borderRadius: 3, flexShrink: 0 }}
         />
-        <div style={{ lineHeight: 1.15 }}>
-          <div style={{ fontSize: 11, fontWeight: 800, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: 4 }}>
-            <span style={{ color: '#fde047' }}>{WIND_CN[seat.wind]}</span>
-            <span>{seat.nickname}</span>
-            {isMe && (
-              <span style={{ fontSize: 9, background: '#2563eb', color: '#fff', padding: '0 4px', borderRadius: 2 }}>
-                我
-              </span>
-            )}
-            {isDealer && (
-              <span style={{ fontSize: 9, background: '#e11d48', color: '#fff', padding: '0 4px', borderRadius: 2 }}>
-                庄
-              </span>
-            )}
-            {seat.isTing && (
-              <span style={{ fontSize: 9, background: '#f59e0b', color: '#111827', fontWeight: 900, padding: '0 4px', borderRadius: 2 }}>
-                听
-              </span>
-            )}
+        <span style={{ fontSize: 10.5, fontWeight: 900, color: '#fde047', flexShrink: 0 }}>{WIND_CN[seat.wind]}</span>
+        <span
+          style={{
+            fontSize: 11,
+            fontWeight: 800,
+            color: '#f8fafc',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            maxWidth: 74,
+          }}
+        >
+          {seat.nickname}
+        </span>
+        {isMe && (
+          <span style={{ fontSize: 9, background: '#2563eb', color: '#fff', padding: '0 3px', borderRadius: 2, flexShrink: 0 }}>
+            我
+          </span>
+        )}
+        {isDealer && (
+          <span style={{ fontSize: 9, background: '#e11d48', color: '#fff', padding: '0 3px', borderRadius: 2, flexShrink: 0 }}>
+            庄
+          </span>
+        )}
+        {seat.isTing && (
+          <span style={{ fontSize: 9, background: '#f59e0b', color: '#111827', fontWeight: 900, padding: '0 3px', borderRadius: 2, flexShrink: 0 }}>
+            听
+          </span>
+        )}
+        {seat.flowers.length > 0 && (
+          <span style={{ fontSize: 9, color: '#86efac', fontWeight: 800, flexShrink: 0 }}>
+            花×{seat.flowers.length}
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  // Single-row auto-scaled tiles for Top & Bottom seats (guaranteed zero overflow!)
+  const renderHorizontalSeatStrip = (
+    seat: ReplaySeatState,
+    tileSize: 'xs' | 'sm',
+    maxStripPx: number
+  ) => {
+    const showFace = seat.seatIndex === replay.mySeat || openHand;
+    const baseW = tileSize === 'sm' ? 30 : 24;
+    const meldTileCount = seat.melds.reduce((acc, m) => acc + m.tiles.length, 0);
+    const estWidth =
+      seat.hand.length * (baseW + 1) +
+      meldTileCount * 25 +
+      seat.melds.length * 8 +
+      seat.flowers.length * 25 +
+      (seat.melds.length > 0 ? 10 : 0) +
+      (seat.flowers.length > 0 ? 10 : 0);
+    const scale = estWidth > maxStripPx ? Math.max(0.58, maxStripPx / estWidth) : 1;
+
+    return (
+      <div
+        style={{
+          flex: 1,
+          minWidth: 0,
+          overflow: 'hidden',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'flex-end',
+            gap: 6,
+            flexWrap: 'nowrap',
+            transform: scale < 1 ? `scale(${scale.toFixed(3)})` : undefined,
+            transformOrigin: 'center center',
+          }}
+        >
+          <div style={{ display: 'flex', gap: 1, alignItems: 'flex-end', flexShrink: 0 }}>
+            {seat.hand.map((tile, idx) => {
+              const isActionTile =
+                showFace &&
+                frame.actionSeat === seat.seatIndex &&
+                (frame.actionType === 'draw' || frame.actionType === 'hu') &&
+                idx === seat.hand.length - 1 &&
+                frame.actionTile === tile;
+              return (
+                <MahjongTile
+                  key={`${seat.seatIndex}-h-${idx}-${tile}`}
+                  code={showFace ? tile : undefined}
+                  faceDown={!showFace}
+                  backStyle={tileBackStyle}
+                  size={tileSize}
+                  highlight={isActionTile}
+                />
+              );
+            })}
           </div>
+
+          {seat.melds.length > 0 && (
+            <div style={{ display: 'flex', gap: 4, alignItems: 'flex-end', flexShrink: 0 }}>
+              {seat.melds.map((m, mi) => (
+                <div
+                  key={`${seat.seatIndex}-m-${mi}`}
+                  style={{
+                    display: 'flex',
+                    gap: 1,
+                    padding: '1px 2px',
+                    background: 'rgba(0,0,0,0.35)',
+                    borderRadius: 3,
+                    border: '1px solid rgba(251,191,36,0.28)',
+                  }}
+                >
+                  {m.tiles.map((t, ti) => {
+                    const concealedHidden = m.type === 'kong_concealed' && !showFace;
+                    return (
+                      <MahjongTile
+                        key={`${seat.seatIndex}-m-${mi}-${ti}`}
+                        code={concealedHidden ? undefined : t}
+                        faceDown={concealedHidden}
+                        backStyle={tileBackStyle}
+                        size="xs"
+                      />
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          )}
+
           {seat.flowers.length > 0 && (
-            <div style={{ fontSize: 9, color: '#86efac', marginTop: 1 }}>
-              花牌 ×{seat.flowers.length}
+            <div style={{ display: 'flex', gap: 1, alignItems: 'flex-end', flexShrink: 0 }}>
+              {seat.flowers.map((f, fi) => (
+                <MahjongTile key={`${seat.seatIndex}-f-${fi}`} code={f} size="xs" />
+              ))}
             </div>
           )}
         </div>
@@ -151,99 +268,247 @@ export const ReplayOverlay: React.FC<ReplayOverlayProps> = ({
     );
   };
 
-  const renderHandAndMelds = (seat: ReplaySeatState, size: 'xs' | 'sm' | 'md') => {
+  // Compact 2-row hand + 1-row melds/flowers for Left & Right seats — strictly bounded inside column width!
+  const renderSideSeatBox = (seat: ReplaySeatState, colWidth: number) => {
     const showFace = seat.seatIndex === replay.mySeat || openHand;
+    const innerW = colWidth - 12;
+    const row1 = seat.hand.slice(0, 7);
+    const row2 = seat.hand.slice(7);
+    const handRowScale = Math.min(1, innerW / (7 * 25 + 4));
+
+    const meldTileCount = seat.melds.reduce((acc, m) => acc + m.tiles.length, 0);
+    const extrasWidth =
+      meldTileCount * 25 + seat.melds.length * 6 + seat.flowers.length * 25 + (seat.melds.length && seat.flowers.length ? 6 : 0);
+    const extrasScale = extrasWidth > innerW ? Math.max(0.52, innerW / extrasWidth) : 1;
+
     return (
-      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
-        <div style={{ display: 'flex', gap: 1, alignItems: 'flex-end' }}>
-          {seat.hand.map((tile, idx) => {
-            const isActionTile =
-              showFace &&
-              frame.actionSeat === seat.seatIndex &&
-              (frame.actionType === 'draw' || frame.actionType === 'hu') &&
-              idx === seat.hand.length - 1 &&
-              frame.actionTile === tile;
-            return (
-              <MahjongTile
-                key={`${seat.seatIndex}-h-${idx}-${tile}`}
-                code={showFace ? tile : undefined}
-                faceDown={!showFace}
-                backStyle={tileBackStyle}
-                size={size}
-                highlight={isActionTile}
-              />
-            );
-          })}
+      <div
+        style={{
+          width: '100%',
+          height: '100%',
+          padding: '4px 6px',
+          background: 'rgba(4,12,9,0.45)',
+          border: '1px solid rgba(255,255,255,0.08)',
+          borderRadius: 6,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 4,
+          overflow: 'hidden',
+        }}
+      >
+        {renderFixedBadge(seat, innerW)}
+
+        {/* Hand Row 1 (up to 7 tiles) */}
+        <div
+          style={{
+            height: Math.round(34 * handRowScale),
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            overflow: 'hidden',
+            width: '100%',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              gap: 1,
+              flexWrap: 'nowrap',
+              transform: handRowScale < 1 ? `scale(${handRowScale.toFixed(3)})` : undefined,
+              transformOrigin: 'center center',
+            }}
+          >
+            {row1.map((tile, idx) => {
+              const isActionTile =
+                showFace &&
+                frame.actionSeat === seat.seatIndex &&
+                (frame.actionType === 'draw' || frame.actionType === 'hu') &&
+                idx === seat.hand.length - 1 &&
+                frame.actionTile === tile;
+              return (
+                <MahjongTile
+                  key={`${seat.seatIndex}-h1-${idx}-${tile}`}
+                  code={showFace ? tile : undefined}
+                  faceDown={!showFace}
+                  backStyle={tileBackStyle}
+                  size="xs"
+                  highlight={isActionTile}
+                />
+              );
+            })}
+          </div>
         </div>
-        {seat.melds.length > 0 && (
-          <div style={{ display: 'flex', gap: 4, alignItems: 'flex-end' }}>
-            {seat.melds.map((m, mi) => (
-              <div
-                key={`${seat.seatIndex}-m-${mi}`}
-                style={{
-                  display: 'flex',
-                  gap: 1,
-                  padding: '2px 3px',
-                  background: 'rgba(0,0,0,0.35)',
-                  borderRadius: 3,
-                  border: '1px solid rgba(251,191,36,0.28)',
-                }}
-              >
-                {m.tiles.map((t, ti) => {
-                  const concealedHidden = m.type === 'kong_concealed' && !showFace;
-                  return (
-                    <MahjongTile
-                      key={`${seat.seatIndex}-m-${mi}-${ti}`}
-                      code={concealedHidden ? undefined : t}
-                      faceDown={concealedHidden}
-                      backStyle={tileBackStyle}
-                      size="xs"
-                    />
-                  );
-                })}
-              </div>
-            ))}
+
+        {/* Hand Row 2 (remaining tiles, reserved fixed height so badge never jumps!) */}
+        <div
+          style={{
+            height: Math.round(34 * handRowScale),
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            overflow: 'hidden',
+            width: '100%',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              gap: 1,
+              flexWrap: 'nowrap',
+              transform: handRowScale < 1 ? `scale(${handRowScale.toFixed(3)})` : undefined,
+              transformOrigin: 'center center',
+            }}
+          >
+            {row2.map((tile, rIdx) => {
+              const idx = rIdx + 7;
+              const isActionTile =
+                showFace &&
+                frame.actionSeat === seat.seatIndex &&
+                (frame.actionType === 'draw' || frame.actionType === 'hu') &&
+                idx === seat.hand.length - 1 &&
+                frame.actionTile === tile;
+              return (
+                <MahjongTile
+                  key={`${seat.seatIndex}-h2-${idx}-${tile}`}
+                  code={showFace ? tile : undefined}
+                  faceDown={!showFace}
+                  backStyle={tileBackStyle}
+                  size="xs"
+                  highlight={isActionTile}
+                />
+              );
+            })}
           </div>
-        )}
-        {seat.flowers.length > 0 && (
-          <div style={{ display: 'flex', gap: 1, alignItems: 'flex-end' }}>
-            {seat.flowers.map((f, fi) => (
-              <MahjongTile key={`${seat.seatIndex}-f-${fi}`} code={f} size="xs" />
-            ))}
-          </div>
-        )}
+        </div>
+
+        {/* Melds + Flowers fixed slot (auto-scaled, never overflows!) */}
+        <div
+          style={{
+            height: 28,
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            overflow: 'hidden',
+          }}
+        >
+          {(seat.melds.length > 0 || seat.flowers.length > 0) && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 4,
+                flexWrap: 'nowrap',
+                transform: `scale(${Math.min(0.8, extrasScale).toFixed(3)})`,
+                transformOrigin: 'center center',
+              }}
+            >
+              {seat.melds.map((m, mi) => (
+                <div
+                  key={`${seat.seatIndex}-sm-${mi}`}
+                  style={{
+                    display: 'flex',
+                    gap: 1,
+                    padding: '1px 2px',
+                    background: 'rgba(0,0,0,0.4)',
+                    borderRadius: 3,
+                    border: '1px solid rgba(251,191,36,0.3)',
+                  }}
+                >
+                  {m.tiles.map((t, ti) => {
+                    const concealedHidden = m.type === 'kong_concealed' && !showFace;
+                    return (
+                      <MahjongTile
+                        key={`${seat.seatIndex}-sm-${mi}-${ti}`}
+                        code={concealedHidden ? undefined : t}
+                        faceDown={concealedHidden}
+                        backStyle={tileBackStyle}
+                        size="xs"
+                      />
+                    );
+                  })}
+                </div>
+              ))}
+              {seat.flowers.length > 0 && (
+                <div style={{ display: 'flex', gap: 1 }}>
+                  {seat.flowers.map((f, fi) => (
+                    <MahjongTile key={`${seat.seatIndex}-sf-${fi}`} code={f} size="xs" />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     );
   };
 
-  const renderDiscards = (seat: ReplaySeatState, label: string) => (
-    <div
-      style={{
-        background: 'rgba(0,0,0,0.24)',
-        border: '1px solid rgba(255,255,255,0.08)',
-        borderRadius: 4,
-        padding: '4px 6px',
-        minHeight: 46,
-      }}
-    >
-      <div style={{ fontSize: 10, color: '#94a3b8', marginBottom: 3, display: 'flex', justifyContent: 'space-between' }}>
-        <span>
-          {label} · {WIND_CN[seat.wind]} {seat.nickname}
-        </span>
-        <span>弃牌 {seat.discards.length}</span>
+  // Fixed-size discard cell inside center 2x2 grid (auto-scaled, zero overflow!)
+  const renderDiscardCell = (seat: ReplaySeatState, label: string) => {
+    const count = seat.discards.length;
+    const perRow = isTablet ? 8 : 7;
+    const rows = Math.ceil(count / perRow);
+    const tileScale = isTablet
+      ? rows >= 3 ? 0.72 : 0.88
+      : rows >= 3 ? 0.56 : rows === 2 ? 0.68 : 0.76;
+
+    return (
+      <div
+        style={{
+          background: 'rgba(0,0,0,0.28)',
+          border: '1px solid rgba(255,255,255,0.09)',
+          borderRadius: 5,
+          padding: '3px 5px',
+          display: 'flex',
+          flexDirection: 'column',
+          minHeight: 0,
+          overflow: 'hidden',
+        }}
+      >
+        <div
+          style={{
+            height: 14,
+            flexShrink: 0,
+            fontSize: 9.5,
+            color: '#94a3b8',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: 2,
+          }}
+        >
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {label} · {WIND_CN[seat.wind]} {seat.nickname}
+          </span>
+          <span style={{ flexShrink: 0, marginLeft: 4 }}>{count}</span>
+        </div>
+        <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative' }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: `repeat(${perRow}, 24px)`,
+              gap: 2,
+              transform: `scale(${tileScale})`,
+              transformOrigin: 'top left',
+            }}
+          >
+            {seat.discards.map((t, idx) => {
+              const isLatest =
+                frame.lastDiscard &&
+                frame.lastDiscard.seatIndex === seat.seatIndex &&
+                idx === seat.discards.length - 1 &&
+                frame.lastDiscard.tile === t;
+              return <MahjongTile key={`${seat.seatIndex}-d-${idx}`} code={t} size="xs" highlight={!!isLatest} />;
+            })}
+          </div>
+        </div>
       </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
-        {seat.discards.map((t, idx) => {
-          const isLatest =
-            frame.lastDiscard &&
-            frame.lastDiscard.seatIndex === seat.seatIndex &&
-            idx === seat.discards.length - 1 &&
-            frame.lastDiscard.tile === t;
-          return <MahjongTile key={`${seat.seatIndex}-d-${idx}`} code={t} size="xs" highlight={!!isLatest} />;
-        })}
-      </div>
-    </div>
-  );
+    );
+  };
+
+  const sideColW = isTablet ? 216 : 186;
 
   return (
     <div
@@ -259,223 +524,253 @@ export const ReplayOverlay: React.FC<ReplayOverlayProps> = ({
         overflow: 'hidden',
       }}
     >
-      {/* Top Bar */}
+      {/* Fixed Top Bar (40px) — includes current step action so table NEVER shifts! */}
       <div
         style={{
+          height: 40,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '8px 14px',
-          background: 'rgba(5,10,14,0.88)',
+          padding: '0 12px',
+          background: 'rgba(5,10,14,0.9)',
           borderBottom: '1px solid rgba(251,191,36,0.28)',
-          gap: 10,
+          gap: 8,
           flexShrink: 0,
+          overflow: 'hidden',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, overflow: 'hidden' }}>
           <span
             style={{
               background: '#e11d48',
               color: '#fff',
-              fontSize: 11,
+              fontSize: 10.5,
               fontWeight: 900,
-              padding: '2px 8px',
+              padding: '2px 7px',
               borderRadius: 3,
               letterSpacing: 1,
+              flexShrink: 0,
             }}
           >
-            对局回放
+            回放
           </span>
-          <span style={{ fontSize: 13, fontWeight: 800, color: '#fde047', whiteSpace: 'nowrap' }}>
-            房号 {replay.roomCode} · {WIND_CN[replay.roundWind]}圈 第{replay.handNumber}局
+          <span style={{ fontSize: 12, fontWeight: 800, color: '#fde047', whiteSpace: 'nowrap', flexShrink: 0 }}>
+            房号 {replay.roomCode} · {WIND_CN[replay.roundWind]}圈第{replay.handNumber}局
           </span>
-          <span style={{ fontSize: 11, color: '#94a3b8', whiteSpace: 'nowrap' }}>
-            余牌 {frame.wallRemaining}
+          <span style={{ fontSize: 11, color: '#94a3b8', whiteSpace: 'nowrap', flexShrink: 0 }}>
+            余{frame.wallRemaining}
+          </span>
+          <span
+            style={{
+              fontSize: 11.5,
+              fontWeight: 800,
+              color: '#fef08a',
+              background: 'rgba(225,29,72,0.22)',
+              borderLeft: '2.5px solid #fbbf24',
+              padding: '2px 8px',
+              borderRadius: 3,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {frame.actionLabel}
           </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
           <button
             data-testid="replay-open-hand-toggle"
             onClick={() => setOpenHand((v) => !v)}
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: 6,
-              padding: '5px 12px',
-              fontSize: 12,
+              gap: 5,
+              padding: '4px 10px',
+              fontSize: 11.5,
               fontWeight: 800,
               borderRadius: 4,
               cursor: 'pointer',
               background: openHand ? 'rgba(251,191,36,0.22)' : 'rgba(255,255,255,0.08)',
               color: openHand ? '#fde047' : '#cbd5e1',
               border: `1.5px solid ${openHand ? '#fbbf24' : 'rgba(255,255,255,0.2)'}`,
+              whiteSpace: 'nowrap',
             }}
           >
-            {openHand ? <Eye size={14} /> : <EyeOff size={14} />}
-            明牌模式：{openHand ? '开' : '关'}
+            {openHand ? <Eye size={13} /> : <EyeOff size={13} />}
+            明牌：{openHand ? '开' : '关'}
           </button>
 
           <button
             data-testid="replay-close-btn"
             className="kaiji-btn-secondary"
-            style={{ padding: '5px 10px', display: 'flex', alignItems: 'center', gap: 4, fontSize: 12 }}
+            style={{ padding: '4px 9px', display: 'flex', alignItems: 'center', gap: 3, fontSize: 11.5, whiteSpace: 'nowrap' }}
             onClick={onClose}
           >
-            <X size={14} /> 退出回放
+            <X size={13} /> 退出
           </button>
         </div>
       </div>
 
-      {/* Main Table Stage */}
+      {/* Strictly Locked 3x3 Fixed-Zone Table Stage (ZERO Shift, ZERO Overflow!) */}
       <div
         style={{
           flex: 1,
           minHeight: 0,
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
-          padding: '8px 14px',
+          display: 'grid',
+          gridTemplateColumns: `${sideColW}px minmax(0, 1fr) ${sideColW}px`,
+          gridTemplateRows: isTablet ? '64px minmax(0, 1fr) 74px' : '46px minmax(0, 1fr) 54px',
           gap: 6,
-          overflowY: 'auto',
+          padding: '6px 10px',
+          overflow: 'hidden',
+          position: 'relative',
         }}
       >
-        {/* Top Seat (Opposite) */}
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
-          {renderSeatBadge(seatsByPos.top)}
-          {renderHandAndMelds(seatsByPos.top, 'xs')}
-        </div>
-
-        {/* Middle Row: Left Seat + Center River & Action Banner + Right Seat */}
+        {/* Row 1: Top Seat (spans 3 columns, strictly fixed height) */}
         <div
           style={{
-            flex: 1,
-            minHeight: 0,
-            display: 'grid',
-            gridTemplateColumns: 'minmax(170px, 1fr) minmax(260px, 1.8fr) minmax(170px, 1fr)',
-            gap: 10,
+            gridColumn: '1 / 4',
+            display: 'flex',
             alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+            padding: '0 8px',
+            background: 'rgba(4,12,9,0.38)',
+            border: '1px solid rgba(255,255,255,0.07)',
+            borderRadius: 6,
+            overflow: 'hidden',
           }}
         >
-          {/* Left Seat */}
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5 }}>
-            {renderSeatBadge(seatsByPos.left)}
-            {renderHandAndMelds(seatsByPos.left, 'xs')}
-          </div>
-
-          {/* Center Table Info + 4-Seat Discard Rivers */}
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 6,
-              background: 'rgba(6,18,13,0.72)',
-              border: '1px solid rgba(251,191,36,0.22)',
-              borderRadius: 6,
-              padding: 8,
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '4px 8px',
-                background: 'rgba(225,29,72,0.18)',
-                borderLeft: '3px solid #fbbf24',
-                borderRadius: 3,
-                fontSize: 12,
-                fontWeight: 800,
-              }}
-            >
-              <span style={{ color: '#fde047' }}>{frame.actionLabel}</span>
-              <span style={{ fontSize: 11, color: '#cbd5e1' }}>
-                步数 {safeIdx + 1}/{frames.length}
-              </span>
-            </div>
-
-            {isLastFrame && (
-              <div
-                style={{
-                  padding: '5px 8px',
-                  background: replay.isDraw ? 'rgba(148,163,184,0.18)' : 'rgba(251,191,36,0.16)',
-                  border: `1px solid ${replay.isDraw ? '#94a3b8' : '#fbbf24'}`,
-                  borderRadius: 4,
-                  fontSize: 11,
-                  color: '#fef08a',
-                }}
-              >
-                {replay.isDraw
-                  ? '本局结果：荒庄流局'
-                  : `本局结果：${winnerSeatState?.nickname || '胜者'} 和牌（${replay.totalFan}番）· ${
-                      replay.fans.slice(0, 4).map((f) => `${f.name}${f.points}番`).join(' / ') || '基本番'
-                    }`}
-              </div>
-            )}
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
-              {renderDiscards(seatsByPos.top, '对家')}
-              {renderDiscards(seatsByPos.right, '下家')}
-              {renderDiscards(seatsByPos.left, '上家')}
-              {renderDiscards(seatsByPos.bottom, '本家')}
-            </div>
-          </div>
-
-          {/* Right Seat */}
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5 }}>
-            {renderSeatBadge(seatsByPos.right)}
-            {renderHandAndMelds(seatsByPos.right, 'xs')}
-          </div>
+          {renderFixedBadge(seatsByPos.top, 180)}
+          {renderHorizontalSeatStrip(seatsByPos.top, 'xs', isTablet ? 640 : 540)}
         </div>
 
-        {/* Bottom Seat (Self / Viewer) */}
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5 }}>
-          {renderSeatBadge(seatsByPos.bottom)}
-          {renderHandAndMelds(seatsByPos.bottom, 'sm')}
+        {/* Row 2 Col 1: Left Seat (strictly bounded inside 186px/216px) */}
+        <div style={{ minWidth: 0, minHeight: 0, overflow: 'hidden' }}>
+          {renderSideSeatBox(seatsByPos.left, sideColW)}
+        </div>
+
+        {/* Row 2 Col 2: Fixed Center 2x2 Discard Table */}
+        <div
+          style={{
+            minWidth: 0,
+            minHeight: 0,
+            position: 'relative',
+            background: 'rgba(6,18,13,0.78)',
+            border: '1px solid rgba(251,191,36,0.24)',
+            borderRadius: 6,
+            padding: 5,
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gridTemplateRows: '1fr 1fr',
+            gap: 5,
+            overflow: 'hidden',
+          }}
+        >
+          {renderDiscardCell(seatsByPos.top, '对家')}
+          {renderDiscardCell(seatsByPos.right, '下家')}
+          {renderDiscardCell(seatsByPos.left, '上家')}
+          {renderDiscardCell(seatsByPos.bottom, '本家')}
+
+          {/* Floating Last-Frame Result Pill (never pushes layout!) */}
+          {isLastFrame && (
+            <div
+              style={{
+                position: 'absolute',
+                left: 8,
+                right: 8,
+                bottom: 6,
+                zIndex: 12,
+                pointerEvents: 'none',
+                padding: '4px 10px',
+                background: replay.isDraw ? 'rgba(15,23,42,0.94)' : 'rgba(136,19,55,0.94)',
+                border: `1.5px solid ${replay.isDraw ? '#7dd3fc' : '#fbbf24'}`,
+                borderRadius: 6,
+                fontSize: 11,
+                fontWeight: 800,
+                color: '#fef08a',
+                textAlign: 'center',
+                boxShadow: '0 4px 16px rgba(0,0,0,0.75)',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {replay.isDraw
+                ? '本局结果：荒庄流局'
+                : `本局结果：${winnerSeatState?.nickname || '胜者'} 和牌（${replay.totalFan}番）· ${
+                    replay.fans.slice(0, 4).map((f) => `${f.name}${f.points}番`).join(' / ') || '基本番'
+                  }`}
+            </div>
+          )}
+        </div>
+
+        {/* Row 2 Col 3: Right Seat (strictly bounded inside 186px/216px) */}
+        <div style={{ minWidth: 0, minHeight: 0, overflow: 'hidden' }}>
+          {renderSideSeatBox(seatsByPos.right, sideColW)}
+        </div>
+
+        {/* Row 3: Bottom Seat / Viewer (spans 3 columns, strictly fixed height) */}
+        <div
+          style={{
+            gridColumn: '1 / 4',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+            padding: '0 8px',
+            background: 'rgba(4,12,9,0.52)',
+            border: '1px solid rgba(251,191,36,0.22)',
+            borderRadius: 6,
+            overflow: 'hidden',
+          }}
+        >
+          {renderFixedBadge(seatsByPos.bottom, 180)}
+          {renderHorizontalSeatStrip(seatsByPos.bottom, isTablet ? 'sm' : 'xs', isTablet ? 700 : 560)}
         </div>
       </div>
 
-      {/* Bottom Playback Controls Bar */}
+      {/* Fixed Bottom Playback Controls Bar (42px) */}
       <div
         style={{
+          height: 42,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 12,
-          padding: '8px 16px',
+          gap: 10,
+          padding: '0 12px',
           background: 'rgba(5,10,14,0.92)',
           borderTop: '1px solid rgba(251,191,36,0.28)',
           flexShrink: 0,
         }}
       >
-        {/* Transport Buttons */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           <button
             className="kaiji-btn-secondary"
-            style={{ padding: '5px 8px' }}
+            style={{ padding: '4px 7px' }}
             title="回到首步"
             onClick={() => {
               setPlaying(false);
               setStepIdx(0);
             }}
           >
-            <SkipBack size={14} />
+            <SkipBack size={13} />
           </button>
           <button
             className="kaiji-btn-secondary"
-            style={{ padding: '5px 8px' }}
+            style={{ padding: '4px 7px' }}
             title="上一步"
             onClick={() => {
               setPlaying(false);
               setStepIdx((i) => Math.max(0, i - 1));
             }}
           >
-            <ChevronLeft size={14} />
+            <ChevronLeft size={13} />
           </button>
           <button
             data-testid="replay-play-toggle"
             className="kaiji-btn-primary"
-            style={{ padding: '5px 14px', display: 'flex', alignItems: 'center', gap: 4, fontSize: 12 }}
+            style={{ padding: '4px 12px', display: 'flex', alignItems: 'center', gap: 4, fontSize: 12 }}
             onClick={() => {
               if (safeIdx >= frames.length - 1) {
                 setStepIdx(0);
@@ -485,35 +780,34 @@ export const ReplayOverlay: React.FC<ReplayOverlayProps> = ({
               }
             }}
           >
-            {playing ? <Pause size={14} /> : <Play size={14} />}
+            {playing ? <Pause size={13} /> : <Play size={13} />}
             {playing ? '暂停' : '播放'}
           </button>
           <button
             className="kaiji-btn-secondary"
-            style={{ padding: '5px 8px' }}
+            style={{ padding: '4px 7px' }}
             title="下一步"
             onClick={() => {
               setPlaying(false);
               setStepIdx((i) => Math.min(frames.length - 1, i + 1));
             }}
           >
-            <ChevronRight size={14} />
+            <ChevronRight size={13} />
           </button>
           <button
             className="kaiji-btn-secondary"
-            style={{ padding: '5px 8px' }}
+            style={{ padding: '4px 7px' }}
             title="跳到末步"
             onClick={() => {
               setPlaying(false);
               setStepIdx(Math.max(0, frames.length - 1));
             }}
           >
-            <SkipForward size={14} />
+            <SkipForward size={13} />
           </button>
         </div>
 
-        {/* Scrubber */}
-        <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
           <input
             type="range"
             min={0}
@@ -525,19 +819,18 @@ export const ReplayOverlay: React.FC<ReplayOverlayProps> = ({
             }}
             style={{ flex: 1, accentColor: '#fbbf24', cursor: 'pointer' }}
           />
-          <span style={{ fontSize: 11, color: '#cbd5e1', minWidth: 64, textAlign: 'right' }}>
+          <span style={{ fontSize: 11, color: '#cbd5e1', minWidth: 56, textAlign: 'right', whiteSpace: 'nowrap' }}>
             {safeIdx + 1} / {frames.length}
           </span>
         </div>
 
-        {/* Speed Selector */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
           {([0.5, 1, 2] as const).map((sp) => (
             <button
               key={sp}
               onClick={() => setSpeed(sp)}
               style={{
-                padding: '4px 8px',
+                padding: '3px 7px',
                 fontSize: 11,
                 fontWeight: 800,
                 borderRadius: 3,
