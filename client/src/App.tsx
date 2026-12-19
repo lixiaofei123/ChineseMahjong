@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AiDifficulty,
   AnnouncementItem,
@@ -31,6 +31,9 @@ type Screen = 'lobby' | 'stats' | 'encyclopedia' | 'shop' | 'pachinko' | 'espoir
 export const App: React.FC = () => {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [booting, setBooting] = useState(true);
+  const [wsDisconnected, setWsDisconnected] = useState(false);
+  const wsHadDisconnectRef = useRef(false);
+  const activeRoomRef = useRef<RoomStateSnapshot | null>(null);
   const [screen, setScreen] = useState<Screen>('lobby');
   const [room, setRoom] = useState<RoomStateSnapshot | null>(null);
   const [activeGamePrompt, setActiveGamePrompt] = useState<{ roomCode: string; roomId: string; message?: string } | null>(null);
@@ -110,10 +113,45 @@ export const App: React.FC = () => {
     return () => voiceClient.setListener(null);
   }, []);
 
+  // Keep latest room ref for seamless auto-rejoin on reconnect
+  useEffect(() => {
+    activeRoomRef.current = room;
+  }, [room]);
+
+  // Listen to browser online/offline transitions for instant detection & faster reconnect
+  useEffect(() => {
+    const onOffline = () => {
+      wsHadDisconnectRef.current = true;
+      setWsDisconnected(true);
+    };
+    const onOnline = () => {
+      const t = getToken();
+      if (t) gameSocket.connect(t);
+    };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
+  }, []);
+
   // Subscribe to WebSocket events
   useEffect(() => {
     const unsub = gameSocket.subscribe((event, payload) => {
-      if (event === 'room:state') {
+      if (event === 'ws:disconnected') {
+        wsHadDisconnectRef.current = true;
+        setWsDisconnected(true);
+      } else if (event === 'ws:connected') {
+        setWsDisconnected(false);
+        if (wsHadDisconnectRef.current) {
+          wsHadDisconnectRef.current = false;
+          showToast('已重新连接至服务器！');
+          if (activeRoomRef.current && activeRoomRef.current.status !== 'waiting') {
+            gameSocket.send('room:rejoin_active');
+          }
+        }
+      } else if (event === 'room:state') {
         const snap = payload as RoomStateSnapshot;
         setRoom(snap);
         setActiveGamePrompt(null);
@@ -432,6 +470,45 @@ export const App: React.FC = () => {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Network Disconnected / Reconnecting Floating Banner */}
+      {user && wsDisconnected && (
+        <div
+          data-testid="ws-reconnecting-banner"
+          style={{
+            position: 'fixed',
+            top: '50%',
+            left: '50%',
+            transform: 'translate(-50%, -50%)',
+            zIndex: 190,
+            padding: '14px 24px',
+            borderRadius: 10,
+            background: 'rgba(15, 23, 42, 0.96)',
+            border: '2px solid #f59e0b',
+            boxShadow: '0 14px 40px rgba(0,0,0,0.85), 0 0 24px rgba(245,158,11,0.4)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 12,
+            color: '#fef08a',
+            fontSize: 15,
+            fontWeight: 900,
+            whiteSpace: 'nowrap',
+          }}
+        >
+          <span
+            style={{
+              width: 18,
+              height: 18,
+              borderRadius: '50%',
+              border: '3px solid rgba(251,191,36,0.28)',
+              borderTopColor: '#fbbf24',
+              animation: 'spin 0.8s linear infinite',
+              flexShrink: 0,
+            }}
+          />
+          <span>网络已经断开，正在重新尝试连接…</span>
         </div>
       )}
 
