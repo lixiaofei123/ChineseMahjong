@@ -52,7 +52,23 @@ interface ActiveBall {
   params: TrajectoryParams;
   trail: { x: number; y: number }[];
   settled: boolean;
-  serverBallsAfter?: number;
+  jackpotDelta: number;
+  winTriggered?: boolean;
+}
+
+interface FlowBall {
+  kind: 'feed' | 'payout';
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  cx: number;
+  cy: number;
+  t: number;
+  speed: number;
+  delayMs: number;
+  value: number;
+  gold: boolean;
 }
 
 interface Spark {
@@ -366,6 +382,14 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
   const closeupCooldownUntilRef = useRef(0);
   const [shaking, setShaking] = useState(false);
 
+  const [ballBoxPulse, setBallBoxPulse] = useState(false);
+  const arenaRef = useRef<HTMLDivElement | null>(null);
+  const flowCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const flowBallsRef = useRef<FlowBall[]>([]);
+  const entryChuteRef = useRef<HTMLDivElement | null>(null);
+  const exitChuteRef = useRef<HTMLDivElement | null>(null);
+  const shootBtnRef = useRef<HTMLButtonElement | null>(null);
+  const ballBoxRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const ballsRef = useRef<ActiveBall[]>([]);
   const sparksRef = useRef<Spark[]>([]);
@@ -402,6 +426,145 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
     };
   }, []);
 
+  const spawnFeedStream = useCallback((count: number) => {
+    const arena = arenaRef.current;
+    const btn = shootBtnRef.current;
+    const inlet = entryChuteRef.current;
+    if (!arena || !btn || !inlet) return;
+    const ar = arena.getBoundingClientRect();
+    const br = btn.getBoundingClientRect();
+    const ir = inlet.getBoundingClientRect();
+    const x0 = br.left - ar.left - 2;
+    const y0 = br.top + br.height * 0.5 - ar.top;
+    const x1 = ir.left + ir.width * 0.5 - ar.left;
+    const y1 = ir.top + ir.height * 0.5 - ar.top;
+    const visualCount = Math.min(count, 22);
+    for (let i = 0; i < visualCount; i++) {
+      flowBallsRef.current.push({
+        kind: 'feed',
+        x0,
+        y0: y0 + (Math.random() - 0.5) * 10,
+        x1,
+        y1: y1 + (Math.random() - 0.5) * 6,
+        cx: (x0 + x1) * 0.5,
+        cy: Math.min(y0, y1) - 18 - Math.random() * 14,
+        t: 0,
+        speed: 0.062 + Math.random() * 0.015,
+        delayMs: i * (count >= 20 ? 22 : 42),
+        value: 0,
+        gold: false,
+      });
+    }
+  }, []);
+
+  const spawnPayoutStream = useCallback((rewardBalls: number, isBig: boolean) => {
+    if (rewardBalls <= 0) return;
+    const arena = arenaRef.current;
+    const outlet = exitChuteRef.current;
+    const box = ballBoxRef.current;
+    if (!arena || !outlet || !box) {
+      setBalls((b) => b + rewardBalls);
+      return;
+    }
+    const ar = arena.getBoundingClientRect();
+    const or = outlet.getBoundingClientRect();
+    const br = box.getBoundingClientRect();
+    const x0 = or.left + or.width * 0.5 - ar.left;
+    const y0 = or.top + or.height * 0.5 - ar.top;
+    const x1 = br.right - ar.left - 6;
+    const y1 = br.top + br.height * 0.5 - ar.top;
+
+    // Represent exact rewardBalls across visual stream balls (10->10×1, 50->25×2, 200->40×5)
+    const visualCount = rewardBalls <= 10 ? rewardBalls : rewardBalls <= 50 ? 25 : 40;
+    const baseChunk = Math.floor(rewardBalls / visualCount);
+    let rem = rewardBalls - baseChunk * visualCount;
+
+    for (let i = 0; i < visualCount; i++) {
+      const chunk = baseChunk + (rem > 0 ? 1 : 0);
+      if (rem > 0) rem--;
+      flowBallsRef.current.push({
+        kind: 'payout',
+        x0,
+        y0: y0 + (Math.random() - 0.5) * 6,
+        x1,
+        y1: y1 + (Math.random() - 0.5) * 10,
+        cx: (x0 + x1) * 0.5,
+        cy: Math.min(y0, y1) - 20 - Math.random() * 14,
+        t: 0,
+        speed: 0.048 + Math.random() * 0.014,
+        delayMs: i * (visualCount >= 30 ? 24 : 36),
+        value: chunk,
+        gold: isBig,
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    let rafId = 0;
+    let lastTs = performance.now();
+    const step = (now: number) => {
+      const dt = Math.min(50, now - lastTs);
+      lastTs = now;
+      const canvas = flowCanvasRef.current;
+      const arena = arenaRef.current;
+      if (canvas && arena) {
+        const w = Math.max(1, Math.round(arena.clientWidth));
+        const h = Math.max(1, Math.round(arena.clientHeight));
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.clearRect(0, 0, w, h);
+          const list = flowBallsRef.current;
+          for (let i = list.length - 1; i >= 0; i--) {
+            const fb = list[i];
+            if (fb.delayMs > 0) {
+              fb.delayMs -= dt;
+              continue;
+            }
+            fb.t += fb.speed * (dt / 16.67);
+            if (fb.t >= 1) {
+              if (fb.kind === 'payout' && fb.value > 0) {
+                setBalls((b) => b + fb.value);
+                setBallBoxPulse(true);
+                window.setTimeout(() => setBallBoxPulse(false), 180);
+              }
+              list.splice(i, 1);
+              continue;
+            }
+            const u = 1 - fb.t;
+            const px = u * u * fb.x0 + 2 * u * fb.t * fb.cx + fb.t * fb.t * fb.x1;
+            const py = u * u * fb.y0 + 2 * u * fb.t * fb.cy + fb.t * fb.t * fb.y1;
+            const r = fb.gold ? 6.2 : 5.2;
+            const g = ctx.createRadialGradient(px - r * 0.3, py - r * 0.3, 0.6, px, py, r);
+            if (fb.gold) {
+              g.addColorStop(0, '#ffffff');
+              g.addColorStop(0.45, '#fde047');
+              g.addColorStop(1, '#b45309');
+            } else {
+              g.addColorStop(0, '#ffffff');
+              g.addColorStop(0.45, '#cbd5e1');
+              g.addColorStop(1, '#334155');
+            }
+            ctx.save();
+            ctx.shadowColor = fb.gold ? '#f59e0b' : '#38bdf8';
+            ctx.shadowBlur = fb.gold ? 10 : 6;
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(px, py, r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+      }
+      rafId = requestAnimationFrame(step);
+    };
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, []);
+
   const fireBatch = useCallback(async () => {
     if (shootingRef.current) return;
     if (balls < batchCount) {
@@ -417,6 +580,7 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
         shots: {
           outcome: PachinkoOutcome;
           rewardBalls: number;
+          jackpotDelta?: number;
           trajectoryParams: TrajectoryParams;
         }[];
         balls: number;
@@ -428,14 +592,14 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
       });
 
       setBalls((b) => Math.max(0, b - batchCount));
-      setJackpot(res.jackpot);
+      // Do NOT update jackpot immediately — wait until each ball finishes falling & vanishes!
+      spawnFeedStream(batchCount);
       soundEngine.playPachinkoLaunch();
 
-      const totalShots = res.shots.length;
-      res.shots.forEach((shot, idx) => {
-        const delay = shot.trajectoryParams.launchDelayMs || 0;
+      res.shots.forEach((shot) => {
+        const delay = (shot.trajectoryParams.launchDelayMs || 0) + 180;
         window.setTimeout(() => {
-          // Spawn directly from TOP opening arc, widely dispersed across x = 0.24..0.76!
+          // Spawn from TOP opening arc after feed ball enters the right-side inlet!
           const startX = 0.5 + shot.trajectoryParams.entrySpread * 0.28;
           const startY = 0.08 + Math.abs(shot.trajectoryParams.entrySpread) * 0.03;
           const b: ActiveBall = {
@@ -451,10 +615,10 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
             orbitRadius: 0.085,
             outcome: shot.outcome,
             rewardBalls: shot.rewardBalls,
+            jackpotDelta: shot.jackpotDelta ?? (1 - shot.rewardBalls),
             params: shot.trajectoryParams,
             trail: [],
             settled: false,
-            serverBallsAfter: idx === totalShots - 1 ? res.balls : undefined,
           };
           ballsRef.current.push(b);
         }, delay);
@@ -465,7 +629,7 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
     } finally {
       shootingRef.current = false;
     }
-  }, [balls, batchCount, power]);
+  }, [balls, batchCount, power, spawnFeedStream]);
 
   useEffect(() => {
     if (!autoFire) return;
@@ -705,9 +869,9 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
           if (b.orbitRemaining <= 0) {
             if (b.phase === 'tier1') {
               if (b.outcome === 'tier1_fail') {
-                b.phase = 'suck_hole'; // losing ball falls into black hole
+                b.phase = 'suck_hole';
               } else if (b.outcome === 'tier1_bonus') {
-                b.phase = 'done';
+                b.phase = 'suck_hole'; // drops through 1st plate hole -> purple recycle drain
               } else {
                 b.phase = 'tier2';
                 b.orbitRadius = 0.086;
@@ -719,7 +883,7 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
               if (b.outcome === 'tier2_fail') {
                 b.phase = 'suck_hole';
               } else if (b.outcome === 'tier2_win') {
-                b.phase = 'done';
+                b.phase = 'suck_hole'; // drops through 2nd plate hole -> purple recycle drain
               } else {
                 b.phase = 'tier3';
                 b.orbitRadius = 0.092;
@@ -729,7 +893,6 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
               }
             } else {
               if (b.outcome === 'tier3_jackpot') {
-                // Ball enters 3rd-tier winning red hole -> trigger non-blocking close-up if not active & past 5s cooldown!
                 const nowMs = Date.now();
                 if (!closeupActiveRef.current && nowMs >= closeupCooldownUntilRef.current) {
                   closeupActiveRef.current = true;
@@ -739,11 +902,9 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
                     rewardBalls: b.rewardBalls,
                   });
                 }
-                b.phase = 'done';
-              } else {
-                // Near-miss losing ball falls into bottom black hole
-                b.phase = 'suck_hole';
               }
+              // Both 3rd plate win & miss drain into bottom purple recycle hole
+              b.phase = 'suck_hole';
             }
           }
         } else if (b.phase === 'suck_hole') {
@@ -785,14 +946,16 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
 
         if (b.phase === 'done' && !b.settled) {
           b.settled = true;
-          if (b.serverBallsAfter !== undefined) setBalls(b.serverBallsAfter);
+          // Update jackpot ONLY after this ball finishes falling & disappears!
+          setJackpot((j) => Math.max(0, j + b.jackpotDelta));
 
           if (b.rewardBalls > 0) {
             missStreakRef.current = 0;
+            spawnPayoutStream(b.rewardBalls, b.outcome === 'tier3_jackpot');
             floatsRef.current.push({
               x: bx,
               y: by - 12,
-              text: b.outcome === 'tier3_jackpot' ? `沼泽突破 +${b.rewardBalls}珠!!` : `+${b.rewardBalls}珠`,
+              text: b.outcome === 'tier3_jackpot' ? `三层突破 +${b.rewardBalls}珠!!` : `+${b.rewardBalls}珠`,
               color: b.outcome === 'tier3_jackpot' ? '#fde047' : '#4ade80',
               life: 55,
             });
@@ -805,6 +968,8 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
               setTimeout(() => setJackpotBanner(null), 3200);
             } else if (b.outcome === 'tier2_win') {
               triggerMood('sweat');
+              soundEngine.playPachinkoWin(false);
+            } else {
               soundEngine.playPachinkoWin(false);
             }
           } else {
@@ -888,7 +1053,7 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
 
     rafId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(rafId);
-  }, [lowPower, triggerMood]);
+  }, [lowPower, triggerMood, spawnPayoutStream]);
 
   const handleBuy = async (count: number) => {
     try {
@@ -972,9 +1137,6 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
           <div className="kaiji-panel" style={{ padding: '5px 12px', display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 900, color: '#fde047' }}>
             <Coins size={15} /> {coins.toLocaleString()}
           </div>
-          <div className="kaiji-panel" style={{ padding: '5px 12px', display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 900, color: '#e2e8f0' }}>
-            <CircleDot size={15} color="#38bdf8" /> {balls.toLocaleString()} 珠
-          </div>
         </div>
       </div>
 
@@ -999,12 +1161,17 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
         </div>
       )}
 
-      {/* Main 3-Column Arena */}
-      <div style={{ position: 'relative', zIndex: 10, flex: 1, minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        {/* LEFT: Ichijou Dynamic 4-Expression Panel + Jackpot */}
-        <div style={{ width: 215, height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 8 }}>
-          <div className="kaiji-panel" style={{ flex: 1, padding: 8, position: 'relative', overflow: 'hidden', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end' }}>
-            <div style={{ position: 'absolute', top: 6, left: 8, background: '#e11d48', color: '#fef08a', fontSize: 11, fontWeight: 900, padding: '1px 7px', borderRadius: 4, zIndex: 3 }}>
+      {/* Main 3-Column Arena with Ball Feed/Payout Stream Overlay */}
+      <div ref={arenaRef} style={{ position: 'relative', zIndex: 10, flex: 1, minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+        <canvas
+          ref={flowCanvasRef}
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 35 }}
+        />
+
+        {/* LEFT: Ichijou Expression + Jackpot + Bottom-Left Current Steel Balls Tray */}
+        <div style={{ width: 215, height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 6 }}>
+          <div className="kaiji-panel" style={{ flex: 1, minHeight: 0, padding: 6, position: 'relative', overflow: 'hidden', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end' }}>
+            <div style={{ position: 'absolute', top: 5, left: 7, background: '#e11d48', color: '#fef08a', fontSize: 10.5, fontWeight: 900, padding: '1px 6px', borderRadius: 4, zIndex: 3 }}>
               一条圣也 · {moodMeta.label}
             </div>
             <img
@@ -1012,8 +1179,8 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
               alt={`一条圣也-${moodMeta.label}`}
               className="living-character"
               style={{
-                height: '84%',
-                maxHeight: 210,
+                height: '78%',
+                maxHeight: 150,
                 objectFit: 'contain',
                 ['--char-glow' as string]: mood === 'panic' ? '#ef4444' : '#06b6d4',
               }}
@@ -1023,10 +1190,10 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
                 width: '100%',
                 background: 'rgba(9,9,14,0.9)',
                 borderTop: '1px solid #fbbf24',
-                padding: '5px 8px',
-                fontSize: 11,
+                padding: '4px 7px',
+                fontSize: 10.5,
                 color: '#fef3c7',
-                lineHeight: 1.4,
+                lineHeight: 1.3,
                 zIndex: 3,
               }}
             >
@@ -1034,32 +1201,116 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
             </div>
           </div>
 
-          <div className="kaiji-panel" style={{ padding: '8px 10px', textAlign: 'center' }}>
-            <div style={{ fontSize: 11, color: '#94a3b8' }}>沼泽奖池</div>
-            <div style={{ fontSize: 22, fontWeight: 900, color: '#fde047', letterSpacing: 1 }}>
-              {jackpot.toLocaleString()} 珠
+          <div className="kaiji-panel" style={{ padding: '6px 9px', textAlign: 'center', flexShrink: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: 10.5, color: '#94a3b8' }}>沼泽奖池</span>
+              <span style={{ fontSize: 17, fontWeight: 900, color: '#fde047', letterSpacing: 0.5 }}>
+                {jackpot.toLocaleString()} 珠
+              </span>
             </div>
-            <div style={{ fontSize: 10, color: '#cbd5e1', marginTop: 4, textAlign: 'left', lineHeight: 1.5 }}>
-              • 一层侧奖：+10 珠 · 二层侧奖：+50 珠<br />
-              • 三层侧奖：+200 珠 · 红孔：<strong style={{ color: '#f87171' }}>+267 珠大奖!</strong><br />
-              • 每日凌晨刷新 100,000 珠
+            <div style={{ fontSize: 9.5, color: '#cbd5e1', marginTop: 3, textAlign: 'left', lineHeight: 1.4 }}>
+              • 一层：+10 · 二层：+50 · 三层：<strong style={{ color: '#f87171' }}>+200 珠</strong><br />
+              • 底部紫洞为回收口(无奖) · 每日刷新10万
+            </div>
+          </div>
+
+          {/* Bottom-Left: Current Steel Balls Receiving Tray */}
+          <div
+            ref={ballBoxRef}
+            className="kaiji-panel"
+            style={{
+              padding: '8px 10px',
+              flexShrink: 0,
+              border: ballBoxPulse ? '2px solid #fde047' : '1.5px solid #38bdf8',
+              boxShadow: ballBoxPulse ? '0 0 22px rgba(250, 204, 21, 0.85)' : '0 0 12px rgba(56, 189, 248, 0.25)',
+              background: 'linear-gradient(135deg, rgba(15,23,42,0.95), rgba(8,47,73,0.85))',
+              transition: 'box-shadow 0.16s ease, border-color 0.16s ease',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <CircleDot size={18} color="#38bdf8" />
+              <div style={{ fontSize: 10.5, color: '#bae6fd', fontWeight: 800 }}>当前小钢珠</div>
+            </div>
+            <div style={{ fontSize: 20, fontWeight: 900, color: '#fff', textShadow: '0 0 10px rgba(56,189,248,0.65)' }}>
+              {balls.toLocaleString()} <span style={{ fontSize: 11, color: '#7dd3fc' }}>珠</span>
             </div>
           </div>
         </div>
 
-        {/* CENTER: Zoomed-in Circular Bog Playfield */}
+        {/* CENTER: Circular Bog Playfield with Left Exit Chute (出珠口) & Right Feed Inlet (入珠口) */}
         <div style={{ flex: 1, height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
-          <canvas
-            ref={canvasRef}
-            style={{
-              height: '100%',
-              maxHeight: '100%',
-              aspectRatio: '1 / 1',
-              maxWidth: '100%',
-              display: 'block',
-              filter: 'drop-shadow(0 0 24px rgba(225, 29, 72, 0.45))',
-            }}
-          />
+          <div style={{ position: 'relative', height: '100%', maxHeight: '100%', aspectRatio: '1 / 1', maxWidth: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            {/* Left-Side Payout Exit Chute (出珠口 -> flows to bottom-left balls box) */}
+            <div
+              ref={exitChuteRef}
+              title="出珠口"
+              style={{
+                position: 'absolute',
+                left: -18,
+                bottom: '10%',
+                zIndex: 18,
+                width: 26,
+                height: 30,
+                borderRadius: '6px 0 0 6px',
+                background: 'linear-gradient(180deg, #0ea5e9, #0369a1 55%, #082f49)',
+                border: '1.5px solid #7dd3fc',
+                borderRight: 'none',
+                boxShadow: '0 0 12px rgba(56,189,248,0.55)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: 9,
+                fontWeight: 900,
+                color: '#e0f2fe',
+                writingMode: 'vertical-rl',
+                letterSpacing: 1,
+              }}
+            >
+              出珠
+            </div>
+
+            <canvas
+              ref={canvasRef}
+              style={{
+                width: '100%',
+                height: '100%',
+                display: 'block',
+                filter: 'drop-shadow(0 0 24px rgba(225, 29, 72, 0.45))',
+              }}
+            />
+
+            {/* Right-Side Feed Inlet Chute (入珠口 <- receives balls from bottom-right shoot button) */}
+            <div
+              ref={entryChuteRef}
+              title="入珠口"
+              style={{
+                position: 'absolute',
+                right: -18,
+                bottom: '10%',
+                zIndex: 18,
+                width: 26,
+                height: 30,
+                borderRadius: '0 6px 6px 0',
+                background: 'linear-gradient(180deg, #f43f5e, #be123c 55%, #4c0519)',
+                border: '1.5px solid #fda4af',
+                borderLeft: 'none',
+                boxShadow: '0 0 12px rgba(244,63,94,0.55)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: 9,
+                fontWeight: 900,
+                color: '#ffe4e6',
+                writingMode: 'vertical-rl',
+                letterSpacing: 1,
+              }}
+            >
+              入珠
+            </div>
+          </div>
           {jackpotBanner !== null && (
             <div
               className="animate-stamp"
@@ -1142,6 +1393,7 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
           </div>
 
           <button
+            ref={shootBtnRef}
             onClick={fireBatch}
             className="kaiji-btn-primary"
             style={{

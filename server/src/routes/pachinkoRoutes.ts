@@ -21,20 +21,18 @@ const CASHOUT_RATE = 0.9;
 const DAILY_JACKPOT_INITIAL = 100000;
 const ALLOWED_BATCH_COUNTS = new Set([1, 5, 10, 20, 50]);
 
-// Fixed payout table (probability-only scaling for RTP 0.01 ~ 100)
+// Only 3 fixed rewards: 1st plate = 10, 2nd plate = 50, 3rd plate = 200. Bottom purple hole is recycle drain (0 reward).
 const REWARD_T1 = 10;
 const REWARD_T2 = 50;
-const REWARD_T3_SIDE = 200;
-const REWARD_T3_JACKPOT = 267;
+const REWARD_T3 = 200;
 
-// Base win weights (total P0 = 0.085, E0 = 0.60 + 0.85 + 1.00 + 0.801 = 3.251, avgWin = 38.247)
+// Base win weights (total P0 = 0.082, E0 = 0.60 + 0.85 + 1.00 = 2.45, avgWin = 29.878)
 const BASE_W1 = 0.060;
 const BASE_W2 = 0.017;
 const BASE_W3 = 0.005;
-const BASE_W4 = 0.003;
-const BASE_P0 = BASE_W1 + BASE_W2 + BASE_W3 + BASE_W4; // 0.085
-const BASE_E0 = BASE_W1 * REWARD_T1 + BASE_W2 * REWARD_T2 + BASE_W3 * REWARD_T3_SIDE + BASE_W4 * REWARD_T3_JACKPOT; // 3.251
-const MAX_PROPORTIONAL_RTP = BASE_E0 / BASE_P0; // ~38.247
+const BASE_P0 = BASE_W1 + BASE_W2 + BASE_W3; // 0.082
+const BASE_E0 = BASE_W1 * REWARD_T1 + BASE_W2 * REWARD_T2 + BASE_W3 * REWARD_T3; // 2.45
+const MAX_PROPORTIONAL_RTP = BASE_E0 / BASE_P0; // ~29.878
 
 function getTargetRtp(): number {
   const val = Number(getSystemConfig().pachinkoRtp ?? 1.2);
@@ -74,34 +72,31 @@ function rollPachinkoOutcome(targetRtp: number): { outcome: PachinkoOutcome; rew
   let p1: number;
   let p2: number;
   let p3: number;
-  let p4: number;
 
   if (targetRtp <= MAX_PROPORTIONAL_RTP) {
-    // 0.01 ~ 38.247: scale all 4 win probabilities proportionally, rewards stay strictly fixed.
+    // 0.01 ~ 29.878: scale all 3 plate win probabilities proportionally, rewards strictly 10 / 50 / 200.
     const s = targetRtp / BASE_E0;
     p1 = BASE_W1 * s;
     p2 = BASE_W2 * s;
     p3 = BASE_W3 * s;
-    p4 = BASE_W4 * s;
   } else {
-    // 38.247 ~ 100: 100% win rate; blend probability mass toward jackpot (267), rewards stay strictly fixed.
-    const t = Math.min(1, (targetRtp - MAX_PROPORTIONAL_RTP) / (REWARD_T3_JACKPOT - MAX_PROPORTIONAL_RTP));
+    // 29.878 ~ 100: 100% win rate; shift probability mass toward 3rd plate (200), rewards strictly 10 / 50 / 200.
+    const t = Math.min(1, (targetRtp - MAX_PROPORTIONAL_RTP) / (REWARD_T3 - MAX_PROPORTIONAL_RTP));
     p1 = (BASE_W1 / BASE_P0) * (1 - t);
     p2 = (BASE_W2 / BASE_P0) * (1 - t);
-    p3 = (BASE_W3 / BASE_P0) * (1 - t);
-    p4 = (BASE_W4 / BASE_P0) * (1 - t) + t;
+    p3 = (BASE_W3 / BASE_P0) * (1 - t) + t;
   }
 
-  if (r < p4) return { outcome: 'tier3_jackpot', rewardBalls: REWARD_T3_JACKPOT };
-  if (r < p4 + p3) return { outcome: 'tier3_near_miss', rewardBalls: REWARD_T3_SIDE };
-  if (r < p4 + p3 + p2) return { outcome: 'tier2_win', rewardBalls: REWARD_T2 };
-  if (r < p4 + p3 + p2 + p1) return { outcome: 'tier1_bonus', rewardBalls: REWARD_T1 };
+  if (r < p3) return { outcome: 'tier3_jackpot', rewardBalls: REWARD_T3 };
+  if (r < p3 + p2) return { outcome: 'tier2_win', rewardBalls: REWARD_T2 };
+  if (r < p3 + p2 + p1) return { outcome: 'tier1_bonus', rewardBalls: REWARD_T1 };
 
   const missR = Math.random();
-  if (missR < 0.57) return { outcome: 'nail_miss', rewardBalls: 0 };
-  if (missR < 0.81) return { outcome: 'gate_bounce', rewardBalls: 0 };
-  if (missR < 0.96) return { outcome: 'tier1_fail', rewardBalls: 0 };
-  return { outcome: 'tier2_fail', rewardBalls: 0 };
+  if (missR < 0.55) return { outcome: 'nail_miss', rewardBalls: 0 };
+  if (missR < 0.78) return { outcome: 'gate_bounce', rewardBalls: 0 };
+  if (missR < 0.92) return { outcome: 'tier1_fail', rewardBalls: 0 };
+  if (missR < 0.98) return { outcome: 'tier2_fail', rewardBalls: 0 };
+  return { outcome: 'tier3_near_miss', rewardBalls: 0 };
 }
 
 pachinkoRouter.get('/state', (req: AuthedRequest, res) => {
@@ -194,6 +189,7 @@ pachinkoRouter.post('/shoot', (req: AuthedRequest, res) => {
   const shots: {
     outcome: PachinkoOutcome;
     rewardBalls: number;
+    jackpotDelta: number;
     trajectoryParams: {
       seed: number;
       power: number;
@@ -226,6 +222,7 @@ pachinkoRouter.post('/shoot', (req: AuthedRequest, res) => {
     shots.push({
       outcome,
       rewardBalls,
+      jackpotDelta: 1 - rewardBalls,
       trajectoryParams: {
         seed: Math.floor(Math.random() * 1e9),
         power,

@@ -865,7 +865,7 @@ export const App: React.FC = () => {
               <div style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: 10 }}>
                 <h3 style={{ margin: 0, fontSize: 15, color: '#0f172a' }}>柏青哥倍率配置</h3>
                 <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
-                  范围 0.01～100。固定奖励（10 / 50 / 200 / 267 珠），仅通过调整中奖概率控制倍率。0.01 表示平均 100 颗赢 1 颗，100 表示平均 1 颗赢 100 颗。
+                  范围 0.01～100。仅 3 档固定奖励（一层 10 / 二层 50 / 三层 200 珠，底部紫洞为回收口无奖），仅通过调整中奖概率控制倍率。
                 </div>
               </div>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
