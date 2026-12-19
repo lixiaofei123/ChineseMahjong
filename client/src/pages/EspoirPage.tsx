@@ -9,6 +9,7 @@ import {
 } from '@guobiao/shared';
 import { soundEngine } from '../audio/soundEngine';
 import { voiceClient } from '../audio/voiceClient';
+import { useIsTablet } from '../hooks/useIsTablet';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { ArrowLeft, Bot, CheckCircle2, Coins, Copy, Mic, MicOff, PhoneCall, PhoneOff, Play, RefreshCw, ShieldAlert, Star, UserPlus, Video, VideoOff, Volume2, VolumeX, X } from 'lucide-react';
 
@@ -108,6 +109,7 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
 }) => {
   const [joinCode, setJoinCode] = useState('');
   const [inviteOpen, setInviteOpen] = useState(false);
+  const isTablet = useIsTablet();
   const [forfeitConfirmOpen, setForfeitConfirmOpen] = useState(false);
   const [endVoiceConfirmOpen, setEndVoiceConfirmOpen] = useState(false);
   const [voiceModePickerOpen, setVoiceModePickerOpen] = useState(false);
@@ -585,7 +587,7 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
       )}
 
       {/* Top Row: Back/Forfeit + Electronic LED Scoreboard (Total Remaining Cards) + Round Info */}
-      <div style={{ position: 'relative', zIndex: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+      <div style={{ position: 'relative', zIndex: 60, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <button
           onClick={() => {
             if (room.status !== 'finished') {
@@ -655,7 +657,7 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
                   <PhoneCall size={14} color="#4ade80" />
                 </button>
                 {voiceModePickerOpen && (
-                  <div className="kaiji-panel" style={{ position: 'absolute', top: '115%', right: 0, zIndex: 70, padding: 6, display: 'flex', flexDirection: 'column', gap: 5, whiteSpace: 'nowrap', border: '1.5px solid #4ade80' }}>
+                  <div className="kaiji-panel" style={{ position: 'absolute', top: 'calc(100% + 6px)', right: 0, zIndex: 100, padding: 6, display: 'flex', flexDirection: 'column', gap: 5, whiteSpace: 'nowrap', border: '1.5px solid #4ade80' }}>
                     <button onClick={() => { setVoiceModePickerOpen(false); onStartVoice('audio'); }} className="kaiji-btn-secondary" style={{ padding: '5px 12px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}>
                       <Mic size={13} color="#4ade80" /> 语音通话
                     </button>
@@ -718,13 +720,14 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
           marginTop: 6,
         }}
       >
-        {/* Left Player (Me) — Full-Height Rectangular Portrait / Live Video Card */}
+        {/* Left Player (Me) — Proportional Portrait on iPad, Full-Height on Phone */}
         <div
           className="kaiji-panel"
           style={{
-            width: 'clamp(146px, 18.5vw, 198px)',
+            width: isTablet ? 236 : 'clamp(146px, 18.5vw, 198px)',
+            alignSelf: isTablet ? 'center' : 'stretch',
             flexShrink: 0,
-            padding: '7px 7px 8px',
+            padding: isTablet ? '10px 10px 12px' : '7px 7px 8px',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
@@ -735,9 +738,10 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
           <div
             style={{
               width: '100%',
-              flex: 1,
+              flex: isTablet ? 'none' : 1,
+              height: isTablet ? 292 : undefined,
               minHeight: 0,
-              marginTop: 5,
+              marginTop: isTablet ? 7 : 5,
               borderRadius: 7,
               border: `2px solid ${videoUserIds.includes(me.userId) ? '#4ade80' : myChar.accentColor}`,
               background: `radial-gradient(circle at 50% 62%, ${myChar.themeColor}44, #090d18 80%)`,
@@ -794,8 +798,8 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
                 <div
                   className={!me.checked && !me.myPlacedCard ? 'my-turn-glow' : ''}
                   style={{
-                    width: 'clamp(76px, 9.5vw, 108px)',
-                    height: 'clamp(112px, 14.5vw, 160px)',
+                    width: isTablet ? 132 : 'clamp(76px, 9.5vw, 108px)',
+                    height: isTablet ? 194 : 'clamp(112px, 14.5vw, 160px)',
                     borderRadius: 8,
                     border: '2px solid #fbbf24',
                     background: 'rgba(0,0,0,0.45)',
@@ -808,7 +812,7 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
                   {isRevealing && me.revealedCard ? (
                     <img src={CARD_META[me.revealedCard].img} alt="my-reveal" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   ) : me.myPlacedCard ? (
-                    <img src={CARD_META[me.myPlacedCard].img} alt="my-placed" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <img src="/assets/rps_back.jpg" alt="my-hidden" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   ) : (
                     <span style={{ fontSize: 11, color: '#94a3b8', fontWeight: 800 }}>请选牌放置</span>
                   )}
@@ -822,8 +826,8 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
                 <div
                   style={{
-                    width: 'clamp(76px, 9.5vw, 108px)',
-                    height: 'clamp(112px, 14.5vw, 160px)',
+                    width: isTablet ? 132 : 'clamp(76px, 9.5vw, 108px)',
+                    height: isTablet ? 194 : 'clamp(112px, 14.5vw, 160px)',
                     borderRadius: 8,
                     border: opp.checked ? '2px solid #4ade80' : '2px solid rgba(251,191,36,0.45)',
                     background: 'rgba(0,0,0,0.45)',
@@ -876,7 +880,7 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
                     letterSpacing: 1,
                   }}
                 >
-                  双方已掀牌… 即将判定胜负！
+                  {me.revealedCard && opp.revealedCard ? '双方已掀牌… 即将判定胜负！' : '双方已 CHECK！即将掀牌…'}
                 </div>
               )
             )}
@@ -901,8 +905,8 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
                     }}
                     style={{
                       position: 'relative',
-                      width: 'clamp(60px, 7.6vw, 78px)',
-                      height: 'clamp(88px, 11vw, 112px)',
+                      width: isTablet ? 98 : 'clamp(60px, 7.6vw, 78px)',
+                      height: isTablet ? 140 : 'clamp(88px, 11vw, 112px)',
                       padding: 0,
                       borderRadius: 8,
                       overflow: 'hidden',
@@ -944,8 +948,8 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
                 }}
                 className="kaiji-btn-primary"
                 style={{
-                  padding: 'clamp(10px, 1.6vh, 14px) clamp(16px, 2.5vw, 28px)',
-                  fontSize: 'clamp(13.5px, 1.7vw, 17px)',
+                  padding: isTablet ? '16px 36px' : 'clamp(10px, 1.6vh, 14px) clamp(16px, 2.5vw, 28px)',
+                  fontSize: isTablet ? 19 : 'clamp(13.5px, 1.7vw, 17px)',
                   whiteSpace: 'nowrap',
                   opacity: room.status === 'playing' && me.myPlacedCard && !me.checked ? 1 : 0.45,
                 }}
@@ -959,13 +963,14 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
           </div>
         </div>
 
-        {/* Right Player (Opponent) — Full-Height Rectangular Portrait / Live Video Card */}
+        {/* Right Player (Opponent) — Proportional Portrait on iPad, Full-Height on Phone */}
         <div
           className="kaiji-panel"
           style={{
-            width: 'clamp(146px, 18.5vw, 198px)',
+            width: isTablet ? 236 : 'clamp(146px, 18.5vw, 198px)',
+            alignSelf: isTablet ? 'center' : 'stretch',
             flexShrink: 0,
-            padding: '7px 7px 8px',
+            padding: isTablet ? '10px 10px 12px' : '7px 7px 8px',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
@@ -976,9 +981,10 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
           <div
             style={{
               width: '100%',
-              flex: 1,
+              flex: isTablet ? 'none' : 1,
+              height: isTablet ? 292 : undefined,
               minHeight: 0,
-              marginTop: 5,
+              marginTop: isTablet ? 7 : 5,
               borderRadius: 7,
               border: `2px solid ${opp.userId && videoUserIds.includes(opp.userId) ? '#4ade80' : oppChar.accentColor}`,
               background: `radial-gradient(circle at 50% 62%, ${oppChar.themeColor}44, #090d18 80%)`,

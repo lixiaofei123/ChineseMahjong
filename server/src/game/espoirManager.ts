@@ -303,17 +303,25 @@ export class EspoirRoom {
     const c0 = p0.placedCard!;
     const c1 = p1.placedCard!;
 
-    // Stage 1: Flip both cards face-up & update public counts, show cards for 2 seconds BEFORE judging!
-    p0.publicCounts[c0] = Math.max(0, p0.publicCounts[c0] - 1);
-    p1.publicCounts[c1] = Math.max(0, p1.publicCounts[c1] - 1);
-    p0.lastRevealedCard = c0;
-    p1.lastRevealedCard = c1;
+    // Stage 0: Both checked — keep both cards face-down for 1 second before flipping!
+    p0.lastRevealedCard = null;
+    p1.lastRevealedCard = null;
     this.lastRoundResult = null;
     this.status = 'revealing';
     this.syncAll();
 
-    // Stage 2: After 2 seconds of card display, judge winner & transfer star, display judgment for 3 seconds!
-    this.judgeTimer = setTimeout(() => {
+    // Stage 1: After 1 second, flip both cards face-up & update public counts, hold for 2 seconds!
+    const flipTimer = setTimeout(() => {
+      if (this.status !== 'revealing' || !this.seats[0] || !this.seats[1]) return;
+      p0.publicCounts[c0] = Math.max(0, p0.publicCounts[c0] - 1);
+      p1.publicCounts[c1] = Math.max(0, p1.publicCounts[c1] - 1);
+      p0.lastRevealedCard = c0;
+      p1.lastRevealedCard = c1;
+      this.lastRoundResult = null;
+      this.syncAll();
+
+      // Stage 2: After 2 seconds of card display, judge winner & transfer star, display judgment for 3 seconds!
+      this.judgeTimer = setTimeout(() => {
       if (this.status !== 'revealing' || !this.seats[0] || !this.seats[1]) return;
       const winner = compareRps(c0, c1);
       if (winner === 0) {
@@ -340,8 +348,10 @@ export class EspoirRoom {
       // Stage 3: After 3 seconds of showing judgment result, clear & start next round (or finish)
       this.revealTimer = setTimeout(() => {
         this.advanceAfterReveal();
-      }, 3000);
-    }, 2000);
+        }, 3000);
+      }, 2000);
+    }, 1000);
+    this.judgeTimer = flipTimer;
   }
 
   private advanceAfterReveal(): void {
