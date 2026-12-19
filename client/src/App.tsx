@@ -28,10 +28,14 @@ import { EspoirPage } from './pages/EspoirPage';
 
 type Screen = 'lobby' | 'stats' | 'encyclopedia' | 'shop' | 'pachinko' | 'espoir';
 
+declare const __APP_VERSION__: string;
+
 export const App: React.FC = () => {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [booting, setBooting] = useState(true);
   const [wsDisconnected, setWsDisconnected] = useState(false);
+  const [updateVersion, setUpdateVersion] = useState<string | null>(null);
+  const [updatingApp, setUpdatingApp] = useState(false);
   const wsHadDisconnectRef = useRef(false);
   const activeRoomRef = useRef<RoomStateSnapshot | null>(null);
   const [screen, setScreen] = useState<Screen>('lobby');
@@ -83,6 +87,65 @@ export const App: React.FC = () => {
     } catch {
       // ignore
     }
+  };
+
+  // Automatic version update detection (polling + foreground + ws reconnect)
+  useEffect(() => {
+    const currentVer = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '';
+    if (!currentVer) return;
+    let cancelled = false;
+
+    const checkVersion = async () => {
+      try {
+        const res = await fetch(`/version.json?_t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = (await res.json()) as { version?: string };
+        if (!cancelled && data.version && data.version !== currentVer) {
+          setUpdateVersion(data.version);
+        }
+      } catch {
+        // Ignore transient network errors
+      }
+    };
+
+    const initTimer = window.setTimeout(checkVersion, 3000);
+    const interval = window.setInterval(checkVersion, 60000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') checkVersion();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    const offWs = gameSocket.subscribe((event) => {
+      if (event === 'ws:connected') {
+        window.setTimeout(checkVersion, 1200);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(initTimer);
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+      offWs();
+    };
+  }, []);
+
+  const handleForceUpdate = async () => {
+    setUpdatingApp(true);
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister().catch(() => {})));
+      }
+      if ('caches' in window) {
+        const keys = await window.caches.keys();
+        await Promise.all(keys.map((k) => window.caches.delete(k).catch(() => {})));
+      }
+    } catch {
+      // Ignore cache cleanup errors
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set('_v', updateVersion || String(Date.now()));
+    window.location.replace(url.toString());
   };
 
   // Boot check existing token
@@ -480,6 +543,60 @@ export const App: React.FC = () => {
       )}
 
       {/* Network Disconnected / Reconnecting Floating Banner */}
+      {updateVersion && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 9999,
+            background: 'rgba(5, 7, 12, 0.92)',
+            backdropFilter: 'blur(6px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 20,
+          }}
+        >
+          <div
+            className="kaiji-panel"
+            style={{
+              width: '100%',
+              maxWidth: 380,
+              padding: '22px 24px',
+              textAlign: 'center',
+              border: '2px solid #fbbf24',
+              boxShadow: '0 20px 60px rgba(0,0,0,0.88), 0 0 28px rgba(251,191,36,0.28)',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 12,
+            }}
+          >
+            <div style={{ fontSize: 20, fontWeight: 900, color: '#fde047', letterSpacing: 1 }}>
+              发现新版本
+            </div>
+            <div style={{ fontSize: 13, color: '#e2e8f0', lineHeight: 1.6 }}>
+              服务器已更新至最新版本，为保证对局与界面正常，请点击下方按钮立即获取最新页面。
+            </div>
+            <button
+              type="button"
+              disabled={updatingApp}
+              onClick={handleForceUpdate}
+              className="kaiji-btn-primary"
+              style={{
+                width: '100%',
+                padding: '11px 0',
+                fontSize: 15,
+                fontWeight: 900,
+                marginTop: 4,
+                opacity: updatingApp ? 0.7 : 1,
+              }}
+            >
+              {updatingApp ? '正在更新…' : '立即更新'}
+            </button>
+          </div>
+        </div>
+      )}
       {user && wsDisconnected && (
         <div
           data-testid="ws-reconnecting-banner"

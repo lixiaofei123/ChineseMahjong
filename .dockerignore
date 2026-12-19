@@ -2,7 +2,12 @@ node_modules
 dist
 dist-test
 data
+docs
 qa_results
 .git
 *.log
+*.md
 .DS_Store
+.cnb.yml
+docker-compose.yml
+livekit.yaml

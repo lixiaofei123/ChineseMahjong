@@ -55,6 +55,8 @@ interface LobbyPageProps {
   onLogout: () => void;
 }
 
+declare const __APP_VERSION__: string;
+
 export const LobbyPage: React.FC<LobbyPageProps> = ({
   user,
   announcements,
@@ -466,39 +468,44 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
             「{charDef.quote}」
           </div>
 
-          <div className="kaiji-panel" style={{ display: 'flex', gap: 6, padding: '6px 10px' }}>
-            <button
-              onClick={() => onNavigate('stats')}
-              className="kaiji-btn-secondary"
-              style={{ padding: '7px 14px', display: 'flex', alignItems: 'center', gap: 5, fontSize: 12 }}
-            >
-              <Award size={15} color="#fbbf24" />
-              <span>个人战绩</span>
-            </button>
-            <button
-              onClick={() => onNavigate('stats')}
-              className="kaiji-btn-secondary"
-              style={{ padding: '7px 14px', display: 'flex', alignItems: 'center', gap: 5, fontSize: 12 }}
-            >
-              <Trophy size={15} color="#fbbf24" />
-              <span>排行榜</span>
-            </button>
-            <button
-              onClick={() => onNavigate('encyclopedia')}
-              className="kaiji-btn-secondary"
-              style={{ padding: '7px 14px', display: 'flex', alignItems: 'center', gap: 5, fontSize: 12 }}
-            >
-              <BookOpen size={15} color="#fbbf24" />
-              <span>81番图鉴</span>
-            </button>
-            <button
-              onClick={() => onNavigate('shop')}
-              className="kaiji-btn-primary"
-              style={{ padding: '7px 14px', display: 'flex', alignItems: 'center', gap: 5, fontSize: 12 }}
-            >
-              <Sparkles size={15} />
-              <span>角色商店</span>
-            </button>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
+            <div className="kaiji-panel" style={{ display: 'flex', gap: 6, padding: '6px 10px' }}>
+              <button
+                onClick={() => onNavigate('stats')}
+                className="kaiji-btn-secondary"
+                style={{ padding: '7px 14px', display: 'flex', alignItems: 'center', gap: 5, fontSize: 12 }}
+              >
+                <Award size={15} color="#fbbf24" />
+                <span>个人战绩</span>
+              </button>
+              <button
+                onClick={() => onNavigate('stats')}
+                className="kaiji-btn-secondary"
+                style={{ padding: '7px 14px', display: 'flex', alignItems: 'center', gap: 5, fontSize: 12 }}
+              >
+                <Trophy size={15} color="#fbbf24" />
+                <span>排行榜</span>
+              </button>
+              <button
+                onClick={() => onNavigate('encyclopedia')}
+                className="kaiji-btn-secondary"
+                style={{ padding: '7px 14px', display: 'flex', alignItems: 'center', gap: 5, fontSize: 12 }}
+              >
+                <BookOpen size={15} color="#fbbf24" />
+                <span>81番图鉴</span>
+              </button>
+              <button
+                onClick={() => onNavigate('shop')}
+                className="kaiji-btn-primary"
+                style={{ padding: '7px 14px', display: 'flex', alignItems: 'center', gap: 5, fontSize: 12 }}
+              >
+                <Sparkles size={15} />
+                <span>角色商店</span>
+              </button>
+            </div>
+            <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.75)', letterSpacing: 0.4, paddingRight: 4, userSelect: 'none' }}>
+              当前版本：{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev'}
+            </div>
           </div>
         </div>
       </div>
