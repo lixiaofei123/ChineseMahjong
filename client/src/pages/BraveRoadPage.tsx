@@ -1,7 +1,39 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { UserProfile } from '@guobiao/shared';
-import { ArrowLeft, Coins, Play, ShieldAlert, Wind, Zap } from 'lucide-react';
-import { apiFetch, ApiError } from '../api';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BRAVE_RANK_FACTORS,
+  BRAVE_TIER_LIST,
+  BRAVE_TIERS,
+  BravePlayerPublicState,
+  BraveRoomSnapshot,
+  BraveTierKey,
+  CHARACTER_MAP,
+  CharacterId,
+  FriendSummary,
+  UserProfile,
+  VoiceInvitePayload,
+  calcBravePayout,
+  getBravePointerPos,
+  getBraveStepConfig,
+} from '@guobiao/shared';
+import {
+  ArrowLeft,
+  Check,
+  Coins,
+  Copy,
+  Crown,
+  Mic,
+  MicOff,
+  Phone,
+  PhoneOff,
+  Play,
+  ShieldAlert,
+  UserPlus,
+  Volume2,
+  VolumeX,
+  Wind,
+  X,
+  Zap,
+} from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { VolumeControlButton } from '../components/VolumeControlButton';
@@ -9,83 +41,55 @@ import { useIsTablet } from '../hooks/useIsTablet';
 
 interface BraveRoadPageProps {
   user: UserProfile;
-  onUserUpdated: (user: UserProfile) => void;
-  onBack: () => void;
+  room: BraveRoomSnapshot | null;
+  friends: FriendSummary[];
+  onRequestFriends: () => void;
+  onCreateRoom: () => void;
+  onJoinRoom: (roomCode: string) => void;
+  onSetTier: (tier: BraveTierKey) => void;
+  onStartGame: () => void;
+  onClickAction: (payload: { dtMs: number; clientPos: number; startPos: number }) => void;
+  onWindIdle: () => void;
+  onReturnWaiting: () => void;
+  onLeaveRoom: () => void;
+  onInviteUser: (targetUserId: string) => void;
+  onBackToLobby: () => void;
+  // Audio-only persistent voice props (NO video!)
+  voiceConnected: boolean;
+  voiceMicOn: boolean;
+  voiceSpeakerOn: boolean;
+  voiceInvite: VoiceInvitePayload | null;
+  onStartVoice: () => void;
+  onJoinVoice: () => void;
+  onDeclineVoice: () => void;
+  onLeaveVoice: () => void;
+  onToggleVoiceMic: () => void;
+  onToggleVoiceSpeaker: () => void;
 }
 
-type TierKey = 'low' | 'mid' | 'high';
-type GamePhase = 'menu' | 'walking' | 'stepping' | 'shocked' | 'wind_warn' | 'wind_qte' | 'falling' | 'victory';
+// Zoomed-out 2D scene metrics (~28% smaller than before for expansive 74m sky vista)
+const STEP_PX = 116;
+const STEP_DURATION_MS = 320;
+const START_POS = 0.05;
 
-interface TierDef {
-  key: TierKey;
-  name: string;
-  badge: string;
-  fee: number;
-  prize: number;
-  steps: number;
-  startZone: number; // %
-  endZone: number;   // %
-  baseSpeed: number; // bar-widths/sec
-  maxSpeed: number;
-  windCount: number;
-  accent: string;
-  borderGlow: string;
-  badgeBg: string;
+interface FallPipItem {
+  id: string;
+  userId: string;
+  nickname: string;
+  characterId: CharacterId;
+  startedAt: number;
 }
 
-const TIERS: TierDef[] = [
-  {
-    key: 'low',
-    name: '初级钢梁',
-    badge: '入门 · 10 倍赔率',
-    fee: 50,
-    prize: 500,
-    steps: 10,
-    startZone: 32,
-    endZone: 14,
-    baseSpeed: 0.72,
-    maxSpeed: 1.30,
-    windCount: 1,
-    accent: '#34d399',
-    borderGlow: 'rgba(52,211,153,0.45)',
-    badgeBg: 'rgba(16,185,129,0.22)',
-  },
-  {
-    key: 'mid',
-    name: '中级钢梁',
-    badge: '1.5× 距离 · 进阶',
-    fee: 500,
-    prize: 5000,
-    steps: 15,
-    startZone: 24,
-    endZone: 10,
-    baseSpeed: 0.88,
-    maxSpeed: 1.62,
-    windCount: 2,
-    accent: '#38bdf8',
-    borderGlow: 'rgba(56,189,248,0.5)',
-    badgeBg: 'rgba(56,189,248,0.22)',
-  },
-  {
-    key: 'high',
-    name: '高级钢梁',
-    badge: '2.25× 距离 · 绝境',
-    fee: 2000,
-    prize: 20000,
-    steps: 23,
-    startZone: 18,
-    endZone: 7,
-    baseSpeed: 1.05,
-    maxSpeed: 1.98,
-    windCount: 3,
-    accent: '#fb7185',
-    borderGlow: 'rgba(244,63,94,0.55)',
-    badgeBg: 'rgba(244,63,94,0.25)',
-  },
-];
-
-const STEP_PX = 160;
-const STEP_DURATION_MS = 340;
+interface RemoteVisualState {
+  worldX: number;
+  fromX: number;
+  toX: number;
+  stepAnim: number;
+  lastStep: number;
+  fallProgress: number;
+  shockUntil: number;
+  lastFallEventAt: number;
+}
 
 function useBraveSfx() {
   const ctxRef = useRef<AudioContext | null>(null);
@@ -144,132 +148,155 @@ function useBraveSfx() {
 
   return {
     step: () => {
-      playTone(150, 0.12, 'triangle', 0.24, 88);
-      playTone(540, 0.09, 'sine', 0.11, 740);
+      playTone(155, 0.11, 'triangle', 0.22, 90);
+      playTone(540, 0.09, 'sine', 0.1, 740);
     },
     shock: () => {
-      playNoise(0.45, 0.3, 1800);
-      playTone(115, 0.45, 'sawtooth', 0.22, 65);
+      playNoise(0.42, 0.28, 1800);
+      playTone(115, 0.42, 'sawtooth', 0.2, 65);
     },
-    wind: () => {
-      playNoise(1.05, 0.24, 480);
-    },
+    wind: () => playNoise(0.95, 0.22, 480),
     fall: () => {
-      playTone(460, 0.85, 'sawtooth', 0.2, 55);
-      playNoise(0.65, 0.18, 300);
+      playTone(460, 0.8, 'sawtooth', 0.18, 55);
+      playNoise(0.6, 0.15, 300);
     },
     win: () => {
       [523, 659, 784, 1046].forEach((f, i) => {
-        window.setTimeout(() => playTone(f, 0.26, 'triangle', 0.2), i * 90);
+        window.setTimeout(() => playTone(f, 0.25, 'triangle', 0.18), i * 90);
       });
     },
   };
 }
 
-function scheduleWindSteps(tier: TierDef): number[] {
-  const candidates: number[] = [];
-  for (let s = Math.max(2, Math.floor(tier.steps * 0.25)); s <= tier.steps - 2; s++) {
-    candidates.push(s);
-  }
-  const chosen: number[] = [];
-  while (chosen.length < tier.windCount && candidates.length > 0) {
-    const idx = Math.floor(Math.random() * candidates.length);
-    const val = candidates.splice(idx, 1)[0];
-    if (chosen.every((c) => Math.abs(c - val) >= 3)) chosen.push(val);
-  }
-  return chosen;
-}
+const POSES = ['stand', 'walk_a', 'walk_b', 'cry', 'wind', 'shock', 'fall', 'win'] as const;
 
-export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdated, onBack }) => {
+export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
+  user,
+  room,
+  friends,
+  onRequestFriends,
+  onCreateRoom,
+  onJoinRoom,
+  onSetTier,
+  onStartGame,
+  onClickAction,
+  onWindIdle,
+  onReturnWaiting,
+  onLeaveRoom,
+  onInviteUser,
+  onBackToLobby,
+  voiceConnected,
+  voiceMicOn,
+  voiceSpeakerOn,
+  voiceInvite,
+  onStartVoice,
+  onJoinVoice,
+  onDeclineVoice,
+  onLeaveVoice,
+  onToggleVoiceMic,
+  onToggleVoiceSpeaker,
+}) => {
   const isTablet = useIsTablet();
   const sfx = useBraveSfx();
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pointerElRef = useRef<HTMLDivElement | null>(null);
 
-  const [selectedTierIdx, setSelectedTierIdx] = useState(0);
-  const [tierIdx, setTierIdx] = useState(0);
-  const [phase, setPhase] = useState<GamePhase>('menu');
-  const [step, setStep] = useState(0);
-  const [mistakes, setMistakes] = useState(0);
-  const [windCleared, setWindCleared] = useState(0);
-  const [windHits, setWindHits] = useState(0);
-  const [windIdle, setWindIdle] = useState(0);
-  const [safeWidth, setSafeWidth] = useState(32);
-  const [speedMult, setSpeedMult] = useState(1);
-  const [btnPressed, setBtnPressed] = useState(false);
-  const [toast, setToast] = useState<{ text: string; color: string } | null>(null);
-  const [flash, setFlash] = useState<'none' | 'shock' | 'wind'>('none');
-  const [starting, setStarting] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
-  const [resultModal, setResultModal] = useState<{
-    win: boolean;
-    banner: string;
-    quote: string;
-    reason: string;
-    deltaCoins: number;
-  } | null>(null);
+  const [joinCode, setJoinCode] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [invitedIds, setInvitedIds] = useState<string[]>([]);
   const [abandonOpen, setAbandonOpen] = useState(false);
+  const [btnPressed, setBtnPressed] = useState(false);
+  const [flash, setFlash] = useState<'none' | 'shock' | 'wind'>('none');
+  const [toast, setToast] = useState<{ text: string; color: string } | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [fallPips, setFallPips] = useState<FallPipItem[]>([]);
 
-  // Preload all sprites including full walk-cycle frames
-  const imagesRef = useRef<Record<string, HTMLImageElement>>({});
-  useEffect(() => {
-    const list: Record<string, string> = {
-      bg: '/assets/brave/bg_skyline.jpg',
-      stand: '/assets/brave/kaiji_stand.png',
-      walkA: '/assets/brave/kaiji_walk.png',
-      walkB: '/assets/brave/kaiji_walk_b.png',
-      cryA: '/assets/brave/kaiji_cry.png',
-      cryB: '/assets/brave/kaiji_cry_b.png',
-      wind: '/assets/brave/kaiji_wind.png',
-      shock: '/assets/brave/kaiji_shock.png',
-      fall: '/assets/brave/kaiji_fall.png',
-      win: '/assets/brave/kaiji_win.png',
-    };
-    const loaded: Record<string, HTMLImageElement> = {};
-    Object.entries(list).forEach(([k, src]) => {
+  // On-demand sprite cache for all characters present in current room + self
+  const spriteCacheRef = useRef<Record<string, HTMLImageElement>>({});
+  const ensureCharSprites = useCallback((charId: CharacterId) => {
+    const cache = spriteCacheRef.current;
+    if (!cache['__bg']) {
+      const bg = new Image();
+      bg.src = '/assets/brave/bg_skyline.jpg';
+      cache['__bg'] = bg;
+    }
+    for (const pose of POSES) {
+      const key = `${charId}_${pose}`;
+      if (!cache[key]) {
+        const img = new Image();
+        img.src = `/assets/brave/${charId}_${pose}.png`;
+        cache[key] = img;
+      }
+    }
+    if (charId === 'kaiji' && !cache['kaiji_cry_b']) {
       const img = new Image();
-      img.src = src;
-      loaded[k] = img;
-    });
-    imagesRef.current = loaded;
+      img.src = '/assets/brave/kaiji_cry_b.png';
+      cache['kaiji_cry_b'] = img;
+    }
   }, []);
 
-  const gRef = useRef({
-    sessionId: '',
-    tierIdx: 0,
-    phase: 'menu' as GamePhase,
-    step: 0,
-    mistakes: 0,
-    worldX: -46,
-    stepFromX: -46,
-    stepToX: -46,
-    stepAnimProgress: 1, // 0..1 linear stride animation (NO jumping!)
-    pointer: 0.5,
-    pointerDir: 1,
-    safeWidth: 32,
-    speed: 0.72,
-    windSteps: [] as number[],
-    windHits: 0,
-    windIdle: 0,
+  useEffect(() => {
+    ensureCharSprites(user.equippedCharacter);
+    if (room) {
+      room.players.forEach((p) => ensureCharSprites(p.characterId));
+    }
+  }, [ensureCharSprites, room, user.equippedCharacter]);
+
+  // Live countdown ticker
+  useEffect(() => {
+    if (!room || room.status !== 'playing' || !room.countdownEndsAt) return;
+    const t = window.setInterval(() => setNowMs(Date.now()), 100);
+    return () => window.clearInterval(t);
+  }, [room?.status, room?.countdownEndsAt]);
+
+  // Clean up expired Fall-Cam PiP windows after 3.0s
+  useEffect(() => {
+    if (fallPips.length === 0) return;
+    const t = window.setInterval(() => {
+      const now = Date.now();
+      setFallPips((prev) => prev.filter((item) => now - item.startedAt < 3000));
+    }, 250);
+    return () => window.clearInterval(t);
+  }, [fallPips.length]);
+
+  const myPlayer: BravePlayerPublicState | null = useMemo(() => {
+    if (!room) return null;
+    return room.players.find((p) => p.userId === user.id) || null;
+  }, [room, user.id]);
+
+  const isHost = Boolean(room && room.hostUserId === user.id);
+  const tierSpec = room ? BRAVE_TIERS[room.tier] : BRAVE_TIERS.low;
+
+  // Deterministic step config from shared engine (seed + step + wind)
+  const myStepConfig = useMemo(() => {
+    if (!room || room.status !== 'playing' || !myPlayer || !room.seed) {
+      return getBraveStepConfig(12345, 'low', 0, false, 0);
+    }
+    const isWind = myPlayer.status === 'wind';
+    return getBraveStepConfig(room.seed, room.tier, myPlayer.step, isWind, myPlayer.windHits);
+  }, [room, myPlayer]);
+
+  // Local deterministic timing & visual interpolation refs
+  const timingRef = useRef({
+    segmentStartPerf: performance.now(),
+    windWarnUntilPerf: 0,
     windEnteredSafe: false,
     windHitThisSweep: false,
-    phaseTimer: 0,
-    fallProgress: 0,
+    lastStatus: '' as string,
+    lastStep: -1,
+    lastWindHits: -1,
+    lastEventAt: 0,
+    clickLockUntil: 0,
     cameraShake: 0,
-    time: 0,
-    windLines: Array.from({ length: 42 }, () => ({
-      x: Math.random(),
-      y: 0.1 + Math.random() * 0.78,
-      len: 50 + Math.random() * 110,
-      spd: 1.5 + Math.random() * 1.4,
-    })),
-    zawaTexts: Array.from({ length: 6 }, () => ({
-      x: 0.12 + Math.random() * 0.76,
-      y: 0.2 + Math.random() * 0.3,
-      phase: Math.random() * 6,
-    })),
   });
+
+  const playersVisRef = useRef<Map<string, RemoteVisualState>>(new Map());
+  const roomRef = useRef<BraveRoomSnapshot | null>(room);
+  roomRef.current = room;
+  const stepCfgRef = useRef(myStepConfig);
+  stepCfgRef.current = myStepConfig;
 
   const toastTimerRef = useRef<number | null>(null);
   const flashTimerRef = useRef<number | null>(null);
@@ -286,357 +313,260 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
     flashTimerRef.current = window.setTimeout(() => setFlash('none'), dur);
   }, []);
 
-  const syncDerivedDifficulty = useCallback(() => {
-    const g = gRef.current;
-    const t = TIERS[g.tierIdx];
-    const ratio = g.step / Math.max(1, t.steps - 1);
-    const sw = t.startZone - (t.startZone - t.endZone) * Math.min(1, ratio);
-    const spd = t.baseSpeed + (t.maxSpeed - t.baseSpeed) * Math.min(1, ratio);
-    g.safeWidth = sw;
-    g.speed = spd;
-    setSafeWidth(sw);
-    setSpeedMult(Number((spd / t.baseSpeed).toFixed(2)));
-  }, []);
-
-  const reportFailToServer = useCallback((sessionId: string) => {
-    if (!sessionId) return;
-    apiFetch<{ ok: boolean; user?: UserProfile }>('/api/brave/fail', {
-      method: 'POST',
-      body: JSON.stringify({ sessionId }),
-    })
-      .then((res) => {
-        if (res.user) onUserUpdated(res.user);
-      })
-      .catch(() => {});
-  }, [onUserUpdated]);
-
-  const reportCompleteToServer = useCallback((sessionId: string, t: TierDef) => {
-    apiFetch<{ ok: boolean; prize: number; user?: UserProfile }>('/api/brave/complete', {
-      method: 'POST',
-      body: JSON.stringify({ sessionId }),
-    })
-      .then((res) => {
-        if (res.user) onUserUpdated(res.user);
-        setResultModal({
-          win: true,
-          banner: '绝境生还 · 通关!',
-          quote: '「活下来了……我真的走过这根 74 米高空的钢梁了！」',
-          reason: `成功穿越 ${t.steps} 步通电钢梁并踏上终点大楼楼顶`,
-          deltaCoins: t.prize,
-        });
-      })
-      .catch((err) => {
-        setResultModal({
-          win: true,
-          banner: '绝境生还 · 通关!',
-          quote: '「活下来了……我真的走过这根钢梁了！」',
-          reason: err instanceof ApiError ? err.message : '结算同步完成，请核对余额',
-          deltaCoins: t.prize,
-        });
-      });
-  }, [onUserUpdated]);
-
-  const startGame = async (idx: number) => {
-    if (starting) return;
-    const t = TIERS[idx];
-    if (user.coins < t.fee) {
-      setErrorMsg(`金币不足！${t.name}需要 ${t.fee.toLocaleString()} 金币入场。`);
+  // React to authoritative server state updates (sync animations, SFX, off-screen Fall-Cam PiP)
+  useEffect(() => {
+    if (!room) {
+      playersVisRef.current.clear();
+      setFallPips([]);
       return;
     }
-    setStarting(true);
-    setErrorMsg('');
-    try {
-      const res = await apiFetch<{ sessionId: string; user: UserProfile }>('/api/brave/start', {
-        method: 'POST',
-        body: JSON.stringify({ tier: t.key }),
-      });
-      if (res.user) onUserUpdated(res.user);
 
-      const g = gRef.current;
-      g.sessionId = res.sessionId;
-      g.tierIdx = idx;
-      g.phase = 'walking';
-      g.step = 0;
-      g.mistakes = 0;
-      g.worldX = -46;
-      g.stepFromX = -46;
-      g.stepToX = -46;
-      g.stepAnimProgress = 1;
-      g.pointer = 0.12;
-      g.pointerDir = 1;
-      g.windSteps = scheduleWindSteps(t);
-      g.windHits = 0;
-      g.windIdle = 0;
-      g.windEnteredSafe = false;
-      g.windHitThisSweep = false;
-      g.fallProgress = 0;
+    const totalLen = BRAVE_TIERS[room.tier].steps * STEP_PX;
+    const nowPerf = performance.now();
+    const tRef = timingRef.current;
+    const cw = canvasRef.current?.getBoundingClientRect().width || window.innerWidth;
 
-      setTierIdx(idx);
-      setSelectedTierIdx(idx);
-      setStep(0);
-      setMistakes(0);
-      setWindCleared(0);
-      setWindHits(0);
-      setWindIdle(0);
-      setResultModal(null);
-      setPhase('walking');
-      syncDerivedDifficulty();
-    } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : '开启挑战失败，请稍后重试');
-    } finally {
-      setStarting(false);
-    }
-  };
+    // Update each player's visual interpolation state
+    const activeIds = new Set<string>();
+    for (const p of room.players) {
+      activeIds.add(p.userId);
+      let vis = playersVisRef.current.get(p.userId);
+      const targetX =
+        p.status === 'finished'
+          ? totalLen + 46
+          : p.step === 0
+          ? -38
+          : p.step * STEP_PX;
 
-  const triggerWindFall = useCallback((toastMsg: string, reasonText: string) => {
-    const g = gRef.current;
-    const t = TIERS[g.tierIdx];
-    const sid = g.sessionId;
-    g.sessionId = '';
-    g.phase = 'falling';
-    g.fallProgress = 0;
-    g.cameraShake = 16;
-    setPhase('falling');
-    sfx.fall();
-    triggerFlash('wind', 650);
-    showToast(toastMsg, '#f43f5e', 1300);
-    reportFailToServer(sid);
-    window.setTimeout(() => {
-      setResultModal({
-        win: false,
-        banner: '狂风掀落 · 挑战失败',
-        quote: '「不……抓不住了！这阵风太猛了——！！」',
-        reason: reasonText,
-        deltaCoins: -t.fee,
-      });
-    }, 1150);
-  }, [reportFailToServer, sfx, showToast, triggerFlash]);
-
-  const registerWindIdle = useCallback(() => {
-    const g = gRef.current;
-    g.windIdle += 1;
-    setWindIdle(g.windIdle);
-    g.cameraShake = 10;
-    sfx.wind();
-    triggerFlash('wind', 360);
-    if (g.windIdle >= 3) {
-      triggerWindFall(
-        '连续放空 3 次！被强风吹落！',
-        '高空强风突袭中连续 3 次放空未点击，重心彻底失控坠落'
-      );
-    } else {
-      showToast(`⚠ 放空 ${g.windIdle}/3！第 3 次将被吹落！`, '#fda4af', 750);
-    }
-  }, [sfx, showToast, triggerFlash, triggerWindFall]);
-
-  const isPointerInSafe = () => {
-    const g = gRef.current;
-    const inWind = g.phase === 'wind_qte';
-    const effZone = inWind ? Math.max(12, g.safeWidth * 1.05) : g.safeWidth;
-    return Math.abs(g.pointer - 0.5) <= effZone / 200;
-  };
-
-  const handleAction = useCallback(() => {
-    const g = gRef.current;
-    const t = TIERS[g.tierIdx];
-
-    if (g.phase === 'walking') {
-      if (isPointerInSafe()) {
-        sfx.step();
-        g.step += 1;
-        g.stepFromX = g.worldX;
-        g.stepAnimProgress = 0;
-        setStep(g.step);
-
-        if (g.step >= t.steps) {
-          g.stepToX = t.steps * STEP_PX + 54;
-          const sid = g.sessionId;
-          g.sessionId = '';
-          g.phase = 'victory';
-          setPhase('victory');
-          sfx.win();
-          showToast(`通关成功！+${t.prize.toLocaleString()} 金币`, '#facc15', 1400);
-          window.setTimeout(() => reportCompleteToServer(sid, t), 950);
+      if (!vis) {
+        vis = {
+          worldX: targetX,
+          fromX: targetX,
+          toX: targetX,
+          stepAnim: 1,
+          lastStep: p.step,
+          fallProgress: p.status === 'fallen' ? 1 : 0,
+          shockUntil: 0,
+          lastFallEventAt: p.status === 'fallen' ? (p.lastEventAt || Date.now()) : 0,
+        };
+        playersVisRef.current.set(p.userId, vis);
+      } else {
+        if (room.status === 'waiting') {
+          vis.worldX = -38;
+          vis.fromX = -38;
+          vis.toX = -38;
+          vis.stepAnim = 1;
+          vis.lastStep = 0;
+          vis.fallProgress = 0;
+          vis.shockUntil = 0;
+          vis.lastFallEventAt = 0;
         } else {
-          g.stepToX = g.step * STEP_PX;
-          g.phase = 'stepping';
-          g.phaseTimer = STEP_DURATION_MS;
-          setPhase('stepping');
-          syncDerivedDifficulty();
-          if (g.step / t.steps >= 0.75) {
-            showToast('咬牙挺住！终点大楼就在前方！', '#fde047', 650);
-          } else {
-            showToast(`稳步迈出第 ${g.step} 步`, '#6ee7b7', 460);
+          if (p.step !== vis.lastStep || (p.status === 'finished' && vis.toX !== targetX)) {
+            vis.fromX = vis.worldX;
+            vis.toX = targetX;
+            vis.stepAnim = 0;
+            vis.lastStep = p.step;
+          }
+          if (p.status === 'shocked') {
+            vis.shockUntil = nowPerf + 880;
+          }
+          // Detect newly fallen OTHER player -> check if off-screen to trigger Fall-Cam PiP!
+          if (
+            p.status === 'fallen' &&
+            p.userId !== user.id &&
+            p.lastEventAt &&
+            p.lastEventAt !== vis.lastFallEventAt
+          ) {
+            vis.lastFallEventAt = p.lastEventAt;
+            vis.fallProgress = 0;
+            const myVis = playersVisRef.current.get(user.id);
+            const myX = myVis ? myVis.worldX : -38;
+            const relScreenX = cw * 0.5 + (vis.worldX - myX);
+            const isOffScreen = relScreenX < 10 || relScreenX > cw - 10;
+            if (isOffScreen) {
+              setFallPips((prev) => [
+                ...prev.slice(-1),
+                {
+                  id: `${p.userId}_${p.lastEventAt}`,
+                  userId: p.userId,
+                  nickname: p.nickname,
+                  characterId: p.characterId,
+                  startedAt: Date.now(),
+                },
+              ]);
+            }
           }
         }
-      } else {
-        g.mistakes += 1;
-        setMistakes(g.mistakes);
-        g.cameraShake = 14;
-        sfx.shock();
-        triggerFlash('shock', 520);
-
-        if (g.mistakes >= 3) {
-          const sid = g.sessionId;
-          g.sessionId = '';
-          g.phase = 'falling';
-          g.fallProgress = 0;
-          setPhase('falling');
-          sfx.fall();
-          showToast('第 3 次失误！失足坠落！', '#f43f5e', 1200);
-          reportFailToServer(sid);
-          window.setTimeout(() => {
-            setResultModal({
-              win: false,
-              banner: '失足坠落 · 挑战失败',
-              quote: '「可恶……脚底打滑了……我还没有输——！！」',
-              reason: '累计 3 次触电失误，失去平衡从 74 米高空钢梁坠落',
-              deltaCoins: -t.fee,
-            });
-          }, 1150);
-        } else {
-          g.phase = 'shocked';
-          g.phaseTimer = 900;
-          setPhase('shocked');
-          showToast(`⚡ 高压触电！（失误 ${g.mistakes}/3）`, '#38bdf8', 850);
-        }
-      }
-    } else if (g.phase === 'wind_qte') {
-      if (isPointerInSafe()) {
-        if (g.windHitThisSweep) return;
-        sfx.step();
-        g.windHits += 1;
-        g.windIdle = 0;
-        g.windHitThisSweep = true;
-        g.cameraShake = 5;
-        setWindHits(g.windHits);
-        setWindIdle(0);
-
-        if (g.windHits >= 3) {
-          g.phase = 'walking';
-          g.windHits = 0;
-          g.windIdle = 0;
-          setWindHits(0);
-          setWindIdle(0);
-          setWindCleared((c) => c + 1);
-          setPhase('walking');
-          showToast('连续 3 次稳住！强风平息！', '#6ee7b7', 950);
-        } else {
-          showToast(`稳住 ${g.windHits}/3！放空计数已清零！`, '#fef08a', 620);
-        }
-      } else {
-        triggerWindFall(
-          '强风中点错位置！瞬间被吹落！',
-          '高空强风中点击偏离安全区，瞬间失去重心被吹下钢梁'
-        );
       }
     }
-  }, [reportCompleteToServer, reportFailToServer, sfx, showToast, syncDerivedDifficulty, triggerFlash, triggerWindFall]);
+    for (const id of Array.from(playersVisRef.current.keys())) {
+      if (!activeIds.has(id)) playersVisRef.current.delete(id);
+    }
+
+    // Sync self timing segment & SFX
+    if (myPlayer && room.status === 'playing') {
+      const eventChanged = Boolean(myPlayer.lastEventAt && myPlayer.lastEventAt !== tRef.lastEventAt);
+      const segmentChanged =
+        myPlayer.step !== tRef.lastStep ||
+        myPlayer.status !== tRef.lastStatus ||
+        myPlayer.windHits !== tRef.lastWindHits;
+
+      if (eventChanged && myPlayer.lastEventAt) {
+        tRef.lastEventAt = myPlayer.lastEventAt;
+        switch (myPlayer.lastEventType) {
+          case 'step':
+            sfx.step();
+            showToast(`稳步迈出第 ${myPlayer.step} 步`, '#6ee7b7', 450);
+            break;
+          case 'shock':
+            sfx.shock();
+            tRef.cameraShake = 14;
+            triggerFlash('shock', 520);
+            showToast(`⚡ 高压触电！（失误 ${myPlayer.mistakes}/3）`, '#38bdf8', 850);
+            break;
+          case 'wind_start':
+            sfx.wind();
+            tRef.windWarnUntilPerf = nowPerf + 950;
+            triggerFlash('wind', 520);
+            showToast('⚠ 高空强风来袭！准备连中 3 次！', '#fde047', 900);
+            break;
+          case 'wind_hit':
+            sfx.step();
+            tRef.cameraShake = 5;
+            showToast(`稳住 ${myPlayer.windHits}/3！放空已清零`, '#fef08a', 600);
+            break;
+          case 'wind_clear':
+            sfx.step();
+            showToast('连续 3 次稳住！强风平息！', '#6ee7b7', 900);
+            break;
+          case 'fall':
+            sfx.fall();
+            tRef.cameraShake = 16;
+            triggerFlash('wind', 650);
+            showToast('失足坠落！挑战失败！', '#f43f5e', 1300);
+            break;
+          case 'finish':
+            sfx.win();
+            showToast(`🏆 第 ${myPlayer.finishRank} 名抵达终点！`, '#facc15', 1400);
+            break;
+        }
+      }
+
+      if (segmentChanged) {
+        tRef.lastStep = myPlayer.step;
+        tRef.lastStatus = myPlayer.status;
+        tRef.lastWindHits = myPlayer.windHits;
+        tRef.windEnteredSafe = false;
+        tRef.windHitThisSweep = false;
+        tRef.segmentStartPerf = myPlayer.status === 'wind' && myPlayer.windHits === 0 && tRef.windWarnUntilPerf > nowPerf
+          ? tRef.windWarnUntilPerf
+          : nowPerf;
+      }
+    } else {
+      tRef.lastStep = -1;
+      tRef.lastStatus = '';
+      tRef.lastWindHits = -1;
+    }
+  }, [myPlayer, room, sfx, showToast, triggerFlash, user.id]);
+
+  // User clicks circular button or presses Spacebar -> send deterministic {dtMs, clientPos, startPos} to server!
+  const triggerLocalClick = useCallback(() => {
+    const r = roomRef.current;
+    if (!r || r.status !== 'playing') return;
+    const me = r.players.find((p) => p.userId === user.id);
+    if (!me || (me.status !== 'walking' && me.status !== 'wind')) return;
+
+    const nowPerf = performance.now();
+    const tRef = timingRef.current;
+    if (nowPerf < tRef.clickLockUntil) return;
+    if (me.status === 'wind' && nowPerf < tRef.windWarnUntilPerf) return;
+
+    const dtMs = Math.max(0, nowPerf - tRef.segmentStartPerf);
+    const cfg = stepCfgRef.current;
+    const clientPos = getBravePointerPos(dtMs, cfg.speed, START_POS);
+
+    tRef.clickLockUntil = nowPerf + 180;
+    if (me.status === 'wind') {
+      tRef.windHitThisSweep = true;
+    }
+    onClickAction({ dtMs: Math.round(dtMs), clientPos, startPos: START_POS });
+  }, [onClickAction, user.id]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Space') {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
         e.preventDefault();
-        if (gRef.current.phase === 'walking' || gRef.current.phase === 'wind_qte') {
-          handleAction();
-        }
+        triggerLocalClick();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleAction]);
+  }, [triggerLocalClick]);
 
-  // Main Canvas Animation Loop — Smooth grounded walking stride, zero hopping!
+  // Main 60fps 2D Multi-Player Side-Scrolling Canvas Loop
   useEffect(() => {
     let rafId = 0;
     let lastTs = performance.now();
-
     const easeInOutQuad = (x: number) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
 
     const drawFrame = (now: number) => {
       const dt = Math.min(0.05, (now - lastTs) / 1000);
       lastTs = now;
 
-      const g = gRef.current;
-      const t = TIERS[g.tierIdx];
-      g.time += dt;
+      const r = roomRef.current;
+      const tRef = timingRef.current;
+      const timeSec = now / 1000;
 
-      // Advance grounded step stride smoothly over STEP_DURATION_MS
-      if (g.stepAnimProgress < 1) {
-        g.stepAnimProgress = Math.min(1, g.stepAnimProgress + (dt * 1000) / STEP_DURATION_MS);
-        const eased = easeInOutQuad(g.stepAnimProgress);
-        g.worldX = g.stepFromX + (g.stepToX - g.stepFromX) * eased;
-      }
-
-      if (g.phase === 'walking' || g.phase === 'wind_qte') {
-        const mult = g.phase === 'wind_qte' ? 1.2 : 1.0;
-        g.pointer += g.pointerDir * g.speed * mult * dt;
-        if (g.pointer >= 1) {
-          g.pointer = 1;
-          g.pointerDir = -1;
-        } else if (g.pointer <= 0) {
-          g.pointer = 0;
-          g.pointerDir = 1;
-        }
-        if (pointerElRef.current) {
-          pointerElRef.current.style.left = `${g.pointer * 100}%`;
-        }
-      }
-
-      if (g.phase === 'stepping') {
-        g.phaseTimer -= dt * 1000;
-        if (g.phaseTimer <= 0) {
-          const wIdx = g.windSteps.indexOf(g.step);
-          if (wIdx !== -1) {
-            g.windSteps.splice(wIdx, 1);
-            g.phase = 'wind_warn';
-            g.phaseTimer = 1000;
-            g.windHits = 0;
-            g.windIdle = 0;
-            g.windEnteredSafe = false;
-            g.windHitThisSweep = false;
-            setWindHits(0);
-            setWindIdle(0);
-            setPhase('wind_warn');
-            sfx.wind();
-            triggerFlash('wind', 520);
-          } else {
-            g.phase = 'walking';
-            setPhase('walking');
+      // 1. Update deterministic pointer position for self
+      if (r && r.status === 'playing') {
+        const me = r.players.find((p) => p.userId === user.id);
+        if (me && (me.status === 'walking' || me.status === 'wind')) {
+          const inWindWarn = me.status === 'wind' && now < tRef.windWarnUntilPerf;
+          const cfg = stepCfgRef.current;
+          const dtMs = inWindWarn ? 0 : Math.max(0, now - tRef.segmentStartPerf);
+          const pos = inWindWarn ? START_POS : getBravePointerPos(dtMs, cfg.speed, START_POS);
+          if (pointerElRef.current) {
+            pointerElRef.current.style.left = `${pos * 100}%`;
+          }
+          // Detect wind idle pass (pointer crosses entire safe zone without click)
+          if (me.status === 'wind' && !inWindWarn) {
+            const inSafe = pos >= cfg.zoneLeft && pos <= cfg.zoneRight;
+            if (inSafe) {
+              tRef.windEnteredSafe = true;
+            } else if (tRef.windEnteredSafe) {
+              tRef.windEnteredSafe = false;
+              if (tRef.windHitThisSweep) {
+                tRef.windHitThisSweep = false;
+              } else {
+                sfx.wind();
+                tRef.cameraShake = 9;
+                triggerFlash('wind', 320);
+                onWindIdle();
+              }
+            }
           }
         }
-      } else if (g.phase === 'shocked') {
-        g.phaseTimer -= dt * 1000;
-        if (g.phaseTimer <= 0) {
-          g.phase = 'walking';
-          setPhase('walking');
-        }
-      } else if (g.phase === 'wind_warn') {
-        g.phaseTimer -= dt * 1000;
-        if (g.phaseTimer <= 0) {
-          g.phase = 'wind_qte';
-          g.pointer = 0.02;
-          g.pointerDir = 1;
-          g.windEnteredSafe = false;
-          g.windHitThisSweep = false;
-          setPhase('wind_qte');
-        }
-      } else if (g.phase === 'wind_qte') {
-        const inSafe = isPointerInSafe();
-        if (inSafe) {
-          g.windEnteredSafe = true;
-        } else if (g.windEnteredSafe) {
-          g.windEnteredSafe = false;
-          if (g.windHitThisSweep) {
-            g.windHitThisSweep = false;
-          } else {
-            registerWindIdle();
-          }
-        }
-      } else if (g.phase === 'falling') {
-        g.fallProgress = Math.min(1, g.fallProgress + dt * 1.18);
       }
 
+      // 2. Smoothly advance all players' grounded strides & fall progress
+      for (const vis of playersVisRef.current.values()) {
+        if (vis.stepAnim < 1) {
+          vis.stepAnim = Math.min(1, vis.stepAnim + (dt * 1000) / STEP_DURATION_MS);
+          vis.worldX = vis.fromX + (vis.toX - vis.fromX) * easeInOutQuad(vis.stepAnim);
+        }
+      }
+      if (r) {
+        for (const p of r.players) {
+          const vis = playersVisRef.current.get(p.userId);
+          if (vis && p.status === 'fallen' && vis.fallProgress < 1) {
+            vis.fallProgress = Math.min(1, vis.fallProgress + dt * 1.15);
+          }
+        }
+      }
+
+      // 3. Render 2D Side-Scrolling Multiplayer World (Camera ALWAYS locked on SELF!)
       const canvas = canvasRef.current;
       if (canvas) {
         const rect = canvas.getBoundingClientRect();
@@ -652,265 +582,269 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
           ctx.save();
 
-          if (g.cameraShake > 0.2) {
-            ctx.translate((Math.random() - 0.5) * g.cameraShake, (Math.random() - 0.5) * g.cameraShake);
-            g.cameraShake *= 0.87;
+          if (tRef.cameraShake > 0.2) {
+            ctx.translate((Math.random() - 0.5) * tRef.cameraShake, (Math.random() - 0.5) * tRef.cameraShake);
+            tRef.cameraShake *= 0.87;
           }
 
-          // 1. Parallax 74m Night Skyline
-          const bgImg = imagesRef.current.bg;
+          const myVis = playersVisRef.current.get(user.id);
+          const cameraX = myVis ? myVis.worldX : -38;
+          const activeTier = r ? BRAVE_TIERS[r.tier] : BRAVE_TIERS.low;
+          const totalLen = activeTier.steps * STEP_PX;
+
+          // Background 74m Skyline (parallax)
+          const bgImg = spriteCacheRef.current['__bg'];
           if (bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
             const bgAspect = bgImg.naturalWidth / bgImg.naturalHeight;
             const drawH = ch;
             const drawW = Math.max(cw, drawH * bgAspect);
-            const scrollX = (((g.worldX * 0.16) % drawW) + drawW) % drawW;
+            const scrollX = (((cameraX * 0.14) % drawW) + drawW) % drawW;
             ctx.drawImage(bgImg, -scrollX, 0, drawW, drawH);
             ctx.drawImage(bgImg, drawW - scrollX - 1, 0, drawW, drawH);
-            ctx.fillStyle = 'rgba(5, 9, 20, 0.24)';
+            ctx.fillStyle = 'rgba(5, 9, 20, 0.28)';
             ctx.fillRect(0, 0, cw, ch);
           } else {
-            const sky = ctx.createLinearGradient(0, 0, 0, ch);
-            sky.addColorStop(0, '#040711');
-            sky.addColorStop(1, '#0e172a');
-            ctx.fillStyle = sky;
+            ctx.fillStyle = '#070b17';
             ctx.fillRect(0, 0, cw, ch);
           }
 
           const centerX = cw * 0.5;
-          const beamY = ch * 0.64;
-          const totalLen = t.steps * STEP_PX;
-          const toScreenX = (wx: number) => centerX + (wx - g.worldX);
-
+          const beamY = ch * 0.62;
+          const toScreenX = (wx: number) => centerX + (wx - cameraX);
           const beamStartX = toScreenX(0);
           const beamEndX = toScreenX(totalLen);
 
-          // 2. Horizontal Electrified I-Beam
+          // Zoomed-out thinner electrified steel I-beam
           const visStart = Math.max(-40, beamStartX);
           const visEnd = Math.min(cw + 40, beamEndX);
           if (visEnd > visStart) {
-            const beamH = isTablet ? 24 : 18;
+            const beamH = isTablet ? 17 : 13;
             ctx.fillStyle = '#94a3b8';
-            ctx.fillRect(visStart, beamY - 2, visEnd - visStart, 5);
+            ctx.fillRect(visStart, beamY - 2, visEnd - visStart, 3.5);
             ctx.fillStyle = '#1e293b';
-            ctx.fillRect(visStart, beamY + 3, visEnd - visStart, beamH - 8);
+            ctx.fillRect(visStart, beamY + 1.5, visEnd - visStart, beamH - 5);
             ctx.fillStyle = '#64748b';
-            ctx.fillRect(visStart, beamY + beamH - 5, visEnd - visStart, 5);
+            ctx.fillRect(visStart, beamY + beamH - 3.5, visEnd - visStart, 3.5);
 
-            for (let s = 0; s <= t.steps; s++) {
+            const myStep = r?.players.find((p) => p.userId === user.id)?.step ?? 0;
+            for (let s = 0; s <= activeTier.steps; s++) {
               const sx = toScreenX(s * STEP_PX);
               if (sx < -20 || sx > cw + 20) continue;
-              ctx.fillStyle = s <= g.step ? '#facc15' : 'rgba(148, 163, 184, 0.45)';
-              ctx.fillRect(sx - 2, beamY + 6, 4, 6);
-              const midX = sx + STEP_PX * 0.5;
-              if (s < t.steps && midX >= -20 && midX <= cw + 20) {
-                ctx.fillStyle = 'rgba(100, 116, 139, 0.55)';
-                ctx.beginPath();
-                ctx.arc(midX, beamY + beamH * 0.5, 2.2, 0, Math.PI * 2);
-                ctx.fill();
-              }
+              ctx.fillStyle = s <= myStep ? '#facc15' : 'rgba(148,163,184,0.42)';
+              ctx.fillRect(sx - 1.5, beamY + 4, 3, 4.5);
             }
 
             ctx.save();
-            ctx.strokeStyle = g.phase === 'shocked' ? '#fef08a' : 'rgba(56, 189, 248, 0.9)';
-            ctx.lineWidth = g.phase === 'shocked' ? 3.5 : 2;
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.88)';
+            ctx.lineWidth = 1.8;
             ctx.shadowColor = '#38bdf8';
-            ctx.shadowBlur = 12;
+            ctx.shadowBlur = 10;
             ctx.beginPath();
             ctx.moveTo(visStart, beamY - 2);
             ctx.lineTo(visEnd, beamY - 2);
             ctx.stroke();
 
             for (let k = 0; k < 2; k++) {
-              const sparkWorld = (g.time * (190 + k * 70) + k * 420) % Math.max(200, totalLen);
+              const sparkWorld = (timeSec * (165 + k * 60) + k * 340) % Math.max(180, totalLen);
               const sx = toScreenX(sparkWorld);
               if (sx > -30 && sx < cw + 30) {
                 ctx.strokeStyle = k === 0 ? '#fde047' : '#7dd3fc';
-                ctx.lineWidth = 1.8;
+                ctx.lineWidth = 1.5;
                 ctx.beginPath();
                 ctx.moveTo(sx, beamY - 2);
-                ctx.lineTo(sx + 9, beamY - 11);
-                ctx.lineTo(sx + 18, beamY - 3);
-                ctx.lineTo(sx + 27, beamY - 9);
+                ctx.lineTo(sx + 7, beamY - 9);
+                ctx.lineTo(sx + 14, beamY - 2.5);
+                ctx.lineTo(sx + 21, beamY - 8);
                 ctx.stroke();
               }
             }
             ctx.restore();
           }
 
-          // 3. Left Start Building Rooftop
+          // Zoomed-out Left Start Building Rooftop
           if (beamStartX > -20) {
-            const bRight = beamStartX + 4;
+            const bRight = beamStartX + 3;
             ctx.fillStyle = '#111827';
-            ctx.fillRect(0, beamY - 4, bRight, ch - beamY + 20);
+            ctx.fillRect(0, beamY - 3, bRight, ch - beamY + 20);
             ctx.fillStyle = '#334155';
-            ctx.fillRect(0, beamY - 10, bRight + 4, 10);
+            ctx.fillRect(0, beamY - 8, bRight + 3, 8);
             ctx.fillStyle = '#facc15';
-            ctx.fillRect(bRight - 18, beamY - 10, 18, 6);
-            ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(bRight, beamY - 10);
-            ctx.lineTo(bRight, ch);
-            ctx.stroke();
-
-            ctx.fillStyle = 'rgba(148, 163, 184, 0.16)';
-            for (let wy = beamY + 18; wy < ch; wy += 36) {
-              for (let wx = bRight - 56; wx > -40; wx -= 56) {
-                ctx.fillRect(wx, wy, 36, 18);
+            ctx.fillRect(bRight - 14, beamY - 8, 14, 5);
+            ctx.fillStyle = 'rgba(148,163,184,0.14)';
+            for (let wy = beamY + 14; wy < ch; wy += 28) {
+              for (let wx = bRight - 44; wx > -40; wx -= 44) {
+                ctx.fillRect(wx, wy, 28, 14);
               }
             }
             ctx.fillStyle = '#94a3b8';
-            ctx.font = '800 12px sans-serif';
+            ctx.font = '800 10.5px sans-serif';
             ctx.textAlign = 'right';
-            ctx.fillText('起点楼顶 · 74m', bRight - 14, beamY - 20);
+            ctx.fillText('起点楼顶 · 74m', bRight - 10, beamY - 15);
             ctx.textAlign = 'left';
           }
 
-          // 4. Right Destination Building Rooftop
+          // Zoomed-out Right Destination Building Rooftop
           if (beamEndX < cw + 20) {
-            const bLeft = beamEndX - 4;
-            const bW = Math.max(260, cw - bLeft + 40);
+            const bLeft = beamEndX - 3;
+            const bW = Math.max(240, cw - bLeft + 40);
             ctx.fillStyle = '#111827';
-            ctx.fillRect(bLeft, beamY - 140, bW, ch - beamY + 160);
-            ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
-            ctx.lineWidth = 2;
-            ctx.strokeRect(bLeft, beamY - 140, bW, ch - beamY + 160);
+            ctx.fillRect(bLeft, beamY - 104, bW, ch - beamY + 124);
+            ctx.strokeStyle = 'rgba(250,204,21,0.42)';
+            ctx.lineWidth = 1.6;
+            ctx.strokeRect(bLeft, beamY - 104, bW, ch - beamY + 124);
 
             ctx.fillStyle = '#475569';
-            ctx.fillRect(bLeft - 4, beamY - 10, bW, 10);
+            ctx.fillRect(bLeft - 3, beamY - 8, bW, 8);
             ctx.fillStyle = '#10b981';
-            ctx.fillRect(bLeft - 2, beamY - 10, 22, 6);
+            ctx.fillRect(bLeft - 2, beamY - 8, 16, 5);
 
-            const doorX = bLeft + 46;
-            const doorW = 54;
-            const doorH = 92;
+            const doorX = bLeft + 34;
+            const doorW = 40;
+            const doorH = 68;
             ctx.save();
-            ctx.fillStyle = 'rgba(250, 204, 21, 0.72)';
+            ctx.fillStyle = 'rgba(250,204,21,0.72)';
             ctx.shadowColor = '#facc15';
-            ctx.shadowBlur = 24;
-            ctx.fillRect(doorX, beamY - doorH - 10, doorW, doorH);
+            ctx.shadowBlur = 18;
+            ctx.fillRect(doorX, beamY - doorH - 8, doorW, doorH);
             ctx.restore();
             ctx.strokeStyle = '#fef08a';
-            ctx.lineWidth = 2;
-            ctx.strokeRect(doorX, beamY - doorH - 10, doorW, doorH);
+            ctx.lineWidth = 1.6;
+            ctx.strokeRect(doorX, beamY - doorH - 8, doorW, doorH);
 
             ctx.fillStyle = '#fef08a';
-            ctx.font = '900 13px sans-serif';
-            ctx.fillText('终点大楼 · 安全区', bLeft + 16, beamY - doorH - 22);
+            ctx.font = '900 11px sans-serif';
+            ctx.fillText('终点大楼', bLeft + 14, beamY - doorH - 16);
           }
 
-          // 5. Tension "沙沙..."
-          const progress = g.step / t.steps;
-          if (progress >= 0.35 || g.mistakes >= 1 || g.phase === 'wind_qte') {
-            ctx.save();
-            ctx.font = 'italic 900 18px sans-serif';
-            g.zawaTexts.forEach((z) => {
-              const a = 0.14 + 0.18 * Math.sin(g.time * 3 + z.phase);
-              ctx.fillStyle = `rgba(226, 232, 240, ${a.toFixed(2)})`;
-              ctx.fillText('沙沙…', z.x * cw + Math.sin(g.time * 1.4 + z.phase) * 8, z.y * ch);
+          // Render ALL players (others first, SELF last on top so self is never occluded!)
+          if (r) {
+            const ordered = [...r.players].sort((a, b) => {
+              if (a.userId === user.id) return 1;
+              if (b.userId === user.id) return -1;
+              return a.seatIndex - b.seatIndex;
             });
-            ctx.restore();
-          }
 
-          // 6. Chibi Kaiji — Smooth Grounded Walk Cycle (Stand -> Stride Left/Right -> Stand, NO Hopping!)
-          const isCrying = progress >= 0.65 || g.mistakes >= 2;
-          const inWind = g.phase === 'wind_warn' || g.phase === 'wind_qte';
-          const isShocked = g.phase === 'shocked';
-          const isFalling = g.phase === 'falling';
-          const isVictory = g.phase === 'victory';
-          const isMidStride = g.stepAnimProgress > 0.12 && g.stepAnimProgress < 0.86;
-          const isOddStep = g.step % 2 === 1;
+            const spriteH = isTablet ? 144 : 104;
 
-          const showSkeleton = isShocked && Math.floor(g.time * 22) % 2 === 0;
-          let spriteKey = 'stand';
-          if (isVictory) {
-            spriteKey = 'win';
-          } else if (isFalling) {
-            spriteKey = 'fall';
-          } else if (showSkeleton) {
-            spriteKey = 'shock';
-          } else if (inWind) {
-            spriteKey = 'wind';
-          } else if (isMidStride) {
-            if (isCrying) spriteKey = isOddStep ? 'cryA' : 'cryB';
-            else spriteKey = isOddStep ? 'walkA' : 'walkB';
-          } else {
-            spriteKey = isCrying ? 'cryA' : 'stand';
-          }
+            for (const p of ordered) {
+              if (p.status === 'forfeit') continue;
+              const vis = playersVisRef.current.get(p.userId);
+              if (!vis) continue;
 
-          const spriteImg = imagesRef.current[spriteKey];
-          const spriteH = isTablet ? 196 : 146;
-          const spriteW = spriteImg && spriteImg.naturalHeight > 0
-            ? spriteH * (spriteImg.naturalWidth / spriteImg.naturalHeight)
-            : spriteH;
+              const sx = toScreenX(vis.worldX);
+              if (sx < -120 || sx > cw + 120) continue;
 
-          // Subtle natural walking lean & balance sway (feet stay planted on beam!)
-          let sway = Math.sin(g.time * (isCrying ? 4.4 : 2.3)) * (isCrying ? 0.055 : 0.024);
-          if (isMidStride) {
-            sway = 0.06 * Math.sin(g.stepAnimProgress * Math.PI); // slight forward lean when stepping
-          }
-          if (inWind) {
-            sway = Math.sin(g.time * 11) * (0.14 + g.windIdle * 0.11) - (0.06 + g.windIdle * 0.08);
-          }
-          if (isShocked) sway = Math.sin(g.time * 42) * 0.14;
+              const isMe = p.userId === user.id;
+              const prog = p.step / activeTier.steps;
+              const isCrying = prog >= 0.65 || p.mistakes >= 2;
+              const inWind = p.status === 'wind';
+              const isShocked = p.status === 'shocked' || now < vis.shockUntil;
+              const isFallen = p.status === 'fallen';
+              const isFinished = p.status === 'finished';
+              const isMidStride = vis.stepAnim > 0.12 && vis.stepAnim < 0.86;
+              const showSkeleton = isShocked && Math.floor(timeSec * 22) % 2 === 0;
 
-          // Grounded subtle weight shift (±2.5px max during stride, ZERO jumping!)
-          let yOff = isMidStride ? -Math.sin(g.stepAnimProgress * Math.PI) * 2.5 : 0;
-          if (isShocked) yOff = 5;
-          if (isFalling) {
-            yOff = g.fallProgress * 280;
-            sway = -g.fallProgress * 2.2;
-          }
-
-          ctx.save();
-          ctx.translate(centerX, beamY - 2 + yOff);
-
-          if (!isFalling) {
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-            ctx.beginPath();
-            ctx.ellipse(0, 2, isTablet ? 34 : 26, 6, 0, 0, Math.PI * 2);
-            ctx.fill();
-          }
-
-          ctx.rotate(sway);
-
-          if (spriteImg && spriteImg.complete && spriteImg.naturalWidth > 0) {
-            ctx.save();
-            if (isShocked && !showSkeleton) {
-              ctx.filter = 'brightness(1.55) contrast(1.35) drop-shadow(0 0 12px #38bdf8)';
-            } else if (inWind) {
-              ctx.filter = 'drop-shadow(0 0 10px rgba(244,63,94,0.7))';
-            } else if (isVictory) {
-              ctx.filter = 'drop-shadow(0 0 14px rgba(250,204,21,0.85))';
-            } else {
-              ctx.filter = 'drop-shadow(0 4px 10px rgba(0,0,0,0.65))';
-            }
-            ctx.drawImage(spriteImg, -spriteW / 2, -spriteH + 6, spriteW, spriteH);
-            ctx.restore();
-          }
-
-          ctx.restore();
-
-          // 7. Strong Wind Streaks
-          if (inWind) {
-            ctx.save();
-            ctx.strokeStyle = 'rgba(186, 230, 253, 0.65)';
-            ctx.lineWidth = 2.2;
-            g.windLines.forEach((wl) => {
-              wl.x -= dt * wl.spd;
-              wl.y += dt * wl.spd * 0.1;
-              if (wl.x < -0.2) {
-                wl.x = 1.15;
-                wl.y = 0.1 + Math.random() * 0.78;
+              let poseKey = 'stand';
+              if (isFinished) poseKey = 'win';
+              else if (isFallen) poseKey = 'fall';
+              else if (showSkeleton) poseKey = 'shock';
+              else if (inWind) poseKey = 'wind';
+              else if (isMidStride) {
+                if (isCrying) poseKey = p.characterId === 'kaiji' && p.step % 2 === 0 ? 'cry_b' : 'cry';
+                else poseKey = p.step % 2 === 1 ? 'walk_a' : 'walk_b';
+              } else {
+                poseKey = isCrying ? 'cry' : 'stand';
               }
-              const x1 = wl.x * cw;
-              const y1 = wl.y * ch;
-              ctx.beginPath();
-              ctx.moveTo(x1, y1);
-              ctx.lineTo(x1 + wl.len, y1 - wl.len * 0.09);
-              ctx.stroke();
-            });
-            ctx.restore();
+
+              const img = spriteCacheRef.current[`${p.characterId}_${poseKey}`] || spriteCacheRef.current[`${p.characterId}_stand`];
+              const spriteW = img && img.naturalHeight > 0 ? spriteH * (img.naturalWidth / img.naturalHeight) : spriteH;
+
+              // Subtle depth stagger so 6 players at start don't overlap identically
+              const depthOffsetY = isMe ? 0 : ((p.seatIndex % 3) - 1) * 4;
+              let sway = Math.sin(timeSec * (isCrying ? 4.4 : 2.3) + p.seatIndex) * (isCrying ? 0.05 : 0.022);
+              if (isMidStride) sway = 0.055 * Math.sin(vis.stepAnim * Math.PI);
+              if (inWind) sway = Math.sin(timeSec * 11 + p.seatIndex) * (0.14 + p.windIdle * 0.1) - 0.06;
+              if (isShocked) sway = Math.sin(timeSec * 42) * 0.14;
+
+              let yOff = isMidStride ? -Math.sin(vis.stepAnim * Math.PI) * 2 : 0;
+              if (isShocked) yOff = 4;
+              if (isFallen) {
+                yOff = vis.fallProgress * 240;
+                sway = -vis.fallProgress * 2.1;
+              }
+
+              ctx.save();
+              ctx.translate(sx, beamY - 2 + depthOffsetY + yOff);
+
+              if (!isFallen) {
+                // Self golden highlight ring under feet
+                if (isMe) {
+                  ctx.strokeStyle = 'rgba(250, 204, 21, 0.8)';
+                  ctx.lineWidth = 2;
+                  ctx.beginPath();
+                  ctx.ellipse(0, 2, isTablet ? 28 : 21, 5, 0, 0, Math.PI * 2);
+                  ctx.stroke();
+                }
+                ctx.fillStyle = 'rgba(0,0,0,0.48)';
+                ctx.beginPath();
+                ctx.ellipse(0, 2, isTablet ? 24 : 18, 4.5, 0, 0, Math.PI * 2);
+                ctx.fill();
+              }
+
+              ctx.save();
+              ctx.rotate(sway);
+              if (!isMe) ctx.globalAlpha = p.connected ? 0.92 : 0.45;
+              if (img && img.complete && img.naturalWidth > 0) {
+                if (isShocked && !showSkeleton) {
+                  ctx.filter = 'brightness(1.5) drop-shadow(0 0 10px #38bdf8)';
+                } else if (inWind) {
+                  ctx.filter = 'drop-shadow(0 0 8px rgba(244,63,94,0.75))';
+                } else if (isFinished) {
+                  ctx.filter = 'drop-shadow(0 0 10px rgba(250,204,21,0.8))';
+                } else {
+                  ctx.filter = 'drop-shadow(0 3px 8px rgba(0,0,0,0.65))';
+                }
+                ctx.drawImage(img, -spriteW / 2, -spriteH + 4, spriteW, spriteH);
+              }
+              ctx.restore();
+
+              // Floating Nickname Tag above each player
+              if (!isFallen || vis.fallProgress < 0.7) {
+                const label = isMe
+                  ? `${p.nickname} (我)`
+                  : !p.connected
+                  ? `${p.nickname} [断线]`
+                  : p.nickname;
+                ctx.font = isMe ? '800 11px sans-serif' : '700 10px sans-serif';
+                const tw = ctx.measureText(label).width + 12;
+                ctx.fillStyle = isMe ? 'rgba(202, 138, 4, 0.88)' : 'rgba(10, 15, 28, 0.78)';
+                ctx.beginPath();
+                ctx.roundRect(-tw / 2, -spriteH - 18, tw, 17, 6);
+                ctx.fill();
+                ctx.fillStyle = isMe ? '#fff' : '#e2e8f0';
+                ctx.textAlign = 'center';
+                ctx.fillText(label, 0, -spriteH - 6);
+              }
+
+              ctx.restore();
+            }
+
+            // Wind Streaks if self is in wind
+            const me = r.players.find((p) => p.userId === user.id);
+            if (me && me.status === 'wind') {
+              ctx.save();
+              ctx.strokeStyle = 'rgba(186, 230, 253, 0.62)';
+              ctx.lineWidth = 2;
+              for (let i = 0; i < 28; i++) {
+                const wx = (((1 - ((timeSec * (1.2 + (i % 5) * 0.25) + i * 0.17) % 1.3)) * cw));
+                const wy = ((i * 37) % 78 + 10) / 100 * ch;
+                ctx.beginPath();
+                ctx.moveTo(wx, wy);
+                ctx.lineTo(wx + 65 + (i % 4) * 18, wy - 7);
+                ctx.stroke();
+              }
+              ctx.restore();
+            }
           }
 
           ctx.restore();
@@ -922,32 +856,820 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
 
     rafId = requestAnimationFrame(drawFrame);
     return () => cancelAnimationFrame(rafId);
-  }, [isTablet, registerWindIdle, sfx, triggerFlash]);
+  }, [isTablet, onWindIdle, sfx, triggerFlash, user.id]);
 
-  const currentTier = TIERS[tierIdx];
-  const selectedTier = TIERS[selectedTierIdx];
-  const progressPct = Math.round((step / currentTier.steps) * 100);
-  const inWind = phase === 'wind_warn' || phase === 'wind_qte';
-  const effectiveZone = inWind ? Math.max(12, safeWidth * 1.05) : safeWidth;
-  const canClickAction = phase === 'walking' || phase === 'wind_qte';
+  // Helper: Audio-Only Persistent Voice Control Pill (NO video button!)
+  const renderAudioOnlyVoiceBar = () => {
+    if (!room?.voiceEnabled) return null;
+    const hasSession = Boolean(room.voiceSession?.active);
+    const inVoice = voiceConnected || Boolean(room.voiceSession?.participantIds.includes(user.id));
 
-  const handleBackClick = () => {
-    if (phase === 'menu' || phase === 'victory' || phase === 'falling') {
-      onBack();
-      return;
-    }
-    setAbandonOpen(true);
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        {!inVoice ? (
+          <button
+            onClick={hasSession ? onJoinVoice : onStartVoice}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 5,
+              padding: isTablet ? '8px 13px' : '6px 10px',
+              borderRadius: 10,
+              background: hasSession ? 'rgba(16,185,129,0.25)' : 'rgba(15, 28, 34, 0.9)',
+              border: `1px solid ${hasSession ? '#34d399' : 'rgba(56,189,248,0.45)'}`,
+              color: hasSession ? '#6ee7b7' : '#e0f2fe',
+              fontSize: isTablet ? 13 : 11.5,
+              fontWeight: 800,
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <Phone size={14} />
+            <span>{hasSession ? `加入语音 (${room.voiceSession?.participantIds.length})` : '开启语音'}</span>
+          </button>
+        ) : (
+          <>
+            <button
+              onClick={onToggleVoiceMic}
+              title={voiceMicOn ? '关闭麦克风' : '开启麦克风'}
+              style={{
+                padding: isTablet ? '8px 10px' : '6px 8px',
+                borderRadius: 9,
+                background: voiceMicOn ? 'rgba(16,185,129,0.28)' : 'rgba(244,63,94,0.28)',
+                border: `1px solid ${voiceMicOn ? '#34d399' : '#fb7185'}`,
+                color: '#fff',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+              }}
+            >
+              {voiceMicOn ? <Mic size={15} /> : <MicOff size={15} />}
+            </button>
+            <button
+              onClick={onToggleVoiceSpeaker}
+              title={voiceSpeakerOn ? '静音扬声器' : '开启扬声器'}
+              style={{
+                padding: isTablet ? '8px 10px' : '6px 8px',
+                borderRadius: 9,
+                background: voiceSpeakerOn ? 'rgba(56,189,248,0.24)' : 'rgba(100,116,139,0.35)',
+                border: `1px solid ${voiceSpeakerOn ? '#38bdf8' : '#94a3b8'}`,
+                color: '#fff',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+              }}
+            >
+              {voiceSpeakerOn ? <Volume2 size={15} /> : <VolumeX size={15} />}
+            </button>
+            <button
+              onClick={onLeaveVoice}
+              title="退出语音（不离开房间）"
+              style={{
+                padding: isTablet ? '8px 10px' : '6px 8px',
+                borderRadius: 9,
+                background: 'rgba(225,29,72,0.32)',
+                border: '1px solid #fb7185',
+                color: '#fecdd3',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+              }}
+            >
+              <PhoneOff size={15} />
+            </button>
+          </>
+        )}
+      </div>
+    );
   };
 
-  const confirmAbandon = () => {
-    setAbandonOpen(false);
-    const sid = gRef.current.sessionId;
-    gRef.current.sessionId = '';
-    gRef.current.phase = 'menu';
-    setPhase('menu');
-    reportFailToServer(sid);
-    onBack();
-  };
+  // ==================== 1. ENTRY SCREEN (NO ROOM YET) ====================
+  if (!room) {
+    const myCharMeta = CHARACTER_MAP[user.equippedCharacter];
+    return (
+      <div
+        style={{
+          position: 'relative',
+          width: '100vw',
+          height: '100vh',
+          overflow: 'hidden',
+          background:
+            'radial-gradient(ellipse at 28% 12%, rgba(250,204,21,0.16), transparent 52%), linear-gradient(180deg, #070b15 0%, #0a0e19 100%)',
+          color: '#f8fafc',
+          display: 'flex',
+          flexDirection: 'column',
+          padding: isTablet ? '20px 30px 24px' : '12px 18px 14px',
+          gap: isTablet ? 18 : 12,
+        }}
+      >
+        {/* Top Bar */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <button
+            onClick={onBackToLobby}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: isTablet ? '9px 16px' : '7px 14px',
+              borderRadius: 10,
+              background: 'rgba(15, 28, 34, 0.9)',
+              border: '1px solid rgba(52, 211, 153, 0.5)',
+              color: '#e2e8f0',
+              fontSize: isTablet ? 14 : 12.5,
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            <ArrowLeft size={15} />
+            <span>返回大厅</span>
+          </button>
+
+          <div
+            style={{
+              padding: isTablet ? '8px 26px' : '6px 20px',
+              borderRadius: 12,
+              background: 'rgba(15, 18, 28, 0.92)',
+              border: '1px solid rgba(212, 166, 74, 0.65)',
+              textAlign: 'center',
+            }}
+          >
+            <div style={{ fontSize: isTablet ? 19 : 16, fontWeight: 900, color: '#fde047', letterSpacing: 1.5 }}>
+              勇敢者之路 · 多人高空钢梁
+            </div>
+            <div style={{ fontSize: 11, color: '#94a3b8' }}>1~6 人实时竞速 · 无 AI · 支持局内纯语音</div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: isTablet ? '8px 14px' : '6px 12px',
+                borderRadius: 10,
+                background: 'rgba(15, 18, 28, 0.9)',
+                border: '1px solid rgba(212, 166, 74, 0.55)',
+                color: '#fde047',
+                fontSize: isTablet ? 14 : 13,
+                fontWeight: 800,
+              }}
+            >
+              <Coins size={15} color="#fbbf24" />
+              <span>{user.coins.toLocaleString()}</span>
+            </div>
+            <VolumeControlButton compact={!isTablet} />
+          </div>
+        </div>
+
+        {/* Two-Column Entry Stage */}
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            display: 'grid',
+            gridTemplateColumns: isTablet ? '36% 1fr' : '32% 1fr',
+            gap: isTablet ? 24 : 16,
+          }}
+        >
+          {/* Left: Equipped Character Portrait */}
+          <div
+            style={{
+              position: 'relative',
+              borderRadius: 16,
+              background: 'radial-gradient(circle at 50% 35%, rgba(250,204,21,0.16), rgba(11,15,26,0.88) 72%)',
+              border: '1px solid rgba(212, 166, 74, 0.45)',
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'flex-end',
+              alignItems: 'center',
+              padding: isTablet ? 16 : 10,
+            }}
+          >
+            <img
+              src={myCharMeta.portraitUrl}
+              alt={myCharMeta.name}
+              style={{
+                position: 'absolute',
+                top: isTablet ? 14 : 6,
+                height: '80%',
+                width: 'auto',
+                objectFit: 'contain',
+                filter: 'drop-shadow(0 12px 24px rgba(0,0,0,0.8))',
+              }}
+            />
+            <div style={{ position: 'relative', zIndex: 2, width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+              <div
+                style={{
+                  transform: 'skewX(-10deg)',
+                  background: 'linear-gradient(90deg, #be123c, #ea580c, #f59e0b)',
+                  border: '1.5px solid #fef08a',
+                  padding: '4px 16px',
+                  borderRadius: 6,
+                }}
+              >
+                <span style={{ display: 'inline-block', transform: 'skewX(10deg)', fontSize: isTablet ? 15 : 13, fontWeight: 900, color: '#fff' }}>
+                  {myCharMeta.name} · 出战角色
+                </span>
+              </div>
+              <div
+                style={{
+                  width: '100%',
+                  background: 'rgba(8,11,19,0.88)',
+                  border: '1px solid rgba(212,166,74,0.35)',
+                  borderRadius: 10,
+                  padding: '7px 10px',
+                  fontSize: isTablet ? 12 : 11,
+                  color: '#e2e8f0',
+                  textAlign: 'center',
+                }}
+              >
+                「最多 6 人同屏走钢梁！人数越多冠军奖金越高，最高 15 倍！」
+              </div>
+            </div>
+          </div>
+
+          {/* Right: Create / Join Room + Rules */}
+          <div
+            style={{
+              borderRadius: 16,
+              background: 'rgba(13, 17, 29, 0.92)',
+              border: '1px solid rgba(212, 166, 74, 0.5)',
+              padding: isTablet ? '24px 28px' : '16px 20px',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: 14,
+            }}
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <button
+                onClick={onCreateRoom}
+                style={{
+                  width: '100%',
+                  height: isTablet ? 60 : 50,
+                  borderRadius: 12,
+                  border: '1.5px solid #fef08a',
+                  background: 'linear-gradient(90deg, #e11d48 0%, #ea580c 55%, #f59e0b 100%)',
+                  boxShadow: '0 8px 24px rgba(225,29,72,0.48)',
+                  color: '#fff',
+                  fontSize: isTablet ? 19 : 16,
+                  fontWeight: 900,
+                  letterSpacing: 1.5,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                }}
+              >
+                <Play size={20} fill="#fff" />
+                <span>创建勇敢者之路房间（1~6 人）</span>
+              </button>
+
+              <div style={{ display: 'flex', gap: 10 }}>
+                <input
+                  value={joinCode}
+                  onChange={(e) => setJoinCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="输入 6 位房间号加入好友..."
+                  style={{
+                    flex: 1,
+                    height: isTablet ? 48 : 42,
+                    borderRadius: 10,
+                    background: 'rgba(15, 23, 42, 0.92)',
+                    border: '1.5px solid rgba(56, 189, 248, 0.45)',
+                    color: '#fff',
+                    padding: '0 14px',
+                    fontSize: isTablet ? 16 : 14,
+                    fontWeight: 700,
+                    letterSpacing: 2,
+                    outline: 'none',
+                  }}
+                />
+                <button
+                  onClick={() => joinCode.length === 6 && onJoinRoom(joinCode)}
+                  disabled={joinCode.length !== 6}
+                  style={{
+                    padding: '0 22px',
+                    borderRadius: 10,
+                    border: '1.5px solid #38bdf8',
+                    background: 'linear-gradient(135deg, #1d4ed8, #0284c7)',
+                    color: '#fff',
+                    fontSize: isTablet ? 15 : 13.5,
+                    fontWeight: 800,
+                    cursor: joinCode.length === 6 ? 'pointer' : 'not-allowed',
+                    opacity: joinCode.length === 6 ? 1 : 0.45,
+                  }}
+                >
+                  加入房间
+                </button>
+              </div>
+            </div>
+
+            {/* Multiplayer Formula & Rules Box */}
+            <div
+              style={{
+                borderRadius: 12,
+                background: 'rgba(15, 23, 42, 0.78)',
+                border: '1px solid rgba(148,163,184,0.22)',
+                padding: isTablet ? '14px 16px' : '10px 14px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                fontSize: isTablet ? 13 : 11.5,
+                color: '#cbd5e1',
+                lineHeight: 1.55,
+              }}
+            >
+              <div style={{ color: '#fde047', fontWeight: 900, fontSize: isTablet ? 14 : 12.5 }}>
+                多人竞速与综合奖励规则
+              </div>
+              <div>• <strong>同屏竞速 + 冲线倒计时</strong>：1 人可开、最多 6 人，全员可见彼此走位/触电/坠落；第 1 名到达后触发 <strong>30s / 60s / 90s</strong> 倒计时，超时判负。</div>
+              <div>• <strong>人数加成奖励</strong>：单人通关 <strong>10×</strong>，每多 1 位真人全员基数 <strong>+10%</strong>（6 人房冠军高达 <strong>15×</strong>！），第 2~6 名按 75%/60%/45%/35%/25% 阶梯领奖。</div>
+              <div>• <strong>反作弊与纯语音</strong>：安全区每步在 25%~75% 间由随机种子跳变并服务端验算；房内支持持续纯语音聊天（不退房不断线）。</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ==================== 2. MULTIPLAYER WAITING / PREP ROOM ====================
+  if (room.status === 'waiting') {
+    const nPlayers = room.players.length;
+    const rank1Payout = calcBravePayout(tierSpec.fee, nPlayers, 1);
+    const allCanAfford = room.players.every((p) => p.coins >= tierSpec.fee);
+
+    return (
+      <div
+        style={{
+          position: 'relative',
+          width: '100vw',
+          height: '100vh',
+          overflow: 'hidden',
+          background:
+            'radial-gradient(ellipse at 28% 12%, rgba(250,204,21,0.16), transparent 52%), linear-gradient(180deg, #070b15 0%, #0a0e19 100%)',
+          color: '#f8fafc',
+          display: 'flex',
+          flexDirection: 'column',
+          padding: isTablet ? '18px 28px 22px' : '10px 16px 12px',
+          gap: isTablet ? 16 : 10,
+        }}
+      >
+        {/* Top Bar */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button
+              onClick={onLeaveRoom}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 5,
+                padding: isTablet ? '8px 14px' : '6px 11px',
+                borderRadius: 10,
+                background: 'rgba(15, 28, 34, 0.9)',
+                border: '1px solid rgba(52, 211, 153, 0.5)',
+                color: '#e2e8f0',
+                fontSize: isTablet ? 13.5 : 12,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              <ArrowLeft size={14} />
+              <span>离开房间</span>
+            </button>
+
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                padding: isTablet ? '8px 14px' : '6px 11px',
+                borderRadius: 10,
+                background: 'rgba(15, 18, 28, 0.92)',
+                border: '1px solid rgba(212, 166, 74, 0.6)',
+                fontSize: isTablet ? 14 : 12.5,
+                fontWeight: 800,
+                color: '#fde047',
+              }}
+            >
+              <span>勇敢者之路 · 房号 {room.roomCode}</span>
+              <button
+                onClick={() => {
+                  navigator.clipboard?.writeText(room.roomCode).catch(() => {});
+                  setCopied(true);
+                  window.setTimeout(() => setCopied(false), 1600);
+                }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 3,
+                  background: 'rgba(250,204,21,0.16)',
+                  border: '1px solid rgba(250,204,21,0.45)',
+                  borderRadius: 6,
+                  padding: '2px 7px',
+                  color: '#fef08a',
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                {copied ? <Check size={12} /> : <Copy size={12} />}
+                <span>{copied ? '已复制' : '复制'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button
+              onClick={() => {
+                onRequestFriends();
+                setInviteOpen(true);
+              }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 5,
+                padding: isTablet ? '8px 14px' : '6px 11px',
+                borderRadius: 10,
+                background: 'linear-gradient(135deg, #be185d, #ea580c)',
+                border: '1px solid #fef08a',
+                color: '#fff',
+                fontSize: isTablet ? 13 : 11.5,
+                fontWeight: 800,
+                cursor: 'pointer',
+              }}
+            >
+              <UserPlus size={14} />
+              <span>邀请好友</span>
+            </button>
+            {renderAudioOnlyVoiceBar()}
+            <VolumeControlButton compact={!isTablet} />
+          </div>
+        </div>
+
+        {/* Two-Column Room Prep */}
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            display: 'grid',
+            gridTemplateColumns: isTablet ? '52% 1fr' : '50% 1fr',
+            gap: isTablet ? 18 : 12,
+          }}
+        >
+          {/* Left: 6 Player Seats Grid */}
+          <div
+            style={{
+              borderRadius: 14,
+              background: 'rgba(13, 17, 29, 0.9)',
+              border: '1px solid rgba(212, 166, 74, 0.45)',
+              padding: isTablet ? 16 : 10,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: isTablet ? 15 : 13, fontWeight: 900, color: '#fde047' }}>
+                参战玩家（{nPlayers} / 6 人）
+              </span>
+              <span style={{ fontSize: 11, color: '#94a3b8' }}>1 人可直接开局 · 无 AI 机器人</span>
+            </div>
+
+            <div style={{ flex: 1, display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gridTemplateRows: 'repeat(2, 1fr)', gap: isTablet ? 12 : 8 }}>
+              {[0, 1, 2, 3, 4, 5].map((slot) => {
+                const p = room.players[slot];
+                if (!p) {
+                  return (
+                    <div
+                      key={slot}
+                      style={{
+                        borderRadius: 11,
+                        border: '1px dashed rgba(148,163,184,0.28)',
+                        background: 'rgba(15, 23, 42, 0.45)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 4,
+                        color: '#64748b',
+                        fontSize: 11,
+                      }}
+                    >
+                      <span>空位 {slot + 1}</span>
+                      <span style={{ fontSize: 10 }}>可邀请好友</span>
+                    </div>
+                  );
+                }
+                const lowCoins = p.coins < tierSpec.fee;
+                return (
+                  <div
+                    key={p.userId}
+                    style={{
+                      position: 'relative',
+                      borderRadius: 11,
+                      border: p.userId === user.id ? '1.5px solid #facc15' : '1px solid rgba(148,163,184,0.35)',
+                      background: 'linear-gradient(160deg, rgba(22,30,48,0.92), rgba(12,16,28,0.95))',
+                      padding: isTablet ? '10px 8px' : '6px 6px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 3,
+                    }}
+                  >
+                    {p.userId === room.hostUserId && (
+                      <div style={{ position: 'absolute', top: 4, right: 5, color: '#facc15', display: 'flex', alignItems: 'center', gap: 2, fontSize: 10, fontWeight: 800 }}>
+                        <Crown size={11} />
+                        <span>房主</span>
+                      </div>
+                    )}
+                    <img
+                      src={`/assets/brave/${p.characterId}_stand.png`}
+                      alt={p.nickname}
+                      style={{ height: isTablet ? 64 : 46, width: 'auto', objectFit: 'contain' }}
+                    />
+                    <div style={{ fontSize: isTablet ? 13 : 11.5, fontWeight: 800, color: '#fff', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {p.nickname}
+                    </div>
+                    <div style={{ fontSize: 10.5, fontWeight: 700, color: lowCoins ? '#fb7185' : '#fde047' }}>
+                      {lowCoins ? '金币不足' : `🪙 ${p.coins.toLocaleString()}`}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Right: Tier Config + Payout Preview + Start CTA */}
+          <div
+            style={{
+              borderRadius: 14,
+              background: 'rgba(13, 17, 29, 0.9)',
+              border: '1px solid rgba(212, 166, 74, 0.5)',
+              padding: isTablet ? '16px 20px' : '10px 14px',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: 10,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: isTablet ? 16 : 13.5, fontWeight: 900, color: '#fde047' }}>
+                {isHost ? '选择挑战档位' : '当前房主所选档位'}
+              </span>
+              <span style={{ fontSize: 11, color: '#7dd3fc', fontWeight: 700 }}>
+                {nPlayers} 人房加成 {Math.round((1 + 0.1 * (nPlayers - 1)) * 100)}%
+              </span>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+              {BRAVE_TIER_LIST.map((t) => {
+                const active = room.tier === t.key;
+                const topPrize = calcBravePayout(t.fee, nPlayers, 1);
+                return (
+                  <button
+                    key={t.key}
+                    disabled={!isHost}
+                    onClick={() => isHost && onSetTier(t.key)}
+                    style={{
+                      borderRadius: 11,
+                      padding: isTablet ? '12px 10px' : '8px 8px',
+                      background: active ? 'rgba(30,41,59,0.96)' : 'rgba(15,23,42,0.7)',
+                      border: active ? '2px solid #facc15' : '1px solid rgba(148,163,184,0.28)',
+                      textAlign: 'left',
+                      cursor: isHost ? 'pointer' : 'default',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4,
+                    }}
+                  >
+                    <span style={{ fontSize: 10, fontWeight: 800, color: active ? '#fde047' : '#94a3b8' }}>
+                      {t.name} · {t.steps}步
+                    </span>
+                    <div style={{ fontSize: isTablet ? 17 : 14, fontWeight: 900, color: '#fff' }}>
+                      {t.fee.toLocaleString()} 金
+                    </div>
+                    <div style={{ fontSize: 11, fontWeight: 800, color: '#facc15' }}>
+                      冠军 {topPrize.toLocaleString()}
+                    </div>
+                    <div style={{ fontSize: 10, color: '#94a3b8' }}>倒计时 {t.countdownSec}s</div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Live Rank Payout Preview Strip */}
+            <div
+              style={{
+                borderRadius: 10,
+                background: 'rgba(15,23,42,0.8)',
+                border: '1px solid rgba(148,163,184,0.22)',
+                padding: '8px 10px',
+                fontSize: 11,
+                color: '#cbd5e1',
+              }}
+            >
+              <div style={{ color: '#fde047', fontWeight: 800, marginBottom: 4 }}>
+                本局（{nPlayers} 人 · {tierSpec.name}）名次通关奖金预览：
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {Array.from({ length: nPlayers }, (_, i) => i + 1).map((rk) => (
+                  <span key={rk} style={{ background: 'rgba(255,255,255,0.06)', padding: '2px 7px', borderRadius: 6 }}>
+                    第{rk}名 <strong style={{ color: '#fef08a' }}>{calcBravePayout(tierSpec.fee, nPlayers, rk).toLocaleString()}</strong>
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {isHost ? (
+              <button
+                disabled={!allCanAfford}
+                onClick={onStartGame}
+                style={{
+                  width: '100%',
+                  height: isTablet ? 50 : 42,
+                  borderRadius: 11,
+                  border: '1.5px solid #fef08a',
+                  background: 'linear-gradient(90deg, #e11d48 0%, #ea580c 55%, #f59e0b 100%)',
+                  boxShadow: '0 6px 20px rgba(225,29,72,0.5)',
+                  color: '#fff',
+                  fontSize: isTablet ? 17 : 14.5,
+                  fontWeight: 900,
+                  cursor: allCanAfford ? 'pointer' : 'not-allowed',
+                  opacity: allCanAfford ? 1 : 0.45,
+                }}
+              >
+                {allCanAfford
+                  ? `▶ 开始挑战（每人扣 ${tierSpec.fee.toLocaleString()} 金 · 冠军赢 ${rank1Payout.toLocaleString()} 金）`
+                  : '有玩家金币不足，无法开局'}
+              </button>
+            ) : (
+              <div
+                style={{
+                  width: '100%',
+                  height: isTablet ? 48 : 40,
+                  borderRadius: 11,
+                  border: '1px solid rgba(250,204,21,0.35)',
+                  background: 'rgba(15,23,42,0.85)',
+                  color: '#fde047',
+                  fontSize: 13.5,
+                  fontWeight: 800,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                等待房主开始挑战...
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Voice Invite Banner inside Prep Room */}
+        {voiceInvite && !voiceConnected && (
+          <div
+            style={{
+              position: 'absolute',
+              bottom: 18,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 30,
+              background: 'rgba(13, 18, 32, 0.96)',
+              border: '1.5px solid #34d399',
+              borderRadius: 12,
+              padding: '10px 16px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 12,
+              boxShadow: '0 10px 30px rgba(0,0,0,0.7)',
+            }}
+          >
+            <span style={{ fontSize: 13, fontWeight: 800, color: '#6ee7b7' }}>
+              📞 {voiceInvite.hostNickname} 发起了房间语音通话
+            </span>
+            <button onClick={onJoinVoice} style={{ padding: '5px 12px', borderRadius: 8, background: '#10b981', border: 'none', color: '#fff', fontWeight: 800, cursor: 'pointer' }}>
+              加入语音
+            </button>
+            <button onClick={onDeclineVoice} style={{ padding: '5px 10px', borderRadius: 8, background: 'rgba(100,116,139,0.4)', border: 'none', color: '#e2e8f0', fontWeight: 700, cursor: 'pointer' }}>
+              暂不
+            </button>
+          </div>
+        )}
+
+        {/* Friend Invite Modal */}
+        {inviteOpen && (
+          <div
+            onClick={() => setInviteOpen(false)}
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 35,
+              background: 'rgba(4,7,14,0.78)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 16,
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: 'min(440px, 94vw)',
+                maxHeight: '80vh',
+                overflowY: 'auto',
+                background: 'linear-gradient(165deg, #111827, #090d16)',
+                border: '1.5px solid rgba(250,204,21,0.6)',
+                borderRadius: 14,
+                padding: 18,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: 16, fontWeight: 900, color: '#fde047' }}>邀请在线好友（房号 {room.roomCode}）</span>
+                <button onClick={() => setInviteOpen(false)} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}>
+                  <X size={18} />
+                </button>
+              </div>
+              {friends.filter((f) => f.status !== 'offline').length === 0 ? (
+                <div style={{ fontSize: 13, color: '#94a3b8', padding: '18px 0', textAlign: 'center' }}>
+                  暂无在线好友，可直接复制房号分享给朋友加入。
+                </div>
+              ) : (
+                friends
+                  .filter((f) => f.status !== 'offline')
+                  .map((f) => {
+                    const alreadyIn = room.players.some((p) => p.userId === f.userId);
+                    const sent = invitedIds.includes(f.userId);
+                    return (
+                      <div
+                        key={f.userId}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '8px 10px',
+                          borderRadius: 10,
+                          background: 'rgba(15,23,42,0.85)',
+                          border: '1px solid rgba(148,163,184,0.22)',
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontSize: 13.5, fontWeight: 800, color: '#fff' }}>{f.nickname}</div>
+                          <div style={{ fontSize: 11, color: '#94a3b8' }}>
+                            {f.status === 'in_game' ? '游戏中' : f.status === 'in_room' ? '房间中' : '在线空闲'}
+                          </div>
+                        </div>
+                        <button
+                          disabled={alreadyIn || sent || f.status === 'in_game'}
+                          onClick={() => {
+                            onInviteUser(f.userId);
+                            setInvitedIds((prev) => [...prev, f.userId]);
+                          }}
+                          style={{
+                            padding: '5px 12px',
+                            borderRadius: 8,
+                            border: 'none',
+                            background: alreadyIn || sent ? 'rgba(100,116,139,0.4)' : 'linear-gradient(135deg, #e11d48, #f59e0b)',
+                            color: '#fff',
+                            fontSize: 12,
+                            fontWeight: 800,
+                            cursor: alreadyIn || sent || f.status === 'in_game' ? 'not-allowed' : 'pointer',
+                          }}
+                        >
+                          {alreadyIn ? '已在房内' : sent ? '已邀请' : '邀请'}
+                        </button>
+                      </div>
+                    );
+                  })
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ==================== 3. IN-GAME MULTIPLAYER & 4. SETTLEMENT ====================
+  const inWind = myPlayer?.status === 'wind';
+  const canClick = Boolean(
+    room.status === 'playing' &&
+      myPlayer &&
+      (myPlayer.status === 'walking' || myPlayer.status === 'wind')
+  );
+  const countdownLeftSec = room.countdownEndsAt
+    ? Math.max(0, (room.countdownEndsAt - nowMs) / 1000)
+    : null;
+
+  const sortedRanking = [...room.players].sort((a, b) => {
+    if (a.finishRank !== null && b.finishRank !== null) return a.finishRank - b.finishRank;
+    if (a.finishRank !== null) return -1;
+    if (b.finishRank !== null) return 1;
+    return b.step - a.step;
+  });
 
   return (
     <div
@@ -962,13 +1684,13 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
         WebkitUserSelect: 'none',
       }}
     >
-      {/* 2D Side-Scrolling Game Canvas */}
+      {/* 2D Side-Scrolling Multiplayer World Canvas */}
       <canvas
         ref={canvasRef}
         style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block', zIndex: 1 }}
       />
 
-      {/* Screen Flash Overlay */}
+      {/* Screen Flash */}
       <div
         style={{
           position: 'absolute',
@@ -987,300 +1709,345 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
         }}
       />
 
-      {/* ==================== IN-GAME HUD ==================== */}
-      {phase !== 'menu' && (
-        <>
+      {/* Top In-Game HUD */}
+      <div
+        style={{
+          position: 'relative',
+          zIndex: 6,
+          padding: isTablet ? '14px 24px 8px' : '8px 12px 4px',
+          display: 'flex',
+          alignItems: 'flex-start',
+          justifyContent: 'space-between',
+          gap: 8,
+          background: 'linear-gradient(180deg, rgba(5,8,16,0.9) 0%, rgba(5,8,16,0) 100%)',
+        }}
+      >
+        <button
+          onClick={() => setAbandonOpen(true)}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 5,
+            padding: isTablet ? '8px 14px' : '6px 10px',
+            borderRadius: 10,
+            background: 'rgba(15, 28, 34, 0.88)',
+            border: '1px solid rgba(52, 211, 153, 0.45)',
+            color: '#e2e8f0',
+            fontSize: isTablet ? 13.5 : 11.5,
+            fontWeight: 700,
+            cursor: 'pointer',
+            flexShrink: 0,
+          }}
+        >
+          <ArrowLeft size={14} />
+          <span>退出</span>
+        </button>
+
+        {/* Center Multi-Player Progress Bar + Finish Countdown */}
+        <div
+          style={{
+            flex: 1,
+            maxWidth: isTablet ? 500 : 360,
+            background: 'rgba(13, 16, 26, 0.88)',
+            border: countdownLeftSec !== null ? '1.5px solid #f43f5e' : '1px solid rgba(212, 166, 74, 0.55)',
+            borderRadius: 12,
+            padding: isTablet ? '8px 16px' : '5px 12px',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <span style={{ fontSize: 10.5, color: '#94a3b8', fontWeight: 700 }}>起点</span>
+            {countdownLeftSec !== null ? (
+              <span style={{ fontSize: isTablet ? 13.5 : 12, fontWeight: 900, color: '#fda4af' }}>
+                ⏱ 冲线倒计时 {countdownLeftSec.toFixed(1)}s
+              </span>
+            ) : (
+              <span style={{ fontSize: isTablet ? 13 : 11.5, fontWeight: 900, color: '#fef08a' }}>
+                第 {myPlayer?.step ?? 0} / {tierSpec.steps} 步 · {room.playerCountAtStart} 人竞速
+              </span>
+            )}
+            <span style={{ fontSize: 10.5, color: '#fbbf24', fontWeight: 700 }}>终点</span>
+          </div>
+
           <div
             style={{
               position: 'relative',
-              zIndex: 6,
-              padding: isTablet ? '14px 24px 8px' : '10px 14px 6px',
-              display: 'flex',
-              alignItems: 'flex-start',
-              justifyContent: 'space-between',
-              gap: 10,
-              background: 'linear-gradient(180deg, rgba(5,8,16,0.9) 0%, rgba(5,8,16,0) 100%)',
+              height: 8,
+              borderRadius: 99,
+              background: 'rgba(30, 41, 59, 0.92)',
+              border: '1px solid rgba(250, 204, 21, 0.35)',
             }}
           >
-            <button
-              onClick={handleBackClick}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: isTablet ? '9px 16px' : '7px 12px',
-                borderRadius: 10,
-                background: 'rgba(15, 28, 34, 0.88)',
-                border: '1px solid rgba(52, 211, 153, 0.45)',
-                color: '#e2e8f0',
-                fontSize: isTablet ? 14 : 12,
-                fontWeight: 700,
-                cursor: 'pointer',
-                flexShrink: 0,
-              }}
-            >
-              <ArrowLeft size={15} />
-              <span>返回大厅</span>
-            </button>
-
-            {/* Center Progress Card */}
             <div
               style={{
-                flex: 1,
-                maxWidth: isTablet ? 460 : 340,
-                background: 'rgba(13, 16, 26, 0.88)',
-                border: '1px solid rgba(212, 166, 74, 0.55)',
-                borderRadius: 12,
-                padding: isTablet ? '9px 16px' : '6px 12px',
-                boxShadow: '0 6px 20px rgba(0,0,0,0.45)',
+                height: '100%',
+                width: `${Math.round(((myPlayer?.step ?? 0) / tierSpec.steps) * 100)}%`,
+                borderRadius: 99,
+                background: 'linear-gradient(90deg, #f59e0b, #facc15)',
+                transition: 'width 0.25s ease',
               }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                <span style={{ fontSize: 11, color: '#94a3b8', fontWeight: 700 }}>起点</span>
-                <span style={{ fontSize: isTablet ? 13 : 12, fontWeight: 900, color: '#fef08a' }}>
-                  第 {step} / {currentTier.steps} 步（{progressPct}%）
-                </span>
-                <span style={{ fontSize: 11, color: '#fbbf24', fontWeight: 700 }}>终点</span>
-              </div>
-              <div
-                style={{
-                  position: 'relative',
-                  height: 8,
-                  borderRadius: 99,
-                  background: 'rgba(30, 41, 59, 0.92)',
-                  border: '1px solid rgba(250, 204, 21, 0.35)',
-                }}
-              >
+            />
+            {room.players.map((p) => {
+              const pct = Math.min(100, Math.round((p.step / tierSpec.steps) * 100));
+              const isMe = p.userId === user.id;
+              return (
                 <div
-                  style={{
-                    height: '100%',
-                    width: `${progressPct}%`,
-                    borderRadius: 99,
-                    background: 'linear-gradient(90deg, #f59e0b, #facc15)',
-                    transition: 'width 0.3s cubic-bezier(0.22, 1, 0.36, 1)',
-                  }}
-                />
-                <div
+                  key={p.userId}
+                  title={p.nickname}
                   style={{
                     position: 'absolute',
                     top: '50%',
-                    left: `${progressPct}%`,
-                    width: 24,
-                    height: 24,
+                    left: `${pct}%`,
+                    width: isMe ? 22 : 17,
+                    height: isMe ? 22 : 17,
                     borderRadius: '50%',
                     transform: 'translate(-50%, -50%)',
-                    border: '1.5px solid #facc15',
+                    border: isMe ? '2px solid #facc15' : '1.5px solid #94a3b8',
                     background: '#0f172a',
                     overflow: 'hidden',
-                    boxShadow: '0 0 8px rgba(250,204,21,0.75)',
-                    transition: 'left 0.3s cubic-bezier(0.22, 1, 0.36, 1)',
+                    zIndex: isMe ? 4 : 2,
+                    opacity: p.status === 'fallen' || p.status === 'forfeit' ? 0.35 : 1,
+                    transition: 'left 0.25s ease',
                   }}
                 >
                   <img
-                    src="/assets/brave/kaiji_stand.png"
-                    alt="开司"
+                    src={`/assets/brave/${p.characterId}_stand.png`}
+                    alt={p.nickname}
                     style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: '50% 10%' }}
                   />
                 </div>
-              </div>
-            </div>
-
-            {/* Right Stats */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexShrink: 0 }}>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  padding: isTablet ? '8px 13px' : '6px 10px',
-                  borderRadius: 10,
-                  background: 'rgba(13, 16, 26, 0.88)',
-                  border: '1px solid rgba(212, 166, 74, 0.5)',
-                  color: '#fde047',
-                  fontSize: isTablet ? 14 : 12,
-                  fontWeight: 800,
-                }}
-              >
-                <Coins size={14} color="#fbbf24" />
-                <span>{user.coins.toLocaleString()}</span>
-              </div>
-
-              <div
-                style={{
-                  padding: isTablet ? '8px 13px' : '6px 10px',
-                  borderRadius: 10,
-                  background: 'rgba(13, 16, 26, 0.88)',
-                  border: '1px solid rgba(212, 166, 74, 0.5)',
-                  color: '#fef3c7',
-                  fontSize: isTablet ? 13 : 11.5,
-                  fontWeight: 800,
-                }}
-              >
-                奖金 {currentTier.prize.toLocaleString()}
-              </div>
-
-              <div
-                title="最多允许 2 次触电失误，第 3 次直接坠落"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 3,
-                  padding: isTablet ? '6px 10px' : '5px 8px',
-                  borderRadius: 10,
-                  background: 'rgba(13, 16, 26, 0.88)',
-                  border: '1px solid rgba(56, 189, 248, 0.45)',
-                }}
-              >
-                {[1, 2, 3].map((i) => {
-                  const alive = i <= 3 - mistakes;
-                  return (
-                    <Zap
-                      key={i}
-                      size={isTablet ? 17 : 15}
-                      color={alive ? '#38bdf8' : '#475569'}
-                      fill={alive ? '#38bdf8' : 'none'}
-                      style={{ opacity: alive ? 1 : 0.35, transition: 'all 0.2s ease' }}
-                    />
-                  );
-                })}
-              </div>
-
-              <VolumeControlButton compact={!isTablet} />
-            </div>
+              );
+            })}
           </div>
+        </div>
 
-          {/* Strong Wind Alert Banner */}
-          {inWind && (
+        {/* Right: Lives + Voice (Audio Only) + Volume */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 3,
+              padding: isTablet ? '6px 10px' : '5px 8px',
+              borderRadius: 10,
+              background: 'rgba(13, 16, 26, 0.88)',
+              border: '1px solid rgba(56, 189, 248, 0.45)',
+            }}
+          >
+            {[1, 2, 3].map((i) => {
+              const alive = i <= 3 - (myPlayer?.mistakes ?? 0);
+              return (
+                <Zap
+                  key={i}
+                  size={isTablet ? 17 : 14}
+                  color={alive ? '#38bdf8' : '#475569'}
+                  fill={alive ? '#38bdf8' : 'none'}
+                  style={{ opacity: alive ? 1 : 0.35 }}
+                />
+              );
+            })}
+          </div>
+          {renderAudioOnlyVoiceBar()}
+          <VolumeControlButton compact={!isTablet} />
+        </div>
+      </div>
+
+      {/* Top-Right Off-Screen Fall-Cam Picture-in-Picture Window(s) */}
+      {fallPips.length > 0 && (
+        <div
+          style={{
+            position: 'absolute',
+            top: isTablet ? 78 : 60,
+            right: isTablet ? 24 : 14,
+            zIndex: 12,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+            pointerEvents: 'none',
+          }}
+        >
+          {fallPips.map((pip) => (
             <div
+              key={pip.id}
               style={{
-                position: 'absolute',
-                top: isTablet ? 92 : 76,
-                left: '50%',
-                transform: 'translateX(-50%)',
-                zIndex: 7,
-                background: 'linear-gradient(90deg, rgba(159,18,57,0.95), rgba(225,29,72,0.96), rgba(159,18,57,0.95))',
-                border: '1.5px solid #fde047',
+                width: isTablet ? 210 : 164,
+                height: isTablet ? 128 : 98,
                 borderRadius: 12,
-                padding: '7px 16px',
+                overflow: 'hidden',
+                border: '2px solid #f43f5e',
                 boxShadow: '0 0 24px rgba(244,63,94,0.7)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 12,
-                whiteSpace: 'nowrap',
+                background: 'linear-gradient(180deg, #070b18 0%, #1a0b14 100%)',
+                position: 'relative',
               }}
             >
-              <span style={{ fontSize: isTablet ? 14 : 12.5, fontWeight: 900, color: '#fef08a' }}>
-                {phase === 'wind_warn' ? '⚠ 高空强风来袭 · 准备连中 3 次！' : `⚠ 强风稳控 · 连中 3 次通过（${windHits}/3）`}
-              </span>
+              <img
+                src="/assets/brave/bg_skyline.jpg"
+                alt=""
+                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: 0.45 }}
+              />
               <div
                 style={{
+                  position: 'relative',
+                  zIndex: 2,
+                  padding: '3px 8px',
+                  background: 'rgba(159,18,57,0.88)',
+                  fontSize: 10.5,
+                  fontWeight: 900,
+                  color: '#fef08a',
                   display: 'flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  background: 'rgba(16,185,129,0.28)',
-                  border: '1px solid rgba(110,231,183,0.55)',
-                  padding: '2px 8px',
-                  borderRadius: 7,
-                  fontSize: 11.5,
-                  fontWeight: 800,
+                  justifyContent: 'space-between',
                 }}
               >
-                <span>稳住</span>
-                {[1, 2, 3].map((n) => (
-                  <span
-                    key={n}
-                    style={{
-                      width: 9,
-                      height: 9,
-                      borderRadius: '50%',
-                      background: n <= windHits ? '#34d399' : 'rgba(255,255,255,0.25)',
-                      border: '1px solid #fff',
-                    }}
-                  />
-                ))}
+                <span>⚠ 坠落实况</span>
+                <span>LIVE</span>
               </div>
+              <img
+                src={`/assets/brave/${pip.characterId}_fall.png`}
+                alt={pip.nickname}
+                style={{
+                  position: 'absolute',
+                  left: '50%',
+                  top: '52%',
+                  height: isTablet ? 74 : 56,
+                  transform: 'translate(-50%, -50%)',
+                  animation: 'bravePipFall 1.8s ease-in forwards',
+                  zIndex: 2,
+                }}
+              />
               <div
                 style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  background: 'rgba(0,0,0,0.38)',
-                  padding: '2px 8px',
-                  borderRadius: 7,
-                  fontSize: 11.5,
+                  position: 'absolute',
+                  bottom: 0,
+                  left: 0,
+                  right: 0,
+                  zIndex: 3,
+                  background: 'rgba(8,10,18,0.82)',
+                  padding: '3px 6px',
+                  fontSize: 10.5,
                   fontWeight: 800,
+                  color: '#fda4af',
+                  textAlign: 'center',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
                 }}
               >
-                <span>放空</span>
-                {[1, 2, 3].map((n) => (
-                  <span
-                    key={n}
-                    style={{
-                      width: 9,
-                      height: 9,
-                      borderRadius: '50%',
-                      background: n <= windIdle ? '#f43f5e' : 'rgba(255,255,255,0.25)',
-                      border: '1px solid #fde047',
-                    }}
-                  />
-                ))}
+                {pip.nickname} 失足坠落！
               </div>
             </div>
-          )}
+          ))}
+          <style>{`
+            @keyframes bravePipFall {
+              0% { transform: translate(-50%, -78%) rotate(0deg) scale(1); opacity: 1; }
+              70% { transform: translate(-50%, 10%) rotate(-45deg) scale(0.85); opacity: 1; }
+              100% { transform: translate(-50%, 95%) rotate(-85deg) scale(0.55); opacity: 0.2; }
+            }
+          `}</style>
+        </div>
+      )}
 
-          {/* Floating Toast */}
-          {toast && (
-            <div
-              style={{
-                position: 'absolute',
-                top: '33%',
-                left: '50%',
-                transform: 'translate(-50%, -50%)',
-                zIndex: 8,
-                pointerEvents: 'none',
-                fontSize: isTablet ? 24 : 19,
-                fontWeight: 900,
-                color: toast.color,
-                textShadow: '0 4px 16px rgba(0,0,0,0.95)',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {toast.text}
-            </div>
-          )}
+      {/* Strong Wind Banner */}
+      {inWind && (
+        <div
+          style={{
+            position: 'absolute',
+            top: isTablet ? 86 : 68,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 7,
+            background: 'linear-gradient(90deg, rgba(159,18,57,0.95), rgba(225,29,72,0.96), rgba(159,18,57,0.95))',
+            border: '1.5px solid #fde047',
+            borderRadius: 12,
+            padding: '6px 16px',
+            boxShadow: '0 0 24px rgba(244,63,94,0.7)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            whiteSpace: 'nowrap',
+          }}
+        >
+          <span style={{ fontSize: isTablet ? 14 : 12, fontWeight: 900, color: '#fef08a' }}>
+            ⚠ 强风稳控 · 连中 3 次通过（{myPlayer?.windHits ?? 0}/3）
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'rgba(16,185,129,0.28)', padding: '2px 7px', borderRadius: 6, fontSize: 11, fontWeight: 800 }}>
+            <span>稳住</span>
+            {[1, 2, 3].map((n) => (
+              <span key={n} style={{ width: 8, height: 8, borderRadius: '50%', background: n <= (myPlayer?.windHits ?? 0) ? '#34d399' : 'rgba(255,255,255,0.25)' }} />
+            ))}
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'rgba(0,0,0,0.4)', padding: '2px 7px', borderRadius: 6, fontSize: 11, fontWeight: 800 }}>
+            <span>放空</span>
+            {[1, 2, 3].map((n) => (
+              <span key={n} style={{ width: 8, height: 8, borderRadius: '50%', background: n <= (myPlayer?.windIdle ?? 0) ? '#f43f5e' : 'rgba(255,255,255,0.25)' }} />
+            ))}
+          </div>
+        </div>
+      )}
 
-          {/* Bottom Timing Bar */}
+      {/* Center Floating Toast */}
+      {toast && (
+        <div
+          style={{
+            position: 'absolute',
+            top: '32%',
+            left: '50%',
+            transform: 'translate(-50%, -50%)',
+            zIndex: 8,
+            pointerEvents: 'none',
+            fontSize: isTablet ? 23 : 18,
+            fontWeight: 900,
+            color: toast.color,
+            textShadow: '0 4px 16px rgba(0,0,0,0.95)',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {toast.text}
+        </div>
+      )}
+
+      {/* Waiting Banner if Self Finished/Fell Early while Countdown Runs */}
+      {room.status === 'playing' && myPlayer && (myPlayer.status === 'finished' || myPlayer.status === 'fallen') && (
+        <div
+          style={{
+            position: 'absolute',
+            bottom: isTablet ? 36 : 22,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 9,
+            background: 'rgba(13, 18, 32, 0.92)',
+            border: `1.5px solid ${myPlayer.status === 'finished' ? '#facc15' : '#f43f5e'}`,
+            borderRadius: 12,
+            padding: '10px 22px',
+            fontSize: isTablet ? 15 : 13,
+            fontWeight: 800,
+            color: myPlayer.status === 'finished' ? '#fef08a' : '#fda4af',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {myPlayer.status === 'finished'
+            ? `🏆 你已第 ${myPlayer.finishRank} 名通关！等待其余玩家冲线结算...`
+            : '💀 你已失足坠落，等待本局其余玩家结束或倒计时归零结算...'}
+        </div>
+      )}
+
+      {/* Bottom Timing Bar (Deterministic Safe Zone in 25%~75%) */}
+      {room.status === 'playing' && canClick && (
+        <>
           <div
             style={{
               position: 'absolute',
               left: '50%',
-              bottom: isTablet ? 30 : 18,
+              bottom: isTablet ? 28 : 16,
               transform: 'translateX(-50%)',
               width: isTablet ? 'min(540px, 58vw)' : 'min(420px, 56vw)',
               zIndex: 6,
               display: 'flex',
               flexDirection: 'column',
-              gap: 6,
+              gap: 5,
             }}
           >
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                fontSize: isTablet ? 12 : 10.5,
-                color: inWind ? '#fde047' : '#cbd5e1',
-                fontWeight: 700,
-                textShadow: '0 1px 4px rgba(0,0,0,0.9)',
-              }}
-            >
-              <span>
-                {inWind
-                  ? `点错直接吹落！连续放空 ${windIdle}/3（第 3 次吹落）`
-                  : '无风自由瞄准（无超时）· 点错触电'}
-              </span>
-              <span>
-                安全区 {Math.round(effectiveZone)}% · {speedMult}x
-              </span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: isTablet ? 12 : 10.5, color: inWind ? '#fde047' : '#cbd5e1', fontWeight: 700, textShadow: '0 1px 4px rgba(0,0,0,0.9)' }}>
+              <span>{inWind ? `点错直接吹落！当前放空 ${myPlayer?.windIdle ?? 0}/3` : '无风自由瞄准（无超时）· 安全区每步跳变'}</span>
+              <span>安全区 {Math.round(myStepConfig.zoneWidth * 100)}%</span>
             </div>
 
             <div
@@ -1290,9 +2057,7 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
                 borderRadius: 12,
                 background: 'linear-gradient(180deg, rgba(13,16,26,0.94) 0%, rgba(28,35,54,0.95) 100%)',
                 border: inWind ? '2px solid #f43f5e' : '1.5px solid rgba(212, 166, 74, 0.7)',
-                boxShadow: inWind
-                  ? '0 0 20px rgba(244,63,94,0.5), inset 0 3px 10px rgba(0,0,0,0.8)'
-                  : '0 6px 20px rgba(0,0,0,0.6), inset 0 3px 10px rgba(0,0,0,0.75)',
+                boxShadow: inWind ? '0 0 20px rgba(244,63,94,0.5)' : '0 6px 20px rgba(0,0,0,0.6)',
                 overflow: 'hidden',
               }}
             >
@@ -1301,15 +2066,14 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
                   position: 'absolute',
                   top: 0,
                   bottom: 0,
-                  left: `${(100 - effectiveZone) / 2}%`,
-                  width: `${effectiveZone}%`,
+                  left: `${myStepConfig.zoneLeft * 100}%`,
+                  width: `${myStepConfig.zoneWidth * 100}%`,
                   background: inWind
                     ? 'linear-gradient(180deg, rgba(250,204,21,0.6) 0%, rgba(234,179,8,0.9) 100%)'
                     : 'linear-gradient(180deg, rgba(16,185,129,0.55) 0%, rgba(5,150,105,0.88) 100%)',
                   borderLeft: inWind ? '2px solid #fef08a' : '2px solid #6ee7b7',
                   borderRight: inWind ? '2px solid #fef08a' : '2px solid #6ee7b7',
-                  boxShadow: inWind ? '0 0 16px rgba(250,204,21,0.7)' : '0 0 16px rgba(16,185,129,0.55)',
-                  transition: 'width 0.22s ease, left 0.22s ease',
+                  transition: 'left 0.18s ease, width 0.18s ease',
                 }}
               />
               <div
@@ -1318,7 +2082,7 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
                   position: 'absolute',
                   top: -2,
                   bottom: -2,
-                  left: '50%',
+                  left: '5%',
                   width: 7,
                   transform: 'translateX(-50%)',
                   borderRadius: 4,
@@ -1329,25 +2093,23 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
             </div>
           </div>
 
-          {/* Bottom-Right Crafted Arcade Metallic Emblem Circular Action Button */}
+          {/* Bottom-Right Arcade Metallic Emblem Circular Button */}
           <button
             onPointerDown={(e) => {
               e.preventDefault();
-              if (!canClickAction) return;
               setBtnPressed(true);
-              handleAction();
+              triggerLocalClick();
             }}
             onPointerUp={() => setBtnPressed(false)}
             onPointerLeave={() => setBtnPressed(false)}
-            disabled={!canClickAction}
             aria-label={inWind ? '稳住重心' : '踩步前进'}
             style={{
               position: 'absolute',
               right: isTablet ? 32 : 18,
               bottom: isTablet ? 22 : 14,
               zIndex: 7,
-              width: isTablet ? 114 : 92,
-              height: isTablet ? 114 : 92,
+              width: isTablet ? 114 : 90,
+              height: isTablet ? 114 : 90,
               padding: 5,
               borderRadius: '50%',
               border: 'none',
@@ -1357,16 +2119,14 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
               boxShadow: inWind
                 ? '0 0 32px rgba(244,63,94,0.85), 0 10px 26px rgba(0,0,0,0.75)'
                 : '0 0 24px rgba(245,158,11,0.45), 0 10px 26px rgba(0,0,0,0.75)',
-              cursor: canClickAction ? 'pointer' : 'not-allowed',
-              opacity: canClickAction ? 1 : 0.48,
+              cursor: 'pointer',
               transform: btnPressed ? 'scale(0.92)' : 'scale(1)',
-              transition: 'transform 0.08s ease, opacity 0.15s ease',
+              transition: 'transform 0.08s ease',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            {/* Inner Dark Groove + Sculpted Gloss Dome */}
             <div
               style={{
                 width: '100%',
@@ -1387,7 +2147,6 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
                 justifyContent: 'center',
               }}
             >
-              {/* Top Specular Glass Reflection */}
               <div
                 style={{
                   position: 'absolute',
@@ -1400,433 +2159,62 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
                   pointerEvents: 'none',
                 }}
               />
-              {/* Custom SVG Action Emblem */}
               {inWind ? (
-                <svg width={isTablet ? 44 : 36} height={isTablet ? 44 : 36} viewBox="0 0 48 48" fill="none" style={{ filter: 'drop-shadow(0 2px 6px rgba(0,0,0,0.55))' }}>
+                <svg width={isTablet ? 44 : 35} height={isTablet ? 44 : 35} viewBox="0 0 48 48" fill="none">
                   <path d="M24 5L9 11.5V23.5C9 33 15.5 40.8 24 43.5C32.5 40.8 39 33 39 23.5V11.5L24 5Z" fill="rgba(254,240,138,0.22)" stroke="#fef08a" strokeWidth="2.8" strokeLinejoin="round" />
                   <path d="M26 12L17 26H24L22 36L32 22H25L26 12Z" fill="#fef08a" />
                 </svg>
               ) : (
-                <svg width={isTablet ? 46 : 38} height={isTablet ? 46 : 38} viewBox="0 0 48 48" fill="none" style={{ filter: 'drop-shadow(0 2px 6px rgba(0,0,0,0.55))' }}>
-                  {/* Stylized Forward Stepping Boot + Motion Chevrons */}
+                <svg width={isTablet ? 46 : 36} height={isTablet ? 46 : 36} viewBox="0 0 48 48" fill="none">
                   <path d="M8 34H32C35.5 34 38 31.8 38 29C38 26.8 36.2 25.4 33.4 25L26.5 23.8L22.5 14.5H13.5L15 24.5L9.5 27.5C8.5 28.1 8 29.1 8 30.2V34Z" fill="#fef08a" stroke="#7c2d12" strokeWidth="1.6" strokeLinejoin="round" />
                   <path d="M31 11L37 16L31 21" stroke="#fef08a" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
                   <path d="M38 11L44 16L38 21" stroke="#fde047" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" opacity="0.85" />
                 </svg>
               )}
-              <span
-                style={{
-                  fontSize: isTablet ? 12.5 : 10.5,
-                  fontWeight: 900,
-                  color: '#fef08a',
-                  letterSpacing: 1,
-                  marginTop: -2,
-                  textShadow: '0 1px 4px rgba(0,0,0,0.85)',
-                }}
-              >
-                {inWind ? `稳住 ${windHits}/3` : '踩步'}
+              <span style={{ fontSize: isTablet ? 12.5 : 10.5, fontWeight: 900, color: '#fef08a', marginTop: -2 }}>
+                {inWind ? `稳住 ${myPlayer?.windHits ?? 0}/3` : '踩步'}
               </span>
             </div>
           </button>
         </>
       )}
 
-      {/* ==================== FULL-SCREEN CINEMATIC PREP / TIER SELECT SCREEN ==================== */}
-      {phase === 'menu' && (
-        <div
-          style={{
-            position: 'absolute',
-            inset: 0,
-            zIndex: 20,
-            background:
-              'radial-gradient(ellipse at 28% 12%, rgba(250,204,21,0.18), transparent 52%), linear-gradient(180deg, rgba(6,9,18,0.82) 0%, rgba(8,10,16,0.92) 100%)',
-            backdropFilter: 'blur(4px)',
-            display: 'flex',
-            flexDirection: 'column',
-            padding: isTablet ? '18px 28px 22px' : '12px 18px 14px',
-            gap: isTablet ? 16 : 10,
-          }}
-        >
-          {/* Unified Top Nav Bar (matching RoomPrepPage / PachinkoPage) */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-            <button
-              onClick={onBack}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: isTablet ? '9px 16px' : '7px 14px',
-                borderRadius: 10,
-                background: 'rgba(15, 28, 34, 0.9)',
-                border: '1px solid rgba(52, 211, 153, 0.5)',
-                color: '#e2e8f0',
-                fontSize: isTablet ? 14 : 12.5,
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              <ArrowLeft size={15} />
-              <span>返回大厅</span>
-            </button>
-
-            <div
-              style={{
-                padding: isTablet ? '8px 26px' : '6px 20px',
-                borderRadius: 12,
-                background: 'rgba(15, 18, 28, 0.92)',
-                border: '1px solid rgba(212, 166, 74, 0.65)',
-                boxShadow: '0 6px 22px rgba(0,0,0,0.5)',
-                textAlign: 'center',
-              }}
-            >
-              <div style={{ fontSize: isTablet ? 19 : 16, fontWeight: 900, color: '#fde047', letterSpacing: 1.5 }}>
-                勇敢者之路 · 74m 高空钢梁
-              </div>
-              <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 1 }}>
-                星际酒店高空横渡 · 全档位 10 倍返还
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: isTablet ? '8px 14px' : '6px 12px',
-                  borderRadius: 10,
-                  background: 'rgba(15, 18, 28, 0.9)',
-                  border: '1px solid rgba(212, 166, 74, 0.55)',
-                  color: '#fde047',
-                  fontSize: isTablet ? 14 : 13,
-                  fontWeight: 800,
-                }}
-              >
-                <Coins size={15} color="#fbbf24" />
-                <span>{user.coins.toLocaleString()}</span>
-              </div>
-              <VolumeControlButton compact={!isTablet} />
-            </div>
-          </div>
-
-          {/* Two-Column Cinematic Stage */}
-          <div
-            style={{
-              flex: 1,
-              minHeight: 0,
-              display: 'grid',
-              gridTemplateColumns: isTablet ? '36% 1fr' : '32% 1fr',
-              gap: isTablet ? 22 : 16,
-              alignItems: 'stretch',
-            }}
-          >
-            {/* Left Column: Full Kaiji Portrait + Slanted Banner + Quote */}
-            <div
-              style={{
-                position: 'relative',
-                borderRadius: 16,
-                background:
-                  'radial-gradient(circle at 50% 35%, rgba(250,204,21,0.16), rgba(11,15,26,0.88) 72%)',
-                border: '1px solid rgba(212, 166, 74, 0.45)',
-                overflow: 'hidden',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'flex-end',
-                alignItems: 'center',
-                padding: isTablet ? 16 : 10,
-              }}
-            >
-              <img
-                src="/assets/char_kaiji.png"
-                alt="伊藤开司"
-                style={{
-                  position: 'absolute',
-                  top: isTablet ? 14 : 6,
-                  height: isTablet ? '82%' : '80%',
-                  width: 'auto',
-                  objectFit: 'contain',
-                  filter: 'drop-shadow(0 12px 24px rgba(0,0,0,0.8))',
-                  pointerEvents: 'none',
-                }}
-              />
-              <div
-                style={{
-                  position: 'relative',
-                  zIndex: 2,
-                  width: '100%',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 6,
-                }}
-              >
-                <div
-                  style={{
-                    transform: 'skewX(-10deg)',
-                    background: 'linear-gradient(90deg, #be123c, #ea580c, #f59e0b)',
-                    border: '1.5px solid #fef08a',
-                    padding: isTablet ? '5px 18px' : '4px 14px',
-                    borderRadius: 6,
-                    boxShadow: '0 6px 18px rgba(225,29,72,0.5)',
-                  }}
-                >
-                  <span
-                    style={{
-                      display: 'inline-block',
-                      transform: 'skewX(10deg)',
-                      fontSize: isTablet ? 15 : 13,
-                      fontWeight: 900,
-                      color: '#fff',
-                      letterSpacing: 1,
-                    }}
-                  >
-                    伊藤开司 · 绝命挑战者
-                  </span>
-                </div>
-                <div
-                  style={{
-                    width: '100%',
-                    background: 'rgba(8, 11, 19, 0.86)',
-                    border: '1px solid rgba(212, 166, 74, 0.35)',
-                    borderRadius: 10,
-                    padding: isTablet ? '8px 12px' : '6px 10px',
-                    fontSize: isTablet ? 12 : 11,
-                    color: '#e2e8f0',
-                    textAlign: 'center',
-                    lineHeight: 1.45,
-                  }}
-                >
-                  「别往下看……只要一步步走完这根通电钢梁，就能赢得 10 倍逆转！」
-                </div>
-              </div>
-            </div>
-
-            {/* Right Column: Tier Selector Panel + Compact Rule Chips + CTA */}
-            <div
-              style={{
-                borderRadius: 16,
-                background: 'rgba(13, 17, 29, 0.9)',
-                border: '1px solid rgba(212, 166, 74, 0.5)',
-                padding: isTablet ? '20px 22px' : '12px 16px',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                gap: isTablet ? 14 : 9,
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <span style={{ fontSize: isTablet ? 17 : 14.5, fontWeight: 900, color: '#fde047' }}>
-                  选择挑战钢梁档位
-                </span>
-                <span style={{ fontSize: 11.5, color: '#94a3b8' }}>
-                  距离逐级 ×1.5 · 越贵安全区越窄
-                </span>
-              </div>
-
-              {/* 3 Tier Cards */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: isTablet ? 14 : 10, flex: 1 }}>
-                {TIERS.map((t, idx) => {
-                  const selected = selectedTierIdx === idx;
-                  const canAfford = user.coins >= t.fee;
-                  return (
-                    <button
-                      key={t.key}
-                      onClick={() => {
-                        setSelectedTierIdx(idx);
-                        setErrorMsg('');
-                      }}
-                      style={{
-                        position: 'relative',
-                        borderRadius: 13,
-                        padding: isTablet ? '16px 14px' : '10px 10px',
-                        background: selected
-                          ? 'linear-gradient(160deg, rgba(30,41,59,0.98) 0%, rgba(15,23,42,0.98) 100%)'
-                          : 'rgba(15, 23, 42, 0.72)',
-                        border: selected
-                          ? `2px solid ${t.accent}`
-                          : '1.5px solid rgba(148,163,184,0.28)',
-                        boxShadow: selected ? `0 0 22px ${t.borderGlow}` : 'none',
-                        cursor: 'pointer',
-                        textAlign: 'left',
-                        opacity: canAfford ? 1 : 0.55,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        justifyContent: 'space-between',
-                        gap: 6,
-                        transition: 'all 0.16s ease',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span
-                          style={{
-                            fontSize: 10.5,
-                            fontWeight: 800,
-                            padding: '2px 7px',
-                            borderRadius: 5,
-                            background: t.badgeBg,
-                            color: t.accent,
-                          }}
-                        >
-                          {t.badge}
-                        </span>
-                        <span style={{ fontSize: 11, fontWeight: 900, color: '#fde047' }}>10×</span>
-                      </div>
-
-                      <div>
-                        <div style={{ fontSize: isTablet ? 20 : 16, fontWeight: 900, color: '#fff' }}>
-                          {t.fee.toLocaleString()} 金币
-                        </div>
-                        <div style={{ fontSize: isTablet ? 13 : 11.5, fontWeight: 800, color: '#facc15', marginTop: 2 }}>
-                          通关奖 {t.prize.toLocaleString()}
-                        </div>
-                      </div>
-
-                      <div
-                        style={{
-                          fontSize: isTablet ? 11.5 : 10.5,
-                          color: '#cbd5e1',
-                          lineHeight: 1.5,
-                          borderTop: '1px solid rgba(148,163,184,0.18)',
-                          paddingTop: 6,
-                        }}
-                      >
-                        <div>总步数：<strong style={{ color: '#fff' }}>{t.steps} 步</strong></div>
-                        <div>安全区：{t.startZone}% → {t.endZone}%</div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Compact 3-pill Rule Strip */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    padding: '6px 9px',
-                    borderRadius: 9,
-                    background: 'rgba(16,185,129,0.12)',
-                    border: '1px solid rgba(52,211,153,0.3)',
-                    fontSize: 11,
-                    color: '#d1fae5',
-                  }}
-                >
-                  <Zap size={14} color="#34d399" style={{ flexShrink: 0 }} />
-                  <span>无风自由瞄准 · 3次触电坠落</span>
-                </div>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    padding: '6px 9px',
-                    borderRadius: 9,
-                    background: 'rgba(244,63,94,0.12)',
-                    border: '1px solid rgba(251,113,133,0.35)',
-                    fontSize: 11,
-                    color: '#ffe4e6',
-                  }}
-                >
-                  <Wind size={14} color="#fb7185" style={{ flexShrink: 0 }} />
-                  <span>强风连中3次 · 点错/放空3次吹落</span>
-                </div>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    padding: '6px 9px',
-                    borderRadius: 9,
-                    background: 'rgba(250,204,21,0.1)',
-                    border: '1px solid rgba(250,204,21,0.3)',
-                    fontSize: 11,
-                    color: '#fef3c7',
-                  }}
-                >
-                  <ShieldAlert size={14} color="#facc15" style={{ flexShrink: 0 }} />
-                  <span>中途退出/刷新按放弃处理</span>
-                </div>
-              </div>
-
-              {errorMsg && (
-                <div style={{ fontSize: 12, color: '#fda4af', fontWeight: 700, background: 'rgba(244,63,94,0.18)', padding: '6px 10px', borderRadius: 8 }}>
-                  {errorMsg}
-                </div>
-              )}
-
-              {/* Primary CTA Button (matching Start Match / CHECK / Shoot) */}
-              <button
-                disabled={starting || user.coins < selectedTier.fee}
-                onClick={() => startGame(selectedTierIdx)}
-                style={{
-                  width: '100%',
-                  height: isTablet ? 52 : 44,
-                  borderRadius: 12,
-                  border: '1.5px solid #fef08a',
-                  background: 'linear-gradient(90deg, #e11d48 0%, #ea580c 55%, #f59e0b 100%)',
-                  boxShadow: '0 8px 24px rgba(225,29,72,0.5)',
-                  color: '#fff',
-                  fontSize: isTablet ? 17 : 15,
-                  fontWeight: 900,
-                  letterSpacing: 1.5,
-                  cursor: starting || user.coins < selectedTier.fee ? 'not-allowed' : 'pointer',
-                  opacity: starting || user.coins < selectedTier.fee ? 0.5 : 1,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 8,
-                }}
-              >
-                <Play size={18} fill="#fff" />
-                <span>
-                  {starting
-                    ? '正在踏上钢梁...'
-                    : `踏上${selectedTier.name}（入场 ${selectedTier.fee.toLocaleString()} 金 → 赢 ${selectedTier.prize.toLocaleString()} 金）`}
-                </span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ==================== FULL-SCREEN CINEMATIC SETTLEMENT SCREEN (Matching Mahjong Settlement) ==================== */}
-      {resultModal && (
+      {/* ==================== 4. MULTIPLAYER RANKING SETTLEMENT SCREEN ==================== */}
+      {room.status === 'finished' && myPlayer && (
         <div
           style={{
             position: 'absolute',
             inset: 0,
             zIndex: 25,
-            background: resultModal.win
+            background: myPlayer.status === 'finished'
               ? 'radial-gradient(ellipse at 25% 45%, rgba(250,204,21,0.22), rgba(7,10,18,0.92) 70%)'
               : 'radial-gradient(ellipse at 25% 45%, rgba(225,29,72,0.25), rgba(7,10,18,0.94) 70%)',
             backdropFilter: 'blur(6px)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: isTablet ? '24px 32px' : '14px 20px',
+            padding: isTablet ? '22px 30px' : '12px 16px',
           }}
         >
           <div
             style={{
-              width: 'min(860px, 96vw)',
+              width: 'min(900px, 96vw)',
               display: 'grid',
-              gridTemplateColumns: isTablet ? '34% 1fr' : '32% 1fr',
-              gap: isTablet ? 24 : 16,
+              gridTemplateColumns: isTablet ? '32% 1fr' : '30% 1fr',
+              gap: isTablet ? 22 : 14,
               alignItems: 'center',
             }}
           >
-            {/* Left: Kaiji Result Portrait + Slanted Crimson-Gold Banner + Quote */}
+            {/* Left: Self Outcome Portrait & Banner */}
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
               <img
-                src={resultModal.win ? '/assets/brave/kaiji_win.png' : '/assets/brave/kaiji_fall.png'}
-                alt="开司结算"
+                src={`/assets/brave/${myPlayer.characterId}_${myPlayer.status === 'finished' ? 'win' : 'fall'}.png`}
+                alt={myPlayer.nickname}
                 style={{
-                  width: isTablet ? 230 : 168,
-                  height: isTablet ? 230 : 168,
+                  width: isTablet ? 210 : 148,
+                  height: isTablet ? 210 : 148,
                   objectFit: 'contain',
-                  filter: resultModal.win
+                  filter: myPlayer.status === 'finished'
                     ? 'drop-shadow(0 0 24px rgba(250,204,21,0.55))'
                     : 'drop-shadow(0 0 24px rgba(244,63,94,0.55))',
                 }}
@@ -1834,149 +2222,102 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
               <div
                 style={{
                   transform: 'skewX(-10deg)',
-                  background: resultModal.win
+                  background: myPlayer.status === 'finished'
                     ? 'linear-gradient(90deg, #d97706, #f59e0b, #fde047)'
                     : 'linear-gradient(90deg, #9f1239, #e11d48, #f43f5e)',
                   border: '2px solid #fef08a',
-                  padding: isTablet ? '7px 22px' : '5px 16px',
+                  padding: isTablet ? '6px 20px' : '4px 14px',
                   borderRadius: 7,
-                  boxShadow: resultModal.win
-                    ? '0 8px 24px rgba(245,158,11,0.5)'
-                    : '0 8px 24px rgba(225,29,72,0.55)',
                 }}
               >
-                <span
-                  style={{
-                    display: 'inline-block',
-                    transform: 'skewX(10deg)',
-                    fontSize: isTablet ? 19 : 15,
-                    fontWeight: 900,
-                    color: resultModal.win ? '#1c1917' : '#fff',
-                    letterSpacing: 1.5,
-                  }}
-                >
-                  {resultModal.banner}
+                <span style={{ display: 'inline-block', transform: 'skewX(10deg)', fontSize: isTablet ? 18 : 14, fontWeight: 900, color: myPlayer.status === 'finished' ? '#1c1917' : '#fff' }}>
+                  {myPlayer.status === 'finished' ? `第 ${myPlayer.finishRank} 名 · 绝境生还!` : '挑战失败'}
                 </span>
               </div>
-              <div
-                style={{
-                  fontSize: isTablet ? 12.5 : 11,
-                  color: '#cbd5e1',
-                  textAlign: 'center',
-                  lineHeight: 1.5,
-                  maxWidth: 240,
-                }}
-              >
-                {resultModal.quote}
+              <div style={{ fontSize: isTablet ? 20 : 16, fontWeight: 900, color: myPlayer.payout > 0 ? '#fde047' : '#fb7185' }}>
+                {myPlayer.payout > 0 ? `+${myPlayer.payout.toLocaleString()} 金币` : `-${tierSpec.fee.toLocaleString()} 金币`}
               </div>
             </div>
 
-            {/* Right: Dark-Gold Structured Settlement Card */}
+            {/* Right: Full Room Ranking Board + Persistent Voice + Actions */}
             <div
               style={{
                 background: 'linear-gradient(165deg, rgba(16,20,34,0.96) 0%, rgba(10,13,22,0.98) 100%)',
-                border: `1.5px solid ${resultModal.win ? 'rgba(250,204,21,0.7)' : 'rgba(244,63,94,0.65)'}`,
+                border: '1.5px solid rgba(250,204,21,0.65)',
                 borderRadius: 16,
-                padding: isTablet ? '22px 26px' : '16px 20px',
-                boxShadow: '0 24px 60px rgba(0,0,0,0.8)',
+                padding: isTablet ? '18px 22px' : '12px 16px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: isTablet ? 16 : 11,
+                gap: 10,
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div style={{ fontSize: isTablet ? 18 : 15.5, fontWeight: 900, color: '#fde047' }}>
-                  勇敢者之路结算 · {currentTier.name}
+                <div style={{ fontSize: isTablet ? 17 : 14.5, fontWeight: 900, color: '#fde047' }}>
+                  全房排名结算 · {tierSpec.name}（{room.playerCountAtStart} 人局）
                 </div>
+                {renderAudioOnlyVoiceBar()}
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: isTablet ? 260 : 168, overflowY: 'auto' }}>
+                {sortedRanking.map((p, idx) => {
+                  const statusLabel =
+                    p.status === 'finished'
+                      ? `第 ${p.finishRank} 名 · ${((p.finishTimeMs || 0) / 1000).toFixed(1)}s`
+                      : p.status === 'fallen'
+                      ? `失足坠落（第 ${p.step} 步）`
+                      : p.status === 'timeout'
+                      ? `冲线超时（第 ${p.step} 步）`
+                      : '中途退赛';
+                  return (
+                    <div
+                      key={p.userId}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: isTablet ? '8px 12px' : '6px 10px',
+                        borderRadius: 10,
+                        background: p.userId === user.id ? 'rgba(250,204,21,0.14)' : 'rgba(15,23,42,0.85)',
+                        border: p.userId === user.id ? '1px solid rgba(250,204,21,0.6)' : '1px solid rgba(148,163,184,0.2)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ width: 22, fontSize: 13, fontWeight: 900, color: p.finishRank === 1 ? '#facc15' : '#94a3b8' }}>
+                          #{idx + 1}
+                        </span>
+                        <img
+                          src={`/assets/brave/${p.characterId}_stand.png`}
+                          alt=""
+                          style={{ width: 28, height: 28, objectFit: 'contain' }}
+                        />
+                        <div>
+                          <div style={{ fontSize: 13, fontWeight: 800, color: '#fff' }}>
+                            {p.nickname} {p.userId === user.id ? '(我)' : ''}
+                          </div>
+                          <div style={{ fontSize: 10.5, color: p.status === 'finished' ? '#6ee7b7' : '#fda4af' }}>
+                            {statusLabel}
+                          </div>
+                        </div>
+                      </div>
+                      <div style={{ fontSize: 13.5, fontWeight: 900, color: p.payout > 0 ? '#fde047' : '#94a3b8' }}>
+                        {p.payout > 0 ? `+${p.payout.toLocaleString()} 金` : `-${tierSpec.fee.toLocaleString()} 金`}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Bottom Actions: 返回大厅 (Leaves room + disconnects voice) & 再来一局 (Stays in room, voice stays connected!) */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.25fr', gap: 10, marginTop: 2 }}>
                 <button
-                  onClick={() => {
-                    setResultModal(null);
-                    gRef.current.phase = 'menu';
-                    setPhase('menu');
-                  }}
+                  onClick={onLeaveRoom}
                   style={{
-                    background: 'rgba(30,41,59,0.75)',
-                    border: '1px solid rgba(148,163,184,0.35)',
-                    borderRadius: 8,
-                    padding: '4px 10px',
-                    color: '#cbd5e1',
-                    fontSize: 11.5,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                  }}
-                >
-                  更换档位
-                </button>
-              </div>
-
-              {/* 3-Metric Breakdown Row */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
-                <div style={{ background: 'rgba(15,23,42,0.85)', border: '1px solid rgba(148,163,184,0.22)', borderRadius: 10, padding: '10px 12px' }}>
-                  <div style={{ fontSize: 11, color: '#94a3b8' }}>行进距离</div>
-                  <div style={{ fontSize: isTablet ? 18 : 15, fontWeight: 900, color: '#fff', marginTop: 2 }}>
-                    {step} / {currentTier.steps} 步
-                  </div>
-                </div>
-                <div style={{ background: 'rgba(15,23,42,0.85)', border: '1px solid rgba(148,163,184,0.22)', borderRadius: 10, padding: '10px 12px' }}>
-                  <div style={{ fontSize: 11, color: '#94a3b8' }}>触电失误</div>
-                  <div style={{ fontSize: isTablet ? 18 : 15, fontWeight: 900, color: mistakes > 0 ? '#fda4af' : '#6ee7b7', marginTop: 2 }}>
-                    {mistakes} / 3 次
-                  </div>
-                </div>
-                <div style={{ background: 'rgba(15,23,42,0.85)', border: '1px solid rgba(148,163,184,0.22)', borderRadius: 10, padding: '10px 12px' }}>
-                  <div style={{ fontSize: 11, color: '#94a3b8' }}>闯过强风</div>
-                  <div style={{ fontSize: isTablet ? 18 : 15, fontWeight: 900, color: '#7dd3fc', marginTop: 2 }}>
-                    {windCleared} 次
-                  </div>
-                </div>
-              </div>
-
-              {/* Big Coin Delta Strip (matching Mahjong Settlement total bar) */}
-              <div
-                style={{
-                  background: resultModal.win
-                    ? 'linear-gradient(90deg, rgba(16,185,129,0.2) 0%, rgba(250,204,21,0.22) 100%)'
-                    : 'linear-gradient(90deg, rgba(159,18,57,0.32) 0%, rgba(225,29,72,0.18) 100%)',
-                  border: `1px solid ${resultModal.win ? 'rgba(250,204,21,0.5)' : 'rgba(244,63,94,0.45)'}`,
-                  borderRadius: 12,
-                  padding: isTablet ? '14px 18px' : '10px 14px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: 12, color: '#e2e8f0', fontWeight: 700 }}>{resultModal.reason}</div>
-                  <div style={{ fontSize: 11.5, color: '#94a3b8', marginTop: 3 }}>
-                    当前余额：🪙 {user.coins.toLocaleString()} 金币
-                  </div>
-                </div>
-                <div
-                  style={{
-                    fontSize: isTablet ? 24 : 20,
-                    fontWeight: 900,
-                    color: resultModal.win ? '#fde047' : '#fb7185',
-                    whiteSpace: 'nowrap',
-                    marginLeft: 12,
-                  }}
-                >
-                  {resultModal.deltaCoins > 0
-                    ? `+${resultModal.deltaCoins.toLocaleString()} 金币`
-                    : `${resultModal.deltaCoins.toLocaleString()} 金币`}
-                </div>
-              </div>
-
-              {/* Bottom Action Buttons: 返回大厅 & 再来一局 */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.25fr', gap: 12, marginTop: 2 }}>
-                <button
-                  onClick={onBack}
-                  style={{
-                    height: isTablet ? 48 : 42,
+                    height: isTablet ? 46 : 40,
                     borderRadius: 11,
                     border: '1px solid rgba(52, 211, 153, 0.5)',
                     background: 'rgba(15, 36, 38, 0.9)',
                     color: '#e2e8f0',
-                    fontSize: isTablet ? 15 : 14,
+                    fontSize: isTablet ? 15 : 13.5,
                     fontWeight: 800,
                     cursor: 'pointer',
                   }}
@@ -1984,22 +2325,20 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
                   返回大厅
                 </button>
                 <button
-                  onClick={() => startGame(tierIdx)}
-                  disabled={starting || user.coins < currentTier.fee}
+                  onClick={onReturnWaiting}
                   style={{
-                    height: isTablet ? 48 : 42,
+                    height: isTablet ? 46 : 40,
                     borderRadius: 11,
                     border: '1.5px solid #fef08a',
                     background: 'linear-gradient(90deg, #e11d48 0%, #ea580c 55%, #f59e0b 100%)',
                     boxShadow: '0 6px 20px rgba(225,29,72,0.48)',
                     color: '#fff',
-                    fontSize: isTablet ? 16 : 14.5,
+                    fontSize: isTablet ? 15.5 : 14,
                     fontWeight: 900,
-                    cursor: starting || user.coins < currentTier.fee ? 'not-allowed' : 'pointer',
-                    opacity: starting || user.coins < currentTier.fee ? 0.5 : 1,
+                    cursor: 'pointer',
                   }}
                 >
-                  {starting ? '开局中...' : '再来一局'}
+                  再来一局（不断语音）
                 </button>
               </div>
             </div>
@@ -2007,15 +2346,22 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
         </div>
       )}
 
-      {/* Abandon Confirmation Modal */}
+      {/* Abandon / Leave Confirmation */}
       {abandonOpen && (
         <ConfirmModal
-          title="放弃当前挑战？"
-          message={`当前已行进至第 ${step} / ${currentTier.steps} 步。中途退出将视为放弃，已扣除的 ${currentTier.fee.toLocaleString()} 金币入场费不予退还。`}
-          confirmLabel="确认放弃"
-          cancelLabel="继续挑战"
+          title="退出勇敢者之路？"
+          message={
+            room.status === 'playing' && myPlayer && (myPlayer.status === 'walking' || myPlayer.status === 'wind' || myPlayer.status === 'shocked')
+              ? `当前仍在挑战中（第 ${myPlayer.step}/${tierSpec.steps} 步）。主动退出将直接判定本局失败且不退还 ${tierSpec.fee.toLocaleString()} 金币入场费，同时断开房间语音。`
+              : '确定离开当前房间并返回大厅吗？（离开房间将断开当前语音通话）'
+          }
+          confirmLabel="确认退出"
+          cancelLabel="继续留在房间"
           danger
-          onConfirm={confirmAbandon}
+          onConfirm={() => {
+            setAbandonOpen(false);
+            onLeaveRoom();
+          }}
           onCancel={() => setAbandonOpen(false)}
         />
       )}

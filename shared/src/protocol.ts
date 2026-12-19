@@ -297,7 +297,7 @@ export interface FriendRequestItem {
 }
 
 export interface RoomInvitePayload {
-  gameType?: 'mahjong' | 'espoir';
+  gameType?: 'mahjong' | 'espoir' | 'brave';
   roomCode: string;
   fromUserId: string;
   fromNickname: string;
@@ -360,4 +360,48 @@ export interface MatchReplayData {
   fans: { name: string; points: number; count: number }[];
   createdAt: string;
   frames: ReplayFrame[];
+}
+
+// ==================== 勇敢者之路 · 74m 多人走钢梁 ====================
+export type BravePlayerStatus = 'waiting' | 'walking' | 'wind' | 'shocked' | 'finished' | 'fallen' | 'forfeit' | 'timeout';
+
+export interface BravePlayerPublicState {
+  seatIndex: number;
+  userId: string;
+  nickname: string;
+  characterId: CharacterId;
+  coins: number;
+  connected: boolean;
+  status: BravePlayerStatus;
+  step: number;
+  mistakes: number;
+  windHits: number;
+  windIdle: number;
+  windCleared: number;
+  finishRank: number | null; // 1..6
+  finishTimeMs: number | null;
+  payout: number;
+  /** Timestamp of latest shock/fall/step event for client animation triggers */
+  lastEventType?: 'step' | 'shock' | 'wind_start' | 'wind_hit' | 'wind_clear' | 'fall' | 'finish' | 'forfeit';
+  lastEventAt?: number;
+}
+
+export interface BraveRoomSnapshot {
+  roomId: string;
+  roomCode: string;
+  hostUserId: string;
+  tier: 'low' | 'mid' | 'high';
+  status: 'waiting' | 'playing' | 'finished';
+  /** Deterministic seed for current match (0 while waiting) */
+  seed: number;
+  startedAt: number | null;
+  /** Server timestamp when 1st player finished and countdown started */
+  countdownStartedAt: number | null;
+  countdownEndsAt: number | null;
+  countdownSec: number;
+  playerCountAtStart: number;
+  players: BravePlayerPublicState[];
+  myUserId: string;
+  voiceEnabled?: boolean;
+  voiceSession?: VoiceSessionState | null;
 }

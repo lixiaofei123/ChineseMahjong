@@ -3,6 +3,8 @@ import {
   AiDifficulty,
   AnnouncementItem,
   ClaimActionType,
+  BraveRoomSnapshot,
+  BraveTierKey,
   EspoirRoomSnapshot,
   RpsCard,
   GameVfxEvent,
@@ -54,6 +56,7 @@ export const App: React.FC = () => {
   const [videoUserIds, setVideoUserIds] = useState<string[]>([]);
   const [voiceInvite, setVoiceInvite] = useState<VoiceInvitePayload | null>(null);
   const [espoirRoom, setEspoirRoom] = useState<EspoirRoomSnapshot | null>(null);
+  const [braveRoom, setBraveRoom] = useState<BraveRoomSnapshot | null>(null);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [annModalMode, setAnnModalMode] = useState<'popup' | 'center' | null>(null);
   const [activeVfx, setActiveVfx] = useState<GameVfxEvent | null>(null);
@@ -235,6 +238,22 @@ export const App: React.FC = () => {
         if (esnap.status === 'finished' || esnap.status === 'playing') {
           refreshProfile();
         }
+      } else if (event === 'brave:state') {
+        const bsnap = payload as BraveRoomSnapshot;
+        setBraveRoom(bsnap);
+        setScreen('brave');
+        const me = bsnap.players.find((p) => p.userId === bsnap.myUserId);
+        if (me) {
+          setUser((prev) => (prev ? { ...prev, coins: me.coins } : prev));
+        }
+        if (bsnap.status === 'finished') {
+          refreshProfile();
+        }
+      } else if (event === 'brave:left') {
+        voiceClient.disconnect().catch(() => {});
+        setBraveRoom(null);
+        setScreen('lobby');
+        refreshProfile();
       } else if (event === 'espoir:left') {
         setEspoirRoom(null);
         refreshProfile();
@@ -447,7 +466,7 @@ export const App: React.FC = () => {
         >
           <div className="kaiji-panel" style={{ width: 400, maxWidth: '92vw', padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ fontSize: 18, fontWeight: 900, color: '#fde047' }}>
-              {pendingInvite.gameType === 'espoir' ? '收到希望之船房邀请' : '收到麻将房邀请'}
+              {pendingInvite.gameType === 'espoir' ? '收到希望之船房邀请' : pendingInvite.gameType === 'brave' ? '收到勇敢者之路邀请' : '收到麻将房邀请'}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <img
@@ -460,6 +479,8 @@ export const App: React.FC = () => {
                 <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>
                   {pendingInvite.gameType === 'espoir'
                     ? '希望之船 · 12张限定猜拳（需 ≥ 3,000 金币换 3 颗星）'
+                    : pendingInvite.gameType === 'brave'
+                      ? '勇敢者之路 · 1~6 人高空走钢梁竞速（支持局内纯语音）'
                     : pendingInvite.rules
                       ? `规则：${pendingInvite.rules.minFan}番起胡 · 底分${pendingInvite.rules.baseBet} · ${pendingInvite.rules.turnTimeoutSec}秒思考`
                       : '国标麻将房间'}
@@ -738,8 +759,45 @@ export const App: React.FC = () => {
       ) : screen === 'brave' ? (
         <BraveRoadPage
           user={user}
-          onUserUpdated={setUser}
-          onBack={() => setScreen('lobby')}
+          room={braveRoom}
+          friends={friends}
+          onRequestFriends={() => gameSocket.send('social:friends_list')}
+          onCreateRoom={() => gameSocket.send('brave:create')}
+          onJoinRoom={(roomCode) => gameSocket.send('brave:join', { roomCode })}
+          onSetTier={(tier: BraveTierKey) => gameSocket.send('brave:set_tier', { tier })}
+          onStartGame={() => gameSocket.send('brave:start')}
+          onClickAction={(pl) => gameSocket.send('brave:click', pl)}
+          onWindIdle={() => gameSocket.send('brave:wind_idle')}
+          onReturnWaiting={() => gameSocket.send('brave:return_waiting')}
+          onLeaveRoom={() => {
+            voiceClient.disconnect().catch(() => {});
+            gameSocket.send('brave:leave');
+          }}
+          onInviteUser={(targetUserId: string) => gameSocket.send('brave:invite', { targetUserId })}
+          onBackToLobby={() => {
+            voiceClient.disconnect().catch(() => {});
+            setBraveRoom(null);
+            setScreen('lobby');
+          }}
+          voiceConnected={voiceConnected}
+          voiceMicOn={voiceMicOn}
+          voiceSpeakerOn={voiceSpeakerOn}
+          voiceInvite={voiceInvite}
+          onStartVoice={() => gameSocket.send('voice:start', { mode: 'audio' })}
+          onJoinVoice={() => {
+            setVoiceInvite(null);
+            gameSocket.send('voice:join');
+          }}
+          onDeclineVoice={() => {
+            setVoiceInvite(null);
+            gameSocket.send('voice:decline');
+          }}
+          onLeaveVoice={() => {
+            voiceClient.disconnect().catch(() => {});
+            gameSocket.send('voice:leave');
+          }}
+          onToggleVoiceMic={() => voiceClient.setMicEnabled(!voiceMicOn)}
+          onToggleVoiceSpeaker={() => voiceClient.setSpeakerEnabled(!voiceSpeakerOn)}
         />
       ) : screen === 'espoir' ? (
         <EspoirPage
