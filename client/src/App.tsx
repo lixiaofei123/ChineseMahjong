@@ -3,6 +3,8 @@ import {
   AiDifficulty,
   AnnouncementItem,
   ClaimActionType,
+  EspoirRoomSnapshot,
+  RpsCard,
   GameVfxEvent,
   RoomRules,
   RoomStateSnapshot,
@@ -21,14 +23,16 @@ import { StatsLeaderboardPage } from './pages/StatsLeaderboardPage';
 import { FanEncyclopediaPage } from './pages/FanEncyclopediaPage';
 import { CharacterShopPage } from './pages/CharacterShopPage';
 import { PachinkoPage } from './pages/PachinkoPage';
+import { EspoirPage } from './pages/EspoirPage';
 
-type Screen = 'lobby' | 'stats' | 'encyclopedia' | 'shop' | 'pachinko';
+type Screen = 'lobby' | 'stats' | 'encyclopedia' | 'shop' | 'pachinko' | 'espoir';
 
 export const App: React.FC = () => {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [booting, setBooting] = useState(true);
   const [screen, setScreen] = useState<Screen>('lobby');
   const [room, setRoom] = useState<RoomStateSnapshot | null>(null);
+  const [espoirRoom, setEspoirRoom] = useState<EspoirRoomSnapshot | null>(null);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [annModalMode, setAnnModalMode] = useState<'popup' | 'center' | null>(null);
   const [activeVfx, setActiveVfx] = useState<GameVfxEvent | null>(null);
@@ -93,6 +97,16 @@ export const App: React.FC = () => {
         if (snap.settlement) {
           refreshProfile();
         }
+      } else if (event === 'espoir:state') {
+        const esnap = payload as EspoirRoomSnapshot;
+        setEspoirRoom(esnap);
+        setScreen('espoir');
+        if (esnap.status === 'finished' || esnap.status === 'playing') {
+          refreshProfile();
+        }
+      } else if (event === 'espoir:left') {
+        setEspoirRoom(null);
+        refreshProfile();
       } else if (event === 'room:left' || event === 'room:dissolved' || event === 'room:kicked') {
         setRoom(null);
         refreshProfile();
@@ -150,6 +164,7 @@ export const App: React.FC = () => {
     setToken(null);
     setUser(null);
     setRoom(null);
+    setEspoirRoom(null);
     setScreen('lobby');
   };
 
@@ -249,6 +264,21 @@ export const App: React.FC = () => {
           lowPower={lowPower}
           onUserUpdated={setUser}
           onBack={() => setScreen('lobby')}
+        />
+      ) : screen === 'espoir' ? (
+        <EspoirPage
+          user={user}
+          room={espoirRoom}
+          onCreateRoom={() => gameSocket.send('espoir:create')}
+          onJoinRoom={(roomCode) => gameSocket.send('espoir:join', { roomCode })}
+          onStartGame={() => gameSocket.send('espoir:start')}
+          onPlaceCard={(card: RpsCard) => gameSocket.send('espoir:place_card', { card })}
+          onCheck={() => gameSocket.send('espoir:check')}
+          onLeave={() => gameSocket.send('espoir:leave')}
+          onBackToLobby={() => {
+            setEspoirRoom(null);
+            setScreen('lobby');
+          }}
         />
       ) : (
         <LobbyPage

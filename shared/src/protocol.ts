@@ -191,3 +191,64 @@ export interface UserProfile {
   checkedInToday: boolean;
   bankruptcyRemainingToday: number;
 }
+
+// ==================== 希望之船 · 限定猜拳 (Espoir RPS) ====================
+export type RpsCard = 'rock' | 'scissors' | 'paper';
+
+export interface RpsCounts {
+  rock: number;
+  scissors: number;
+  paper: number;
+}
+
+export interface EspoirPlayerPublicState {
+  seatIndex: 0 | 1;
+  userId: string;
+  nickname: string;
+  characterId: CharacterId;
+  coins: number;
+  stars: number;
+  connected: boolean;
+  hasPlacedCard: boolean;
+  checked: boolean;
+  /**
+   * For self: immediately reflects remaining cards after placing/swapping on table.
+   * For opponent: ONLY updated after both players CHECK and reveal!
+   */
+  displayedCounts: RpsCounts;
+  /** Only populated for viewer's own seat while choosing */
+  myPlacedCard?: RpsCard | null;
+  /** Populated for both seats during reveal phase */
+  revealedCard?: RpsCard | null;
+}
+
+export interface EspoirRoundResult {
+  round: number;
+  cards: [RpsCard, RpsCard];
+  winnerSeat: 0 | 1 | null; // null = draw
+  label: string;
+}
+
+export interface EspoirSettlement {
+  reason: 'stars_depleted' | 'cards_exhausted' | 'forfeit';
+  winnerSeat: 0 | 1 | null;
+  forfeitSeat?: 0 | 1;
+  finalStars: [number, number];
+  coinPayouts: [number, number]; // stars * 900
+  finalCoins: [number, number];
+  totalRounds: number;
+}
+
+export interface EspoirRoomSnapshot {
+  roomId: string;
+  roomCode: string;
+  hostSeat: 0 | 1;
+  status: 'waiting' | 'playing' | 'revealing' | 'finished';
+  roundNumber: number;
+  /** Top-center LED scoreboard: strictly updated ONLY after both players reveal */
+  totalRemainingBoard: RpsCounts;
+  players: [EspoirPlayerPublicState | null, EspoirPlayerPublicState | null];
+  mySeat: number;
+  lastRoundResult: EspoirRoundResult | null;
+  settlement: EspoirSettlement | null;
+}

@@ -34,7 +34,7 @@ interface LobbyPageProps {
   onQuickMatch: () => void;
   onCreateRoom: () => void;
   onJoinRoom: (code: string) => void;
-  onNavigate: (page: 'stats' | 'encyclopedia' | 'shop' | 'pachinko') => void;
+  onNavigate: (page: 'stats' | 'encyclopedia' | 'shop' | 'pachinko' | 'espoir') => void;
   onLogout: () => void;
 }
 
@@ -261,13 +261,42 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
               <button
                 onClick={() => setJoinOpen(true)}
                 className="kaiji-btn-secondary"
-                style={{ padding: '16px 14px', textAlign: 'left' }}
+                style={{ padding: '14px 14px', textAlign: 'left' }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 18, fontWeight: 900, color: '#fde047' }}>
                   <Users size={20} />
                   <span>加入房间</span>
                 </div>
                 <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 4 }}>输入 6 位房号入座</div>
+              </button>
+            </div>
+
+            {/* Special Games Row: 深渊沼泽 & 希望之船 side by side */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <button
+                onClick={() => onNavigate('pachinko')}
+                className="kaiji-btn-primary"
+                style={{
+                  padding: '13px 14px',
+                  textAlign: 'left',
+                  background: 'linear-gradient(135deg, #450a0a 0%, #991b1b 52%, #b45309 100%)',
+                }}
+              >
+                <div style={{ fontSize: 17, fontWeight: 900, color: '#fde047' }}>深渊沼泽</div>
+                <div style={{ fontSize: 11, color: '#fef3c7', marginTop: 3 }}>柏青哥 · 1.2倍赔率</div>
+              </button>
+
+              <button
+                onClick={() => onNavigate('espoir')}
+                className="kaiji-btn-primary"
+                style={{
+                  padding: '13px 14px',
+                  textAlign: 'left',
+                  background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 52%, #b45309 100%)',
+                }}
+              >
+                <div style={{ fontSize: 17, fontWeight: 900, color: '#fde047' }}>希望之船</div>
+                <div style={{ fontSize: 11, color: '#e0f2fe', marginTop: 3 }}>双人限定猜拳 · 3星对决</div>
               </button>
             </div>
           </div>
@@ -313,14 +342,6 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
             >
               <BookOpen size={15} color="#fbbf24" />
               <span>81番图鉴</span>
-            </button>
-            <button
-              onClick={() => onNavigate('pachinko')}
-              className="kaiji-btn-primary"
-              style={{ padding: '7px 14px', display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, background: 'linear-gradient(135deg, #7c2d12, #dc2626, #fbbf24)' }}
-            >
-              <Zap size={15} />
-              <span>沼泽柏青哥</span>
             </button>
             <button
               onClick={() => onNavigate('shop')}

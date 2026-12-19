@@ -6,11 +6,13 @@ import {
   ClaimActionType,
   GameVfxEvent,
   RoomRules,
+  RpsCard,
   TileCode,
 } from '@guobiao/shared';
 import { verifyToken } from './auth';
 import { buildUserProfile } from './routes/authRoutes';
 import { RoomManager } from './game/roomManager';
+import { EspoirManager } from './game/espoirManager';
 import { RoomBroadcaster } from './game/mahjongRoom';
 import { queryOne } from './db';
 
@@ -25,6 +27,7 @@ export class GameWsServer {
   private wss: WebSocketServer;
   private clientsByUserId = new Map<string, ClientConn>();
   public readonly roomManager: RoomManager;
+  public readonly espoirManager: EspoirManager;
   private heartbeatInterval: NodeJS.Timeout;
 
   constructor(server: http.Server) {
@@ -52,6 +55,7 @@ export class GameWsServer {
     };
 
     this.roomManager = new RoomManager(broadcaster);
+    this.espoirManager = new EspoirManager({ sendToUser: (uid, ev, pl) => this.sendToUser(uid, ev, pl) });
     this.wss.on('connection', (ws, req) => this.handleConnection(ws, req));
 
     this.heartbeatInterval = setInterval(() => {
@@ -60,6 +64,7 @@ export class GameWsServer {
           conn.ws.terminate();
           this.clientsByUserId.delete(uid);
           this.roomManager.handleDisconnect(uid);
+          this.espoirManager.handleDisconnect(uid);
           continue;
         }
         conn.isAlive = false;
@@ -124,6 +129,7 @@ export class GameWsServer {
       if (this.clientsByUserId.get(payload.userId)?.ws === ws) {
         this.clientsByUserId.delete(payload.userId);
         this.roomManager.handleDisconnect(payload.userId);
+        this.espoirManager.handleDisconnect(payload.userId);
       }
     });
   }
@@ -267,6 +273,60 @@ export class GameWsServer {
           characterId: profile.equippedCharacter,
           text,
         });
+        break;
+      }
+      case 'espoir:create': {
+        const res = this.espoirManager.createRoom({
+          id: profile.id,
+          nickname: profile.nickname,
+          characterId: profile.equippedCharacter,
+          coins: profile.coins,
+        });
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'espoir:join': {
+        const res = this.espoirManager.joinByCode(
+          {
+            id: profile.id,
+            nickname: profile.nickname,
+            characterId: profile.equippedCharacter,
+            coins: profile.coins,
+          },
+          String(payload.roomCode || '')
+        );
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'espoir:start': {
+        const er = this.espoirManager.getRoomForUser(userId);
+        if (!er) return;
+        const res = er.startGame(userId);
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'espoir:place_card': {
+        const er = this.espoirManager.getRoomForUser(userId);
+        if (!er) return;
+        const card = payload.card as RpsCard;
+        if (card !== 'rock' && card !== 'scissors' && card !== 'paper') {
+          this.sendRaw(conn.ws, 'error', { message: '无效卡牌' });
+          return;
+        }
+        const res = er.placeCard(userId, card);
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'espoir:check': {
+        const er = this.espoirManager.getRoomForUser(userId);
+        if (!er) return;
+        const res = er.checkLock(userId);
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'espoir:leave': {
+        this.espoirManager.leaveRoom(userId);
+        this.sendRaw(conn.ws, 'espoir:left', { ok: true });
         break;
       }
     }
