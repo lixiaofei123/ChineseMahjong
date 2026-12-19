@@ -16,6 +16,7 @@ import {
   findWaitingTiles,
   getRank,
   getSuit,
+  isFlower,
 } from '@guobiao/shared';
 import { MahjongTile } from '../components/MahjongTile';
 import { TableVfxOverlay } from '../components/TableVfxOverlay';
@@ -631,6 +632,29 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
     );
   };
 
+  const renderFlowers = (p: PublicPlayerState) => {
+    if (!p.flowers || p.flowers.length === 0) return null;
+    return (
+      <div
+        title={`已补花（${p.flowers.length}张）`}
+        style={{
+          display: 'flex',
+          gap: 2,
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          background: 'rgba(136,19,55,0.35)',
+          border: '1px solid rgba(244,114,182,0.45)',
+          padding: '2px 4px',
+          borderRadius: 4,
+        }}
+      >
+        {p.flowers.map((fl, fi) => (
+          <MahjongTile key={`fl-${fi}-${fl}`} code={fl} size="xs" backStyle={user.equippedTileBack} />
+        ))}
+      </div>
+    );
+  };
+
   const renderRiver = (p: PublicPlayerState, maxWidth: number) => (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 2, maxWidth, justifyContent: 'center' }}>
       {p.discards.map((t, idx) => {
@@ -712,7 +736,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
 
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
           {renderPlayerCard(room.players[topSeat], 'top')}
-          {renderMelds(room.players[topSeat])}
+          <div style={{ display: 'flex', gap: 5, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>{renderMelds(room.players[topSeat])}{renderFlowers(room.players[topSeat])}</div>
         </div>
 
         <div style={{ position: 'relative', display: 'flex', gap: 5, alignItems: 'center' }}>
@@ -879,6 +903,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
           {renderPlayerCard(room.players[leftSeat], 'left')}
           <div style={{ fontSize: 10, color: '#cbd5e1' }}>手牌 {room.players[leftSeat].handCount} 张</div>
           {renderMelds(room.players[leftSeat])}
+          {renderFlowers(room.players[leftSeat])}
         </div>
 
         {/* Center Compass & Discard Rivers */}
@@ -928,6 +953,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
           {renderPlayerCard(room.players[rightSeat], 'right')}
           <div style={{ fontSize: 10, color: '#cbd5e1' }}>手牌 {room.players[rightSeat].handCount} 张</div>
           {renderMelds(room.players[rightSeat])}
+          {renderFlowers(room.players[rightSeat])}
         </div>
       </div>
 
@@ -1228,7 +1254,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
         {/* Bottom Hand Row: Compact My Card + Responsive 14-Tile Hand (Zero Scroll, Zero Top Clipping!) */}
         <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 6, overflow: 'visible' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 3, flexShrink: 0 }}>
-            {renderMelds(me)}
+            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>{renderMelds(me)}{renderFlowers(me)}</div>
             {renderPlayerCard(me, 'bottom')}
           </div>
 
@@ -1253,17 +1279,25 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
           >
             {myHand.map((t, idx) => {
               const isLockedTile = Boolean(me?.isTing && idx !== myHand.length - 1);
+              const isFreshFlower = isFlower(t);
               return (
-                <MahjongTile
+                <div
                   key={`${t}-${idx}`}
-                  code={t}
-                  responsiveHand
-                  backStyle={user.equippedTileBack}
-                  selected={selectedIdx === idx}
-                  recommended={recommendedDiscardIndices.has(idx)}
-                  dimmed={isLockedTile}
-                  onClick={() => handleTileTap(idx)}
-                />
+                  style={isFreshFlower && idx === myHand.length - 1 ? { marginLeft: 8 } : undefined}
+                >
+                  <MahjongTile
+                    code={t}
+                    responsiveHand
+                    backStyle={user.equippedTileBack}
+                    selected={selectedIdx === idx}
+                    highlight={isFreshFlower}
+                    recommended={!isFreshFlower && recommendedDiscardIndices.has(idx)}
+                    dimmed={isLockedTile}
+                    onClick={() => {
+                      if (!isFreshFlower) handleTileTap(idx);
+                    }}
+                  />
+                </div>
               );
             })}
           </div>

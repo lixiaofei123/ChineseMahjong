@@ -14,7 +14,7 @@ import { buildUserProfile } from './routes/authRoutes';
 import { RoomManager } from './game/roomManager';
 import { EspoirManager } from './game/espoirManager';
 import { RoomBroadcaster } from './game/mahjongRoom';
-import { queryOne } from './db';
+import { queryOne, runSql, saveDb } from './db';
 import { createLiveKitJoinToken } from './voice/livekitToken';
 
 interface ClientConn {
@@ -335,6 +335,67 @@ export class GameWsServer {
       case 'social:online_users': {
         const list = this.getOnlineUsersList(userId);
         this.sendRaw(conn.ws, 'social:online_users', { users: list });
+        break;
+      }
+      case 'social:gift_coins': {
+        const targetId = String(payload.targetUserId || '');
+        const amount = Math.floor(Number(payload.amount || 0));
+        if (!targetId || targetId === userId) {
+          this.sendRaw(conn.ws, 'error', { message: '不能给自己赠送金币' });
+          break;
+        }
+        if (!Number.isFinite(amount) || amount < 100 || amount > 100000) {
+          this.sendRaw(conn.ws, 'error', { message: '单次赠送金额需在 100 ~ 100,000 金币之间' });
+          break;
+        }
+        const targetConn = this.clientsByUserId.get(targetId);
+        if (!targetConn || targetConn.ws.readyState !== WebSocket.OPEN) {
+          this.sendRaw(conn.ws, 'error', { message: '只能向当前在线的玩家赠送金币' });
+          break;
+        }
+        const senderRow = queryOne<{ coins: number; nickname: string }>('SELECT coins, nickname FROM users WHERE id = ?', [userId]);
+        const targetRow = queryOne<{ coins: number; nickname: string }>('SELECT coins, nickname FROM users WHERE id = ?', [targetId]);
+        if (!senderRow || !targetRow) {
+          this.sendRaw(conn.ws, 'error', { message: '玩家账号不存在' });
+          break;
+        }
+        if (senderRow.coins < amount) {
+          this.sendRaw(conn.ws, 'error', { message: `金币不足，当前余额 ${senderRow.coins.toLocaleString()} 金币` });
+          break;
+        }
+        const newSenderCoins = senderRow.coins - amount;
+        const newTargetCoins = targetRow.coins + amount;
+        runSql('UPDATE users SET coins = ? WHERE id = ?', [newSenderCoins, userId], false);
+        runSql('UPDATE users SET coins = ? WHERE id = ?', [newTargetCoins, targetId], false);
+        saveDb();
+
+        // Sync live seat coins if either player is in a Mahjong room
+        for (const [uid, c] of [[userId, newSenderCoins], [targetId, newTargetCoins]] as [string, number][]) {
+          const r = this.roomManager.getRoomForUser(uid);
+          if (r) {
+            const sIdx = r.findSeatByUserId(uid);
+            if (sIdx !== -1) {
+              r.seats[sIdx].coins = c;
+              r.syncAll();
+            }
+          }
+        }
+
+        this.sendRaw(conn.ws, 'social:gift_sent', {
+          targetUserId: targetId,
+          targetNickname: targetRow.nickname,
+          amount,
+          newCoins: newSenderCoins,
+        });
+        this.sendToUser(targetId, 'social:gift_received', {
+          fromUserId: userId,
+          fromNickname: senderRow.nickname,
+          fromCharacterId: profile.equippedCharacter,
+          amount,
+          newCoins: newTargetCoins,
+        });
+        // Refresh sender's online list
+        this.sendRaw(conn.ws, 'social:online_users', { users: this.getOnlineUsersList(userId) });
         break;
       }
       case 'room:invite': {

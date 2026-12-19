@@ -102,6 +102,7 @@ export class MahjongRoom {
   private nextRoundTimer: NodeJS.Timeout | null = null;
   private botTimer: NodeJS.Timeout | null = null;
   private lastDrawWasKongReplacement = false;
+  private pendingFlowerSeat: number | null = null;
 
   constructor(
     roomCode: string,
@@ -477,6 +478,7 @@ export class MahjongRoom {
     this.chosenClaims.clear();
     this.pendingRobbingKong = null;
     this.lastDrawWasKongReplacement = false;
+    this.pendingFlowerSeat = null;
 
     this.wall = shuffleDeck(createFullDeck(this.rules.includeFlowers));
 
@@ -555,18 +557,50 @@ export class MahjongRoom {
     }
     const seat = this.seats[seatIndex];
     const drawn = fromTail ? this.wall.shift()! : this.wall.pop()!;
-    seat.hand.push(drawn);
-    seat.lastDrawn = drawn;
     this.lastDrawWasKongReplacement = fromTail;
 
     if (isFlower(drawn)) {
-      this.replaceFlowersInHand(seatIndex);
-      if (this.wall.length === 0 && seat.hand.some(isFlower)) {
-        this.finishRoundAsDraw();
-        return false;
-      }
+      // Step 1: Place flower tile on the FAR RIGHT of the player's hand and hold for 1 second!
+      this.clearTurnTimers();
+      this.currentTurnSeat = seatIndex;
+      this.pendingFlowerSeat = seatIndex;
+      seat.hand = [...sortTiles(seat.hand), drawn];
+      seat.lastDrawn = drawn;
+      this.syncAll();
+
+      // Step 2: After 1 second, trigger flower VFX, move flower tile to player's side, then draw replacement tile!
+      this.botTimer = setTimeout(() => {
+        if (this.status !== 'playing' || this.currentTurnSeat !== seatIndex) return;
+        const fIdx = seat.hand.lastIndexOf(drawn);
+        if (fIdx !== -1) seat.hand.splice(fIdx, 1);
+        seat.flowers.push(drawn);
+        seat.lastDrawn = null;
+        this.pendingFlowerSeat = null;
+
+        this.emitVfx({
+          id: uuidv4(),
+          type: 'flower',
+          seatIndex,
+          nickname: seat.nickname,
+          characterId: seat.characterId,
+          tile: drawn,
+          label: '补花',
+        });
+        this.syncAll();
+
+        // Step 3: Draw replacement tile from wall tail after brief visual beat
+        this.botTimer = setTimeout(() => {
+          if (this.status !== 'playing' || this.currentTurnSeat !== seatIndex) return;
+          if (this.drawTileForSeat(seatIndex, true)) {
+            this.beginTurn(seatIndex);
+          }
+        }, 450);
+      }, 1000);
+      return false;
     }
-    seat.hand = sortTiles(seat.hand);
+
+    seat.hand = sortTiles([...seat.hand, drawn]);
+    seat.lastDrawn = drawn;
     return true;
   }
 
@@ -915,6 +949,9 @@ export class MahjongRoom {
   public performDiscard(seatIndex: number, tile: TileCode, allowTingDiscard = false): { ok: boolean; error?: string } {
     if (this.status !== 'playing' || this.currentTurnSeat !== seatIndex) {
       return { ok: false, error: '当前不是你的出牌回合' };
+    }
+    if (this.pendingFlowerSeat !== null) {
+      return { ok: false, error: '正在补花展示中，请稍候' };
     }
     if (this.pendingClaimsBySeat.size > 0) {
       return { ok: false, error: '正在等待其他玩家响应吃碰杠胡' };

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   AnnouncementItem,
   CHARACTER_MAP,
+  OnlineUserSummary,
   UserProfile,
 } from '@guobiao/shared';
 import { LiveKaijiScene } from '../components/LiveKaijiScene';
@@ -16,8 +17,11 @@ import {
   Settings,
   Sparkles,
   Trophy,
+  Gift,
+  RefreshCw,
   Users,
   Volume2,
+  X,
   VolumeX,
   Zap,
 } from 'lucide-react';
@@ -35,6 +39,9 @@ interface LobbyPageProps {
   onCreateRoom: () => void;
   onJoinRoom: (code: string) => void;
   onNavigate: (page: 'stats' | 'encyclopedia' | 'shop' | 'pachinko' | 'espoir') => void;
+  onlineUsers: OnlineUserSummary[];
+  onRequestOnlineUsers: () => void;
+  onGiftCoins: (targetUserId: string, amount: number) => void;
   onLogout: () => void;
 }
 
@@ -51,8 +58,14 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
   onCreateRoom,
   onJoinRoom,
   onNavigate,
+  onlineUsers,
+  onRequestOnlineUsers,
+  onGiftCoins,
   onLogout,
 }) => {
+  const [giftModalOpen, setGiftModalOpen] = useState(false);
+  const [selectedRecipient, setSelectedRecipient] = useState<OnlineUserSummary | null>(null);
+  const [customGiftAmt, setCustomGiftAmt] = useState('1000');
   const [joinOpen, setJoinOpen] = useState(false);
   const [roomCode, setRoomCode] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -133,6 +146,18 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
 
           {/* Right Action Icons */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button
+              onClick={() => {
+                setGiftModalOpen(true);
+                onRequestOnlineUsers();
+              }}
+              className="kaiji-btn-secondary"
+              style={{ padding: '7px 11px', display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, borderColor: 'rgba(251,191,36,0.55)' }}
+              title="查看在线玩家并赠送金币"
+            >
+              <Gift size={15} color="#fde047" />
+              <span>赠金币</span>
+            </button>
             <button
               onClick={onOpenAnnouncements}
               className="kaiji-btn-secondary"
@@ -450,6 +475,164 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
             >
               关闭
             </button>
+          </div>
+        </div>
+      )}
+      {/* Online Players & Gift Coins Modal */}
+      {giftModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 85,
+            background: 'rgba(5,6,12,0.82)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <div className="kaiji-panel" style={{ width: 470, maxWidth: '94vw', maxHeight: '86vh', padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(251,191,36,0.28)', paddingBottom: 8 }}>
+              <div style={{ fontSize: 16, fontWeight: 900, color: '#fde047', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Gift size={16} />
+                <span>赠送在线玩家金币（我的余额：{user.coins.toLocaleString()}）</span>
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  onClick={onRequestOnlineUsers}
+                  className="kaiji-btn-secondary"
+                  style={{ padding: '4px 8px', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}
+                >
+                  <RefreshCw size={12} /> 刷新
+                </button>
+                <button
+                  onClick={() => {
+                    setGiftModalOpen(false);
+                    setSelectedRecipient(null);
+                  }}
+                  style={{ background: 'none', border: 'none', color: '#cbd5e1', cursor: 'pointer', padding: 4 }}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            {selectedRecipient ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '6px 2px' }}>
+                <div style={{ fontSize: 14, color: '#f8fafc', fontWeight: 800 }}>
+                  向 <span style={{ color: '#fde047' }}>{selectedRecipient.nickname}</span> 赠送金币：
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
+                  {[500, 1000, 5000, 10000].map((amt) => (
+                    <button
+                      key={amt}
+                      onClick={() => {
+                        onGiftCoins(selectedRecipient.userId, amt);
+                        setSelectedRecipient(null);
+                      }}
+                      className="kaiji-btn-primary"
+                      style={{ padding: '8px 0', fontSize: 12 }}
+                    >
+                      {amt.toLocaleString()}
+                    </button>
+                  ))}
+                </div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <input
+                    type="number"
+                    min={100}
+                    max={100000}
+                    step={100}
+                    value={customGiftAmt}
+                    onChange={(e) => setCustomGiftAmt(e.target.value)}
+                    placeholder="自定义金额 (100~100000)"
+                    style={{
+                      flex: 1,
+                      padding: '8px 10px',
+                      background: '#0f172a',
+                      border: '1px solid #fbbf24',
+                      borderRadius: 5,
+                      color: '#fff',
+                      fontSize: 13,
+                    }}
+                  />
+                  <button
+                    onClick={() => {
+                      const v = Math.floor(Number(customGiftAmt));
+                      if (v >= 100) {
+                        onGiftCoins(selectedRecipient.userId, v);
+                        setSelectedRecipient(null);
+                      }
+                    }}
+                    className="kaiji-btn-primary"
+                    style={{ padding: '8px 16px', fontSize: 13 }}
+                  >
+                    确认赠送
+                  </button>
+                  <button
+                    onClick={() => setSelectedRecipient(null)}
+                    className="kaiji-btn-secondary"
+                    style={{ padding: '8px 12px', fontSize: 12 }}
+                  >
+                    返回列表
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div style={{ flex: 1, minHeight: 120, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {onlineUsers.length === 0 ? (
+                  <div style={{ textAlign: 'center', color: '#94a3b8', fontSize: 13, padding: '28px 0' }}>
+                    当前暂无其他在线玩家。
+                  </div>
+                ) : (
+                  onlineUsers.map((u) => {
+                    const uc = CHARACTER_MAP[u.characterId] || CHARACTER_MAP.kaiji;
+                    const statusLabel = u.status === 'idle' ? '在线空闲' : u.status === 'in_room' ? '准备房中' : '游戏中';
+                    const statusColor = u.status === 'idle' ? '#4ade80' : u.status === 'in_room' ? '#fbbf24' : '#f87171';
+                    return (
+                      <div
+                        key={u.userId}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          padding: '8px 10px',
+                          borderRadius: 6,
+                          background: 'rgba(15,23,42,0.82)',
+                          border: '1px solid rgba(251,191,36,0.22)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                          <img
+                            src={uc.avatarUrl}
+                            alt={uc.name}
+                            style={{ width: 38, height: 38, objectFit: 'cover', objectPosition: 'top', borderRadius: 4, border: `1.5px solid ${uc.accentColor}` }}
+                          />
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontWeight: 900, fontSize: 13, color: '#fff', display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <span>{u.nickname}</span>
+                              <span style={{ fontSize: 10, fontWeight: 800, color: statusColor, border: `1px solid ${statusColor}`, borderRadius: 4, padding: '0 4px' }}>
+                                {statusLabel}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: 11, color: '#fbbf24', marginTop: 2 }}>金币 {u.coins.toLocaleString()}</div>
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => setSelectedRecipient(u)}
+                          className="kaiji-btn-primary"
+                          style={{ padding: '5px 12px', fontSize: 12 }}
+                        >
+                          赠送金币
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

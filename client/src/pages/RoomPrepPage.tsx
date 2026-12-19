@@ -17,6 +17,7 @@ interface RoomPrepPageProps {
   onlineUsers: OnlineUserSummary[];
   onRequestOnlineUsers: () => void;
   onInviteUser: (targetUserId: string) => void;
+  onGiftCoins: (targetUserId: string, amount: number) => void;
   onLeave: () => void;
   onAddOrUpdateBot: (seatIndex: number, difficulty: AiDifficulty) => void;
   onRemoveSeat: (seatIndex: number) => void;
@@ -30,6 +31,7 @@ export const RoomPrepPage: React.FC<RoomPrepPageProps> = ({
   onlineUsers,
   onRequestOnlineUsers,
   onInviteUser,
+  onGiftCoins,
   onLeave,
   onAddOrUpdateBot,
   onRemoveSeat,
@@ -38,6 +40,7 @@ export const RoomPrepPage: React.FC<RoomPrepPageProps> = ({
 }) => {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [invitedIds, setInvitedIds] = useState<Set<string>>(new Set());
+  const [giftTarget, setGiftTarget] = useState<OnlineUserSummary | null>(null);
   const isHost = room.mySeat === room.hostSeat;
   const myChar = room.players[room.mySeat]?.characterId || 'kaiji';
 
@@ -440,22 +443,71 @@ export const RoomPrepPage: React.FC<RoomPrepPageProps> = ({
                           <div style={{ fontSize: 11, color: '#fbbf24', marginTop: 2 }}>金币 {u.coins.toLocaleString()}</div>
                         </div>
                       </div>
-                      <button
-                        disabled={!canInvite || sent}
-                        onClick={() => {
-                          onInviteUser(u.userId);
-                          setInvitedIds((prev) => new Set(prev).add(u.userId));
-                        }}
-                        className={canInvite && !sent ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
-                        style={{ padding: '5px 12px', fontSize: 12, opacity: canInvite && !sent ? 1 : 0.55 }}
-                      >
-                        {!canInvite ? '游戏中' : sent ? '已邀请' : '邀请'}
-                      </button>
+                      <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                        <button
+                          onClick={() => setGiftTarget(u)}
+                          className="kaiji-btn-secondary"
+                          style={{ padding: '5px 9px', fontSize: 11, color: '#fde047', borderColor: '#fbbf24' }}
+                        >
+                          赠金币
+                        </button>
+                        <button
+                          disabled={!canInvite || sent}
+                          onClick={() => {
+                            onInviteUser(u.userId);
+                            setInvitedIds((prev) => new Set(prev).add(u.userId));
+                          }}
+                          className={canInvite && !sent ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
+                          style={{ padding: '5px 12px', fontSize: 12, opacity: canInvite && !sent ? 1 : 0.55 }}
+                        >
+                          {!canInvite ? '游戏中' : sent ? '已邀请' : '邀请'}
+                        </button>
+                      </div>
                     </div>
                   );
                 })
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Gift Coins Sub-Modal */}
+      {giftTarget && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 92,
+            background: 'rgba(0,0,0,0.78)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <div className="kaiji-panel" style={{ width: 340, maxWidth: '92vw', padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ fontSize: 16, fontWeight: 900, color: '#fde047' }}>
+              赠送金币给 {giftTarget.nickname}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              {[500, 1000, 5000, 10000].map((amt) => (
+                <button
+                  key={amt}
+                  onClick={() => {
+                    onGiftCoins(giftTarget.userId, amt);
+                    setGiftTarget(null);
+                  }}
+                  className="kaiji-btn-primary"
+                  style={{ padding: '9px 0', fontSize: 13 }}
+                >
+                  赠 {amt.toLocaleString()} 金币
+                </button>
+              ))}
+            </div>
+            <button onClick={() => setGiftTarget(null)} className="kaiji-btn-secondary" style={{ padding: '7px 0', fontSize: 12 }}>
+              取消
+            </button>
           </div>
         </div>
       )}

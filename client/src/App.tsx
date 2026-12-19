@@ -189,6 +189,15 @@ export const App: React.FC = () => {
       } else if (event === 'social:online_users') {
         const data = payload as { users?: OnlineUserSummary[] };
         setOnlineUsers(data.users || []);
+      } else if (event === 'social:gift_sent') {
+        const g = payload as { targetNickname: string; amount: number; newCoins: number };
+        setUser((prev) => (prev ? { ...prev, coins: g.newCoins } : prev));
+        showToast(`已成功向 ${g.targetNickname} 赠送 ${g.amount.toLocaleString()} 金币！`);
+      } else if (event === 'social:gift_received') {
+        const g = payload as { fromNickname: string; amount: number; newCoins: number };
+        setUser((prev) => (prev ? { ...prev, coins: g.newCoins } : prev));
+        soundEngine.playMyTurnChime();
+        showToast(`🎁 收到 ${g.fromNickname} 赠送的 ${g.amount.toLocaleString()} 金币！`);
       } else if (event === 'room:invite_received') {
         setPendingInvite(payload as RoomInvitePayload);
       } else if (event === 'room:invite_sent') {
@@ -398,6 +407,7 @@ export const App: React.FC = () => {
             onlineUsers={onlineUsers}
             onRequestOnlineUsers={() => gameSocket.send('social:online_users')}
             onInviteUser={(targetUserId: string) => gameSocket.send('room:invite', { targetUserId })}
+            onGiftCoins={(targetUserId: string, amount: number) => gameSocket.send('social:gift_coins', { targetUserId, amount })}
             onLeave={() => gameSocket.send('room:leave')}
             onAddOrUpdateBot={(seatIndex: number, difficulty: AiDifficulty) =>
               gameSocket.send('room:add_bot', { seatIndex, difficulty })
@@ -517,6 +527,9 @@ export const App: React.FC = () => {
           onCreateRoom={() => gameSocket.send('room:create', {})}
           onJoinRoom={(roomCode) => gameSocket.send('room:join', { roomCode })}
           onNavigate={setScreen}
+          onlineUsers={onlineUsers}
+          onRequestOnlineUsers={() => gameSocket.send('social:online_users')}
+          onGiftCoins={(targetUserId: string, amount: number) => gameSocket.send('social:gift_coins', { targetUserId, amount })}
           onLogout={handleLogout}
         />
       )}
