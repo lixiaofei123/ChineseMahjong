@@ -780,10 +780,10 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
     const rows = buildStackRowsForPlayer(p);
     if (rows.length === 0) return null;
     const isMe = p.seatIndex === mySeat;
-    const alignRight = pos === 'right';
+    const alignRight = pos === 'right' || pos === 'top';
     const posStyle: React.CSSProperties =
       pos === 'top'
-        ? { top: isTablet ? 16 : 8, left: isTablet ? 'calc(50% + 76px)' : 'calc(50% + 72px)', height: isTablet ? 60 : 48, transform: isTablet ? 'scale(1.18)' : undefined, transformOrigin: 'left top' }
+        ? { top: isTablet ? 16 : 8, right: isTablet ? 'calc(50% + 76px)' : 'calc(50% + 72px)', height: isTablet ? 60 : 48, transform: isTablet ? 'scale(1.18)' : undefined, transformOrigin: 'right top' }
         : pos === 'left'
           ? { top: isTablet ? 346 : 138, left: isTablet ? 14 : 10, height: isTablet ? 60 : 48, transform: isTablet ? 'scale(1.2)' : undefined, transformOrigin: 'left top' }
           : pos === 'right'
@@ -1166,7 +1166,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
         {renderRiver(room.players[topSeat], 240)}
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          {renderRiver(room.players[leftSeat], 122)}
+          {renderRiver(room.players[leftSeat], 182)}
 
           <div
             style={{
@@ -1197,7 +1197,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
             <div style={{ fontSize: 9.5, color: '#cbd5e1' }}>余 {room.wallRemaining} 张</div>
           </div>
 
-          {renderRiver(room.players[rightSeat], 122)}
+          {renderRiver(room.players[rightSeat], 182)}
         </div>
 
         {renderRiver(me, 250)}
@@ -1399,7 +1399,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
                 borderColor="#fef08a"
                 glowColor="rgba(244,63,94,0.9)"
                 size={58}
-                onClick={() => setConfirmState({ title: '确认报听？', message: '报听后将锁定手牌，只能自摸或等点炮（和牌 +1 番），确定报听吗？', confirmLabel: '确认报听', action: handleConfirmTing })}
+                onClick={handleConfirmTing}
               />
             )}
 
