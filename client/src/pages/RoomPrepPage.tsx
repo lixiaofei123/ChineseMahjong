@@ -246,14 +246,14 @@ export const RoomPrepPage: React.FC<RoomPrepPageProps> = ({
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span>出牌时限</span>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    {([15, 30] as const).map((sec) => (
+                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    {([15, 30, 60, 120, 300] as const).map((sec) => (
                       <button
                         key={sec}
                         disabled={!isHost}
                         onClick={() => onUpdateRules({ turnTimeoutSec: sec })}
                         className={room.rules.turnTimeoutSec === sec ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
-                        style={{ padding: '4px 10px', fontSize: 12 }}
+                        style={{ padding: '4px 7px', fontSize: 11 }}
                       >
                         {sec}秒
                       </button>

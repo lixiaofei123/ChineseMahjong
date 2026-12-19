@@ -22,6 +22,7 @@ type PachinkoOutcome =
   | 'tier3_jackpot';
 
 type IchijouMood = 'smirk' | 'laugh' | 'sweat' | 'panic';
+type BatchCount = 1 | 5 | 10 | 20 | 50;
 
 interface TrajectoryParams {
   seed: number;
@@ -32,6 +33,7 @@ interface TrajectoryParams {
   tier1Spins: number;
   tier2Spins: number;
   tier3Spins: number;
+  launchDelayMs?: number;
 }
 
 interface ActiveBall {
@@ -40,8 +42,8 @@ interface ActiveBall {
   y: number;
   vx: number;
   vy: number;
-  phase: 'rail' | 'nails' | 'tier1' | 'tier2' | 'tier3' | 'done';
-  railT: number;
+  scale: number;
+  phase: 'nails' | 'tier1' | 'tier2' | 'tier3' | 'suck_hole' | 'done';
   orbitAngle: number;
   orbitRemaining: number;
   orbitRadius: number;
@@ -50,6 +52,7 @@ interface ActiveBall {
   params: TrajectoryParams;
   trail: { x: number; y: number }[];
   settled: boolean;
+  serverBallsAfter?: number;
 }
 
 interface Spark {
@@ -81,16 +84,16 @@ const MOOD_INFO: Record<IchijouMood, { img: string; label: string; quotes: strin
   },
   laugh: {
     img: '/assets/ichijou_laugh.png',
-    label: '狂笑',
+    label: '大笑',
     quotes: [
-      '哈哈哈哈！又被沼泽吞掉了！快去再买弹珠吧！',
+      '哈哈哈哈！又滚进黑洞被沼泽吞掉了！',
       '太惨了！连第一层都过不去，真是绝妙的乐子！',
-      '桀桀桀，听听钢珠滑进败孔的声音，多动听啊！',
+      '桀桀桀，听听钢珠被黑洞吞噬的声音，多动听啊！',
     ],
   },
   sweat: {
     img: '/assets/ichijou_sweat.png',
-    label: '紧张',
+    label: '沮丧',
     quotes: [
       '可恶…居然钻过守门员了？！快给我掉进败孔！',
       '怎么回事！这颗珠子的轨迹不对劲……',
@@ -108,35 +111,21 @@ const MOOD_INFO: Record<IchijouMood, { img: string; label: string; quotes: strin
   },
 };
 
-// Deterministic PRNG for nail-bounce dispersion
-function mulberry32(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-// Build wide staggered brass nail forest in normalized [0..1] circular coordinates
 function buildNailForest(): { x: number; y: number }[] {
   const nails: { x: number; y: number }[] = [];
   const rows = [
-    { y: 0.14, cols: 7, span: 0.56 },
-    { y: 0.19, cols: 8, span: 0.66 },
-    { y: 0.24, cols: 9, span: 0.74 },
-    { y: 0.29, cols: 8, span: 0.72 },
-    { y: 0.34, cols: 9, span: 0.76 },
-    { y: 0.39, cols: 7, span: 0.64 },
+    { y: 0.16, cols: 7, span: 0.56 },
+    { y: 0.21, cols: 8, span: 0.66 },
+    { y: 0.26, cols: 9, span: 0.74 },
+    { y: 0.31, cols: 8, span: 0.72 },
+    { y: 0.36, cols: 9, span: 0.76 },
+    { y: 0.41, cols: 7, span: 0.64 },
   ];
   for (const row of rows) {
     for (let i = 0; i < row.cols; i++) {
       const t = row.cols === 1 ? 0.5 : i / (row.cols - 1);
       const x = 0.5 - row.span / 2 + t * row.span;
-      // Leave a narrow central gap right at the bottom row for the gatekeeper entrance
-      if (row.y >= 0.38 && Math.abs(x - 0.5) < 0.055) continue;
+      if (row.y >= 0.4 && Math.abs(x - 0.5) < 0.055) continue;
       nails.push({ x, y: row.y });
     }
   }
@@ -144,6 +133,7 @@ function buildNailForest(): { x: number; y: number }[] {
 }
 
 const NAILS = buildNailForest();
+const BLACK_HOLE = { x: 0.5, y: 0.905 };
 
 export const PachinkoPage: React.FC<PachinkoPageProps> = ({
   user,
@@ -155,6 +145,7 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
   const [balls, setBalls] = useState(0);
   const [jackpot, setJackpot] = useState(68500);
   const [power, setPower] = useState(74);
+  const [batchCount, setBatchCount] = useState<BatchCount>(1);
   const [autoFire, setAutoFire] = useState(false);
   const [mood, setMood] = useState<IchijouMood>('smirk');
   const [quote, setQuote] = useState(MOOD_INFO.smirk.quotes[0]);
@@ -169,7 +160,6 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
   const floatsRef = useRef<FloatingText[]>([]);
   const nextBallId = useRef(1);
   const shootingRef = useRef(false);
-  const holdTimerRef = useRef<number | null>(null);
   const missStreakRef = useRef(0);
   const playfieldImgRef = useRef<HTMLImageElement | null>(null);
 
@@ -184,7 +174,6 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
     setQuote(list[Math.floor(Math.random() * list.length)]);
   }, []);
 
-  // Load state & playfield texture
   useEffect(() => {
     apiFetch<{ coins: number; balls: number; jackpot: number }>('/api/pachinko/state')
       .then((s) => {
@@ -201,71 +190,81 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
     };
   }, []);
 
-  const fireOneBall = useCallback(async () => {
+  const fireBatch = useCallback(async () => {
     if (shootingRef.current) return;
-    if (balls < 1) {
+    if (balls < batchCount) {
       setAutoFire(false);
-      flashToast('弹珠不足，请先兑换弹珠');
+      flashToast(`弹珠不足 ${batchCount} 颗，请先兑换弹珠`);
       return;
     }
     shootingRef.current = true;
     try {
       const res = await apiFetch<{
-        outcome: PachinkoOutcome;
-        rewardBalls: number;
+        batchCount: number;
+        totalRewardBalls: number;
+        shots: {
+          outcome: PachinkoOutcome;
+          rewardBalls: number;
+          trajectoryParams: TrajectoryParams;
+        }[];
         balls: number;
         coins: number;
         jackpot: number;
-        trajectoryParams: TrajectoryParams;
       }>('/api/pachinko/shoot', {
         method: 'POST',
-        body: JSON.stringify({ power }),
+        body: JSON.stringify({ power, batchCount }),
       });
 
-      // Deduct 1 visually immediately; reward will visually sync when ball lands (also keep server truth)
-      setBalls((b) => Math.max(0, b - 1));
+      setBalls((b) => Math.max(0, b - batchCount));
       setJackpot(res.jackpot);
       soundEngine.playTileClick();
 
-      const prng = mulberry32(res.trajectoryParams.seed);
-      const b: ActiveBall = {
-        id: nextBallId.current++,
-        x: 0.12,
-        y: 0.72,
-        vx: 0,
-        vy: 0,
-        phase: 'rail',
-        railT: 0,
-        orbitAngle: prng() * Math.PI * 2,
-        orbitRemaining: 0,
-        orbitRadius: 0.085,
-        outcome: res.outcome,
-        rewardBalls: res.rewardBalls,
-        params: res.trajectoryParams,
-        trail: [],
-        settled: false,
-      };
-      // Store server post-settlement balance for sync on completion
-      (b as ActiveBall & { serverBallsAfter?: number }).serverBallsAfter = res.balls;
-      ballsRef.current.push(b);
+      const totalShots = res.shots.length;
+      res.shots.forEach((shot, idx) => {
+        const delay = shot.trajectoryParams.launchDelayMs || 0;
+        window.setTimeout(() => {
+          // Spawn directly from TOP opening arc, widely dispersed across x = 0.24..0.76!
+          const startX = 0.5 + shot.trajectoryParams.entrySpread * 0.28;
+          const startY = 0.08 + Math.abs(shot.trajectoryParams.entrySpread) * 0.03;
+          const b: ActiveBall = {
+            id: nextBallId.current++,
+            x: startX,
+            y: startY,
+            vx: shot.trajectoryParams.vxJitter * 0.0022 + shot.trajectoryParams.entrySpread * 0.003,
+            vy: 0.003 + (shot.trajectoryParams.power / 100) * 0.004,
+            scale: 1,
+            phase: 'nails',
+            orbitAngle: Math.random() * Math.PI * 2,
+            orbitRemaining: 0,
+            orbitRadius: 0.085,
+            outcome: shot.outcome,
+            rewardBalls: shot.rewardBalls,
+            params: shot.trajectoryParams,
+            trail: [],
+            settled: false,
+            serverBallsAfter: idx === totalShots - 1 ? res.balls : undefined,
+          };
+          ballsRef.current.push(b);
+        }, delay);
+      });
     } catch (err) {
       setAutoFire(false);
       flashToast(err instanceof Error ? err.message : '发射失败');
     } finally {
       shootingRef.current = false;
     }
-  }, [balls, power]);
+  }, [balls, batchCount, power]);
 
-  // Auto-fire interval
   useEffect(() => {
     if (!autoFire) return;
+    const intervalMs = batchCount >= 20 ? 1800 : batchCount >= 5 ? 950 : 420;
     const id = window.setInterval(() => {
-      fireOneBall();
-    }, 380);
+      fireBatch();
+    }, intervalMs);
     return () => clearInterval(id);
-  }, [autoFire, fireOneBall]);
+  }, [autoFire, batchCount, fireBatch]);
 
-  // Real-time 60fps Canvas Physics & Bog Playfield Render Loop
+  // Real-time 60fps Canvas Physics Loop (Top Launch + Wide Nail Dispersion + Bottom Black Hole Vortex!)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -282,24 +281,29 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
       t += 0.016;
       ctx.clearRect(0, 0, S, S);
 
-      // Circular clip for zoomed-in Bog playfield
       ctx.save();
       ctx.beginPath();
       ctx.arc(S / 2, S / 2, S * 0.465, 0, Math.PI * 2);
       ctx.clip();
 
-      // 1. Draw high-detail Bog playfield image
       if (playfieldImgRef.current) {
         ctx.drawImage(playfieldImgRef.current, 0, 0, S, S);
       } else {
         ctx.fillStyle = '#18181b';
         ctx.fillRect(0, 0, S, S);
       }
-      // Slight dark contrast veil so gleaming silver steel balls pop crisply
-      ctx.fillStyle = 'rgba(8, 10, 16, 0.24)';
+      ctx.fillStyle = 'rgba(8, 10, 16, 0.25)';
       ctx.fillRect(0, 0, S, S);
 
-      // 2. Draw glowing brass nail highlights (matching physics coordinates!)
+      // Top Golden Ball Dropper Nozzle
+      ctx.save();
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(S * 0.5, S * 0.065, S * 0.22, S * 0.025, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Glowing Brass Nails
       for (const n of NAILS) {
         ctx.fillStyle = '#fde047';
         ctx.beginPath();
@@ -310,35 +314,33 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
         ctx.stroke();
       }
 
-      // 3. Animated Mechanical Twin-Wing Gatekeeper at (0.5, 0.44)
+      // Mechanical Twin-Wing Gatekeeper at (0.5, 0.45)
       const gateOpen = 0.025 + (Math.sin(t * 5.2) * 0.5 + 0.5) * 0.032;
       ctx.save();
       ctx.strokeStyle = '#fbbf24';
       ctx.fillStyle = '#dc2626';
       ctx.lineWidth = 2;
-      // Left wing
       ctx.beginPath();
-      ctx.moveTo((0.5 - gateOpen) * S, 0.43 * S);
-      ctx.lineTo((0.5 - gateOpen - 0.07) * S, 0.415 * S);
-      ctx.lineTo((0.5 - gateOpen - 0.05) * S, 0.455 * S);
+      ctx.moveTo((0.5 - gateOpen) * S, 0.44 * S);
+      ctx.lineTo((0.5 - gateOpen - 0.07) * S, 0.425 * S);
+      ctx.lineTo((0.5 - gateOpen - 0.05) * S, 0.465 * S);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      // Right wing
       ctx.beginPath();
-      ctx.moveTo((0.5 + gateOpen) * S, 0.43 * S);
-      ctx.lineTo((0.5 + gateOpen + 0.07) * S, 0.415 * S);
-      ctx.lineTo((0.5 + gateOpen + 0.05) * S, 0.455 * S);
+      ctx.moveTo((0.5 + gateOpen) * S, 0.44 * S);
+      ctx.lineTo((0.5 + gateOpen + 0.07) * S, 0.425 * S);
+      ctx.lineTo((0.5 + gateOpen + 0.05) * S, 0.465 * S);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
       ctx.restore();
 
-      // 4. Animated 3-Tier Rotating Bog Roulette Plates (subtle live glowing holes)
+      // 3-Tier Rotating Bog Roulette Plates
       const tiers = [
-        { y: 0.56, r: 0.088, holes: 3, speed: 1.4, color: '#38bdf8' },
-        { y: 0.685, r: 0.092, holes: 4, speed: -1.8, color: '#fbbf24' },
-        { y: 0.815, r: 0.098, holes: 5, speed: 2.2, color: '#ef4444' },
+        { y: 0.56, r: 0.086, holes: 3, speed: 1.4 },
+        { y: 0.675, r: 0.09, holes: 4, speed: -1.8 },
+        { y: 0.79, r: 0.095, holes: 5, speed: 2.2 },
       ];
       tiers.forEach((tier, idx) => {
         const cx = S * 0.5;
@@ -347,16 +349,16 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
         ctx.strokeStyle = idx === 2 ? 'rgba(251,191,36,0.85)' : 'rgba(226,232,240,0.45)';
         ctx.lineWidth = idx === 2 ? 2.5 : 1.5;
         ctx.beginPath();
-        ctx.ellipse(cx, cy, S * tier.r, S * tier.r * 0.42, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx, cy, S * tier.r, S * tier.r * 0.4, 0, 0, Math.PI * 2);
         ctx.stroke();
 
         for (let h = 0; h < tier.holes; h++) {
           const ang = t * tier.speed + (h / tier.holes) * Math.PI * 2;
           const hx = cx + Math.cos(ang) * S * tier.r * 0.62;
-          const hy = cy + Math.sin(ang) * S * tier.r * 0.26;
+          const hy = cy + Math.sin(ang) * S * tier.r * 0.25;
           const isWinHole = h === 0;
           ctx.beginPath();
-          ctx.arc(hx, hy, isWinHole ? 5.5 : 4.2, 0, Math.PI * 2);
+          ctx.arc(hx, hy, isWinHole ? 5.2 : 4, 0, Math.PI * 2);
           ctx.fillStyle = isWinHole ? (idx === 2 ? '#ef4444' : '#22c55e') : '#09090e';
           ctx.fill();
           ctx.strokeStyle = isWinHole ? '#fef08a' : '#64748b';
@@ -366,72 +368,78 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
         ctx.restore();
       });
 
-      // 5. Update & Render Steel Balls with Wide Dispersion Physics
+      // Prominent Bottom Swirling Black Hole (黑洞) where losing balls roll & vanish!
+      ctx.save();
+      const bhX = BLACK_HOLE.x * S;
+      const bhY = BLACK_HOLE.y * S;
+      const bhGrad = ctx.createRadialGradient(bhX, bhY, 4, bhX, bhY, 34);
+      bhGrad.addColorStop(0, '#000000');
+      bhGrad.addColorStop(0.55, '#1e0a2e');
+      bhGrad.addColorStop(0.82, 'rgba(147, 51, 234, 0.55)');
+      bhGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = bhGrad;
+      ctx.beginPath();
+      ctx.ellipse(bhX, bhY, 38, 20, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Swirling accretion ring
+      ctx.strokeStyle = 'rgba(192, 132, 252, 0.75)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      ctx.lineDashOffset = -t * 36;
+      ctx.beginPath();
+      ctx.ellipse(bhX, bhY, 26, 12, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // Update & Render Steel Balls
       const active = ballsRef.current;
       for (let i = active.length - 1; i >= 0; i--) {
         const b = active[i];
-        const entersPlate =
-          b.outcome !== 'nail_miss' && b.outcome !== 'gate_bounce';
+        const entersPlate = b.outcome !== 'nail_miss' && b.outcome !== 'gate_bounce';
 
-        if (b.phase === 'rail') {
-          // Launch around the left circular rim up to top arc with wide entry spread
-          b.railT += 0.055 + (b.params.power / 100) * 0.03;
-          // Target release angle along top arc (-145deg to -35deg) so balls spread widely across the whole nail forest!
-          const targetAngle = -Math.PI / 2 + b.params.entrySpread * 0.88;
-          const curAngle = Math.PI * 0.85 + (targetAngle - Math.PI * 0.85) * Math.min(1, b.railT);
-          b.x = 0.5 + Math.cos(curAngle) * 0.435;
-          b.y = 0.5 + Math.sin(curAngle) * 0.435;
-
-          if (b.railT >= 1) {
-            b.phase = 'nails';
-            // Give varied horizontal velocity so every ball scatters across different nail columns
-            b.vx = (-b.params.entrySpread * 0.0045) + b.params.vxJitter * 0.0022;
-            b.vy = 0.002 + Math.random() * 0.003;
-          }
-        } else if (b.phase === 'nails') {
-          // Gravity + real brass nail collision with organic dispersion
-          b.vy += 0.00042;
+        if (b.phase === 'nails') {
+          b.vy += 0.00044;
           b.x += b.vx;
           b.y += b.vy;
 
-          // Keep inside circular glass boundary
+          // Circular glass boundary bounce
           const dxC = b.x - 0.5;
           const dyC = b.y - 0.5;
           const distC = Math.hypot(dxC, dyC);
-          if (distC > 0.43) {
+          if (distC > 0.435) {
             const nx = dxC / distC;
             const ny = dyC / distC;
-            b.x = 0.5 + nx * 0.43;
-            b.y = 0.5 + ny * 0.43;
+            b.x = 0.5 + nx * 0.435;
+            b.y = 0.5 + ny * 0.435;
             const dot = b.vx * nx + b.vy * ny;
-            b.vx = (b.vx - 2 * dot * nx) * 0.65;
-            b.vy = (b.vy - 2 * dot * ny) * 0.65;
+            b.vx = (b.vx - 2 * dot * nx) * 0.62;
+            b.vy = (b.vy - 2 * dot * ny) * 0.62;
           }
 
-          // Collide with every brass nail -> scatter + golden sparks!
+          // Collide with brass nails -> wide dispersion!
           for (const n of NAILS) {
             const dx = b.x - n.x;
             const dy = b.y - n.y;
             const dist = Math.hypot(dx, dy);
-            const minD = 0.018;
+            const minD = 0.017;
             if (dist < minD && dist > 0.0001) {
               const nx = dx / dist;
               const ny = dy / dist;
               b.x = n.x + nx * minD;
               b.y = n.y + ny * minD;
               const dot = b.vx * nx + b.vy * ny;
-              // Add slight randomized lateral kick so balls disperse widely
-              const kick = (Math.random() - 0.5) * 0.0055;
+              const kick = (Math.random() - 0.5) * 0.0062;
               b.vx = (b.vx - 2 * dot * nx) * b.params.restitution + kick;
               b.vy = Math.max(0.001, (b.vy - 2 * dot * ny) * b.params.restitution);
-              if (!lowPower) {
-                for (let sp = 0; sp < 4; sp++) {
+              if (!lowPower && sparksRef.current.length < 120) {
+                for (let sp = 0; sp < 3; sp++) {
                   sparksRef.current.push({
                     x: n.x * S,
                     y: n.y * S,
                     vx: (Math.random() - 0.5) * 4,
                     vy: (Math.random() - 0.5) * 4,
-                    life: 14,
+                    life: 12,
                     color: '#fde047',
                   });
                 }
@@ -439,21 +447,16 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
             }
           }
 
-          // Gentle guidance ONLY in lower nail zone (y > 0.30) to honor authoritative server outcome
-          if (b.y > 0.3) {
+          if (b.y > 0.32 && b.y < 0.45) {
             if (entersPlate) {
-              b.vx += (0.5 - b.x) * 0.0045;
-            } else if (b.outcome === 'gate_bounce' && b.y < 0.42) {
-              b.vx += (0.5 - b.x) * 0.0025;
-            } else if (b.outcome === 'nail_miss') {
-              // Spread toward left or right outer gutter naturally
-              const gutterDir = b.x >= 0.5 ? 1 : -1;
-              b.vx += gutterDir * 0.0008;
+              b.vx += (0.5 - b.x) * 0.0048;
+            } else if (b.outcome === 'gate_bounce') {
+              b.vx += (0.5 - b.x) * 0.0028;
             }
           }
 
-          // Gatekeeper check at y >= 0.43
-          if (b.y >= 0.43 && b.y <= 0.47 && Math.abs(b.x - 0.5) < 0.09) {
+          // Gatekeeper at y ~ 0.45
+          if (b.y >= 0.435 && b.y <= 0.475 && Math.abs(b.x - 0.5) < 0.095) {
             if (entersPlate) {
               b.phase = 'tier1';
               b.orbitRadius = 0.082;
@@ -461,42 +464,37 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
               triggerMood('sweat');
               soundEngine.playAction('chi');
             } else if (b.outcome === 'gate_bounce') {
-              // Dramatic bounce off the mechanical dragon-jaw gatekeeper!
-              b.vy = -0.009;
+              b.vy = -0.0085;
               b.vx = (Math.random() < 0.5 ? -1 : 1) * (0.008 + Math.random() * 0.006);
-              b.outcome = 'nail_miss'; // now falls to gutter
-              soundEngine.playTileClick();
-              for (let sp = 0; sp < 8; sp++) {
-                sparksRef.current.push({
-                  x: b.x * S,
-                  y: b.y * S,
-                  vx: (Math.random() - 0.5) * 6,
-                  vy: -Math.random() * 5,
-                  life: 18,
-                  color: '#ef4444',
-                });
-              }
+              b.outcome = 'nail_miss';
             }
           }
 
-          // Fell out of playfield into side/bottom waste chute
-          if (b.y > 0.92) {
-            b.phase = 'done';
+          // Below y > 0.62, losing balls funnel smoothly down toward the bottom black hole!
+          if (b.y > 0.62 && !entersPlate) {
+            b.vx += (BLACK_HOLE.x - b.x) * 0.0042;
+            b.vy += 0.0005;
+          }
+
+          // Reached bottom black hole zone -> enter vortex suck animation!
+          if (Math.hypot(b.x - BLACK_HOLE.x, b.y - BLACK_HOLE.y) < 0.075 || b.y > 0.89) {
+            b.phase = 'suck_hole';
           }
         } else if (b.phase === 'tier1' || b.phase === 'tier2' || b.phase === 'tier3') {
-          const tierY = b.phase === 'tier1' ? 0.56 : b.phase === 'tier2' ? 0.685 : 0.815;
-          // Suspenseful slowdown on Tier 3!
+          const tierY = b.phase === 'tier1' ? 0.56 : b.phase === 'tier2' ? 0.675 : 0.79;
           const angStep = b.phase === 'tier3' ? Math.max(0.045, Math.min(0.14, b.orbitRemaining * 0.035)) : 0.16;
           b.orbitAngle += angStep;
           b.orbitRemaining -= angStep;
           b.orbitRadius = Math.max(0.025, b.orbitRadius * 0.993);
 
           b.x = 0.5 + Math.cos(b.orbitAngle) * b.orbitRadius;
-          b.y = tierY + Math.sin(b.orbitAngle) * b.orbitRadius * 0.42;
+          b.y = tierY + Math.sin(b.orbitAngle) * b.orbitRadius * 0.4;
 
           if (b.orbitRemaining <= 0) {
             if (b.phase === 'tier1') {
-              if (b.outcome === 'tier1_fail' || b.outcome === 'tier1_bonus') {
+              if (b.outcome === 'tier1_fail') {
+                b.phase = 'suck_hole'; // losing ball falls into black hole
+              } else if (b.outcome === 'tier1_bonus') {
                 b.phase = 'done';
               } else {
                 b.phase = 'tier2';
@@ -506,56 +504,61 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
                 soundEngine.playAction('pong');
               }
             } else if (b.phase === 'tier2') {
-              if (b.outcome === 'tier2_fail' || b.outcome === 'tier2_win') {
+              if (b.outcome === 'tier2_fail') {
+                b.phase = 'suck_hole';
+              } else if (b.outcome === 'tier2_win') {
                 b.phase = 'done';
               } else {
                 b.phase = 'tier3';
                 b.orbitRadius = 0.092;
                 b.orbitRemaining = b.params.tier3Spins * Math.PI * 2;
-                triggerMood('panic'); // Tier 3 suspense -> Ichijou panics!
+                triggerMood('panic');
                 soundEngine.playAction('kong');
               }
             } else {
               b.phase = 'done';
             }
           }
+        } else if (b.phase === 'suck_hole') {
+          // Pull smoothly into bottom black hole and shrink to vanish!
+          b.x += (BLACK_HOLE.x - b.x) * 0.22;
+          b.y += (BLACK_HOLE.y - b.y) * 0.22;
+          b.scale *= 0.84;
+          if (b.scale < 0.14) {
+            b.phase = 'done';
+          }
         }
 
-        // Record crisp silver trail
+        // Crisp metallic trail
         b.trail.push({ x: b.x * S, y: b.y * S });
-        if (b.trail.length > 10) b.trail.shift();
-
-        if (b.trail.length > 1) {
+        if (b.trail.length > 8) b.trail.shift();
+        if (b.trail.length > 1 && b.scale > 0.3) {
           ctx.beginPath();
           ctx.moveTo(b.trail[0].x, b.trail[0].y);
           for (let ti = 1; ti < b.trail.length; ti++) {
             ctx.lineTo(b.trail[ti].x, b.trail[ti].y);
           }
-          ctx.strokeStyle = b.phase === 'tier3' ? 'rgba(251,191,36,0.75)' : 'rgba(226,232,240,0.45)';
-          ctx.lineWidth = 3;
+          ctx.strokeStyle = b.phase === 'tier3' ? 'rgba(251,191,36,0.75)' : 'rgba(226,232,240,0.42)';
+          ctx.lineWidth = 2.6 * b.scale;
           ctx.stroke();
         }
 
-        // Draw gleaming metallic steel ball
+        // Metallic silver ball
         const bx = b.x * S;
         const by = b.y * S;
-        const g = ctx.createRadialGradient(bx - 2, by - 2, 1, bx, by, 7);
+        const rad = Math.max(1, 5.8 * b.scale);
+        const g = ctx.createRadialGradient(bx - rad * 0.3, by - rad * 0.3, 0.5, bx, by, rad);
         g.addColorStop(0, '#ffffff');
         g.addColorStop(0.45, '#cbd5e1');
         g.addColorStop(1, '#334155');
         ctx.fillStyle = g;
         ctx.beginPath();
-        ctx.arc(bx, by, 6.2, 0, Math.PI * 2);
+        ctx.arc(bx, by, rad, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = 'rgba(255,255,255,0.6)';
-        ctx.lineWidth = 0.8;
-        ctx.stroke();
 
-        // Settle finished ball
         if (b.phase === 'done' && !b.settled) {
           b.settled = true;
-          const serverAfter = (b as ActiveBall & { serverBallsAfter?: number }).serverBallsAfter;
-          if (serverAfter !== undefined) setBalls(serverAfter);
+          if (b.serverBallsAfter !== undefined) setBalls(b.serverBallsAfter);
 
           if (b.rewardBalls > 0) {
             missStreakRef.current = 0;
@@ -568,23 +571,18 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
             });
             if (b.outcome === 'tier3_jackpot') {
               triggerMood('panic');
-              soundEngine.playHu(true);
+              soundEngine.playHu(true, `沼泽突破大奖，获得${b.rewardBalls}颗钢珠！`, 'ichijou');
               setJackpotBanner(b.rewardBalls);
               setShaking(true);
               setTimeout(() => setShaking(false), 600);
               setTimeout(() => setJackpotBanner(null), 3200);
             } else if (b.outcome === 'tier2_win') {
               triggerMood('sweat');
-              soundEngine.playHu(false);
-            } else if (b.outcome === 'tier3_near_miss') {
-              triggerMood('laugh');
-              soundEngine.playAction('flower');
-            } else {
-              soundEngine.playAction('flower');
+              soundEngine.playHu(false, `二层银奖，${b.rewardBalls}颗钢珠`, 'ichijou');
             }
           } else {
             missStreakRef.current++;
-            if (b.outcome === 'tier1_fail' || b.outcome === 'tier2_fail' || missStreakRef.current >= 4) {
+            if (b.outcome === 'tier1_fail' || b.outcome === 'tier2_fail' || missStreakRef.current >= 5) {
               triggerMood('laugh');
               missStreakRef.current = 0;
             } else if (missStreakRef.current === 2) {
@@ -595,20 +593,20 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
         }
       }
 
-      // 6. Sparks
+      // Sparks
       for (let i = sparksRef.current.length - 1; i >= 0; i--) {
         const sp = sparksRef.current[i];
         sp.x += sp.vx;
         sp.y += sp.vy;
         sp.life--;
         ctx.fillStyle = sp.color;
-        ctx.globalAlpha = Math.max(0, sp.life / 18);
+        ctx.globalAlpha = Math.max(0, sp.life / 14);
         ctx.fillRect(sp.x, sp.y, 3, 3);
         ctx.globalAlpha = 1;
         if (sp.life <= 0) sparksRef.current.splice(i, 1);
       }
 
-      // 7. Floating Reward Texts
+      // Floating reward texts
       for (let i = floatsRef.current.length - 1; i >= 0; i--) {
         const ft = floatsRef.current[i];
         ft.y -= 0.9;
@@ -628,7 +626,7 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
 
       ctx.restore();
 
-      // 8. Outer Glowing Crimson-Gold Marquee Ring with Chasing Bulbs
+      // Outer Marquee Ring
       ctx.save();
       ctx.strokeStyle = '#b91c1c';
       ctx.lineWidth = 14;
@@ -667,11 +665,7 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
 
   const handleBuy = async (count: number) => {
     try {
-      const res = await apiFetch<{
-        coins: number;
-        balls: number;
-        user: UserProfile;
-      }>('/api/pachinko/buy', {
+      const res = await apiFetch<{ coins: number; balls: number; user: UserProfile }>('/api/pachinko/buy', {
         method: 'POST',
         body: JSON.stringify({ count }),
       });
@@ -724,11 +718,10 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
         backgroundPosition: 'center',
         display: 'flex',
         flexDirection: 'column',
-        padding: '30px 14px 10px',
+        padding: '30px max(18px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left))',
         gap: 8,
       }}
     >
-      {/* Dark atmospheric veil */}
       <div style={{ position: 'absolute', inset: 0, background: 'rgba(6, 7, 12, 0.58)', pointerEvents: 'none' }} />
 
       {/* Top Bar */}
@@ -768,6 +761,7 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
             zIndex: 90,
             background: 'rgba(136,19,55,0.95)',
             border: '1.5px solid #fbbf24',
+            borderRadius: 6,
             color: '#fef08a',
             padding: '7px 18px',
             fontSize: 13,
@@ -780,10 +774,10 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
 
       {/* Main 3-Column Arena */}
       <div style={{ position: 'relative', zIndex: 10, flex: 1, minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        {/* LEFT: Manager Seiya Ichijou Dynamic 4-Expression Panel + Jackpot */}
-        <div style={{ width: 220, height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 8 }}>
+        {/* LEFT: Ichijou Dynamic 4-Expression Panel + Jackpot */}
+        <div style={{ width: 215, height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 8 }}>
           <div className="kaiji-panel" style={{ flex: 1, padding: 8, position: 'relative', overflow: 'hidden', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end' }}>
-            <div style={{ position: 'absolute', top: 6, left: 8, background: '#e11d48', color: '#fef08a', fontSize: 11, fontWeight: 900, padding: '1px 7px', zIndex: 3 }}>
+            <div style={{ position: 'absolute', top: 6, left: 8, background: '#e11d48', color: '#fef08a', fontSize: 11, fontWeight: 900, padding: '1px 7px', borderRadius: 4, zIndex: 3 }}>
               一条圣也 · {moodMeta.label}
             </div>
             <img
@@ -791,8 +785,8 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
               alt={`一条圣也-${moodMeta.label}`}
               className="living-character"
               style={{
-                height: '86%',
-                maxHeight: 220,
+                height: '84%',
+                maxHeight: 210,
                 objectFit: 'contain',
                 ['--char-glow' as string]: mood === 'panic' ? '#ef4444' : '#06b6d4',
               }}
@@ -825,7 +819,7 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
           </div>
         </div>
 
-        {/* CENTER: Zoomed-in Circular Bog Main Playfield Canvas */}
+        {/* CENTER: Zoomed-in Circular Bog Playfield */}
         <div style={{ flex: 1, height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
           <canvas
             ref={canvasRef}
@@ -846,6 +840,7 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
                 padding: '14px 28px',
                 background: 'linear-gradient(135deg, #be123c, #f59e0b)',
                 border: '3px solid #fef08a',
+                borderRadius: 10,
                 boxShadow: '0 0 40px #e11d48',
                 textAlign: 'center',
               }}
@@ -856,27 +851,46 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
           )}
         </div>
 
-        {/* RIGHT: Mobile Touch Controls Dock */}
-        <div className="kaiji-panel" style={{ width: 200, height: '100%', padding: 12, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 8 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {/* RIGHT: Batch Selector (1/5/10/20/50) + Controls */}
+        <div className="kaiji-panel" style={{ width: 215, height: '100%', padding: 10, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 6 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             <button
               onClick={() => setBuyOpen(true)}
               className="kaiji-btn-primary"
-              style={{ padding: '8px 0', fontSize: 13, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
+              style={{ padding: '7px 0', fontSize: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
             >
-              <Sparkles size={14} /> 兑换弹珠 (1:1)
+              <Sparkles size={13} /> 兑换弹珠 (1:1)
             </button>
             <button
               onClick={handleCashoutAndLeave}
               className="kaiji-btn-secondary"
-              style={{ padding: '7px 0', fontSize: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}
+              style={{ padding: '6px 0', fontSize: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}
             >
               <LogOut size={13} /> 结算离机 (×0.9)
             </button>
           </div>
 
-          <div style={{ background: 'rgba(0,0,0,0.35)', padding: 10, border: '1px solid rgba(251,191,36,0.25)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 6 }}>
+          {/* Batch Count Selector: 1 / 5 / 10 / 20 / 50 */}
+          <div style={{ background: 'rgba(0,0,0,0.35)', padding: 8, borderRadius: 6, border: '1px solid rgba(251,191,36,0.25)' }}>
+            <div style={{ fontSize: 11, color: '#cbd5e1', marginBottom: 5, fontWeight: 700 }}>
+              单次发射数量（顶部齐射）
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 4 }}>
+              {([1, 5, 10, 20, 50] as BatchCount[]).map((cnt) => (
+                <button
+                  key={cnt}
+                  onClick={() => setBatchCount(cnt)}
+                  className={batchCount === cnt ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
+                  style={{ padding: '5px 0', fontSize: 11 }}
+                >
+                  {cnt}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ background: 'rgba(0,0,0,0.35)', padding: 8, borderRadius: 6, border: '1px solid rgba(251,191,36,0.25)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 4 }}>
               <span style={{ color: '#cbd5e1' }}>发射力度</span>
               <span style={{ color: '#fde047', fontWeight: 900 }}>{power}%</span>
             </div>
@@ -888,45 +902,27 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
               onChange={(e) => setPower(Number(e.target.value))}
               style={{ width: '100%', accentColor: '#e11d48' }}
             />
-            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 10, fontSize: 12, cursor: 'pointer' }}>
+            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 6, fontSize: 11, cursor: 'pointer' }}>
               <span>自动连发</span>
               <input
                 type="checkbox"
                 checked={autoFire}
                 onChange={(e) => setAutoFire(e.target.checked)}
-                style={{ transform: 'scale(1.2)', accentColor: '#22c55e' }}
+                style={{ transform: 'scale(1.15)', accentColor: '#22c55e' }}
               />
             </label>
           </div>
 
           <button
-            onMouseDown={() => {
-              fireOneBall();
-              holdTimerRef.current = window.setInterval(() => fireOneBall(), 320);
-            }}
-            onMouseUp={() => {
-              if (holdTimerRef.current) clearInterval(holdTimerRef.current);
-            }}
-            onMouseLeave={() => {
-              if (holdTimerRef.current) clearInterval(holdTimerRef.current);
-            }}
-            onTouchStart={(e) => {
-              e.preventDefault();
-              fireOneBall();
-              holdTimerRef.current = window.setInterval(() => fireOneBall(), 320);
-            }}
-            onTouchEnd={() => {
-              if (holdTimerRef.current) clearInterval(holdTimerRef.current);
-            }}
+            onClick={fireBatch}
             className="kaiji-btn-primary"
             style={{
-              padding: '18px 0',
-              fontSize: 18,
-              borderRadius: 6,
+              padding: '14px 0',
+              fontSize: 16,
               boxShadow: '0 0 24px rgba(225,29,72,0.65)',
             }}
           >
-            按住发射
+            发射 ×{batchCount} 珠
           </button>
         </div>
       </div>

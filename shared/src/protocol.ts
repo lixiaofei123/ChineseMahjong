@@ -20,7 +20,7 @@ export interface RoomRules {
   circles: 1 | 4;          // 1=东风一圈(4局), 4=东南西北四圈(16局)
   minFan: number;          // 国标默认 8
   baseBet: number;         // 底分金币/番 (0=休闲练习房, 10, 50, 100)
-  turnTimeoutSec: 15 | 30; // 出牌时限
+  turnTimeoutSec: 15 | 30 | 60 | 120 | 300; // 出牌时限
   includeFlowers: boolean; // 含8花牌
 }
 
@@ -137,6 +137,7 @@ export interface GameVfxEvent {
   id: string;
   type: 'discard' | 'chi' | 'pong' | 'kong' | 'flower' | 'hu' | 'special_cutin' | 'bankruptcy';
   seatIndex: number;
+  nickname?: string;
   characterId: CharacterId;
   tile?: TileCode;
   label?: string;

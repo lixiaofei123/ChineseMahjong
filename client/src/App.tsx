@@ -101,12 +101,16 @@ export const App: React.FC = () => {
       } else if (event === 'game:vfx') {
         const vfx = payload as GameVfxEvent;
         setActiveVfx(vfx);
-        if (vfx.type === 'special_cutin') soundEngine.playHu(true);
-        else if (vfx.type === 'hu') soundEngine.playHu(false);
-        else if (vfx.type === 'chi' || vfx.type === 'pong' || vfx.type === 'kong' || vfx.type === 'flower') {
-          soundEngine.playAction(vfx.type);
+        if (vfx.type === 'discard' && vfx.tile) {
+          soundEngine.announceDiscard(vfx.tile, vfx.characterId);
+        } else if (vfx.type === 'special_cutin') {
+          soundEngine.playHu(true, `${vfx.label}，${vfx.fanTotal || ''}番！`, vfx.characterId);
+        } else if (vfx.type === 'hu') {
+          soundEngine.playHu(false, `${vfx.label || '和牌'}！${vfx.fanTotal ? `${vfx.fanTotal}番` : ''}`, vfx.characterId);
+        } else if (vfx.type === 'chi' || vfx.type === 'pong' || vfx.type === 'kong' || vfx.type === 'flower') {
+          soundEngine.playAction(vfx.type, vfx.label, vfx.characterId);
         }
-        const duration = vfx.type === 'special_cutin' ? 2900 : vfx.type === 'discard' ? 500 : 1200;
+        const duration = vfx.type === 'special_cutin' ? 2900 : vfx.type === 'discard' ? 1150 : 1250;
         window.setTimeout(() => {
           setActiveVfx((cur) => (cur?.id === vfx.id ? null : cur));
         }, duration);

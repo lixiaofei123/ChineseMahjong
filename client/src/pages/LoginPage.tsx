@@ -104,7 +104,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoggedIn, lowPower }) =>
               padding: '6px 18px',
               background: 'linear-gradient(135deg, rgba(136,19,55,0.92), rgba(9,9,14,0.92))',
               border: '2px solid #fbbf24',
-              clipPath: 'polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%)',
+              borderRadius: 8,
               boxShadow: '0 0 28px rgba(225,29,72,0.55)',
             }}
           >

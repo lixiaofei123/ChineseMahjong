@@ -19,6 +19,7 @@ export type PachinkoOutcome =
 
 const CASHOUT_RATE = 0.9;
 const TARGET_RTP = 1.2;
+const ALLOWED_BATCH_COUNTS = new Set([1, 5, 10, 20, 50]);
 
 function getJackpot(): number {
   const row = queryOne<{ value: string }>('SELECT value FROM system_config WHERE key = ?', ['pachinkoJackpot']);
@@ -62,6 +63,7 @@ pachinkoRouter.get('/state', (req: AuthedRequest, res) => {
     cashoutRate: CASHOUT_RATE,
     rtp: TARGET_RTP,
     jackpot: getJackpot(),
+    allowedBatchCounts: [1, 5, 10, 20, 50],
   });
 });
 
@@ -112,6 +114,8 @@ pachinkoRouter.post('/buy', (req: AuthedRequest, res) => {
 pachinkoRouter.post('/shoot', (req: AuthedRequest, res) => {
   const userId = req.auth!.userId;
   const power = Math.max(10, Math.min(100, Number(req.body?.power ?? 75)));
+  const rawBatch = Number(req.body?.batchCount ?? 1);
+  const batchCount = ALLOWED_BATCH_COUNTS.has(rawBatch) ? rawBatch : 1;
 
   const row = queryOne<{ coins: number; pachinko_balls: number }>(
     'SELECT coins, pachinko_balls FROM users WHERE id = ?',
@@ -122,52 +126,87 @@ pachinkoRouter.post('/shoot', (req: AuthedRequest, res) => {
     return;
   }
   const currentBalls = row.pachinko_balls || 0;
-  if (currentBalls < 1) {
-    res.status(400).json({ error: '弹珠不足，请先使用金币兑换弹珠' });
+  if (currentBalls < batchCount) {
+    res.status(400).json({ error: `弹珠不足，需要至少 ${batchCount} 颗弹珠` });
     return;
   }
 
-  // Authoritative server-side outcome roll (1.20x overall ball payout)
-  const { outcome, rewardBalls } = rollPachinkoOutcome();
-  const nextBalls = currentBalls - 1 + rewardBalls;
-
   let jackpot = getJackpot();
-  if (outcome === 'tier3_jackpot') {
-    jackpot = Math.max(50000, jackpot - 267);
-  } else if (rewardBalls === 0) {
-    jackpot += 1;
-  }
-  setJackpot(jackpot);
+  let totalRewardBalls = 0;
+  const shots: {
+    outcome: PachinkoOutcome;
+    rewardBalls: number;
+    trajectoryParams: {
+      seed: number;
+      power: number;
+      entrySpread: number;
+      vxJitter: number;
+      restitution: number;
+      tier1Spins: number;
+      tier2Spins: number;
+      tier3Spins: number;
+      launchDelayMs: number;
+    };
+  }[] = [];
 
+  for (let i = 0; i < batchCount; i++) {
+    const { outcome, rewardBalls } = rollPachinkoOutcome();
+    totalRewardBalls += rewardBalls;
+    if (outcome === 'tier3_jackpot') {
+      jackpot = Math.max(50000, jackpot - 267);
+    } else if (rewardBalls === 0) {
+      jackpot += 1;
+    }
+
+    // Spread entry positions evenly + randomly across top opening (-0.82 .. +0.82)
+    const baseBucket = batchCount > 1 ? ((i / (batchCount - 1)) * 2 - 1) * 0.72 : (Math.random() * 2 - 1) * 0.72;
+    const entrySpread = Math.max(-0.85, Math.min(0.85, baseBucket + (Math.random() - 0.5) * 0.35));
+
+    shots.push({
+      outcome,
+      rewardBalls,
+      trajectoryParams: {
+        seed: Math.floor(Math.random() * 1e9),
+        power,
+        entrySpread,
+        vxJitter: (Math.random() - 0.5) * 4.2,
+        restitution: 0.52 + Math.random() * 0.22,
+        tier1Spins: 1.5 + Math.random() * 1.4,
+        tier2Spins: 1.8 + Math.random() * 1.6,
+        tier3Spins: outcome === 'tier3_jackpot' || outcome === 'tier3_near_miss' ? 2.6 + Math.random() * 1.5 : 1.2,
+        launchDelayMs: Math.floor(i * (batchCount >= 20 ? 35 : 65)),
+      },
+    });
+  }
+
+  const nextBalls = currentBalls - batchCount + totalRewardBalls;
+  setJackpot(jackpot);
   runSql('UPDATE users SET pachinko_balls = ? WHERE id = ?', [nextBalls, userId], false);
   runSql(
     'INSERT INTO pachinko_logs (id, user_id, action, balls_delta, coins_delta, outcome, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    [uuidv4(), userId, 'SHOOT', rewardBalls - 1, 0, outcome, new Date().toISOString()],
+    [
+      uuidv4(),
+      userId,
+      batchCount > 1 ? `SHOOT_X${batchCount}` : 'SHOOT',
+      totalRewardBalls - batchCount,
+      0,
+      shots[0].outcome,
+      new Date().toISOString(),
+    ],
     true
   );
 
-  // Generate wide-dispersion randomized physics parameters so balls spread naturally across the nail forest
-  const spreadSign = Math.random() < 0.5 ? -1 : 1;
-  const trajectoryParams = {
-    seed: Math.floor(Math.random() * 1e9),
-    power,
-    // Wide dispersion across the top arc (-0.85 .. +0.85 normalized width)
-    entrySpread: spreadSign * (0.15 + Math.random() * 0.72),
-    vxJitter: (Math.random() - 0.5) * 3.8,
-    restitution: 0.52 + Math.random() * 0.2,
-    tier1Spins: 1.5 + Math.random() * 1.4,
-    tier2Spins: 1.8 + Math.random() * 1.6,
-    tier3Spins: outcome === 'tier3_jackpot' || outcome === 'tier3_near_miss' ? 2.6 + Math.random() * 1.5 : 1.2,
-  };
-
   res.json({
     ok: true,
-    outcome,
-    rewardBalls,
+    batchCount,
+    outcome: shots[0].outcome,
+    rewardBalls: shots[0].rewardBalls,
+    trajectoryParams: shots[0].trajectoryParams,
+    totalRewardBalls,
+    shots,
     balls: nextBalls,
     coins: row.coins,
     jackpot,
-    trajectoryParams,
   });
 });
 

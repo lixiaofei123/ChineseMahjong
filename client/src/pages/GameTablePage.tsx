@@ -74,10 +74,16 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
   const isMyTurn = room.status === 'playing' && room.currentTurnSeat === mySeat && room.pendingClaims.length === 0;
   const myHand = me?.hand || [];
 
-  // Reset selected tile when hand changes
+  // Reset selected tile when hand changes & chime when it becomes my turn
   useEffect(() => {
     setSelectedIdx(null);
   }, [myHand.length, room.currentTurnSeat]);
+
+  useEffect(() => {
+    if (isMyTurn || room.pendingClaims.length > 0) {
+      soundEngine.playMyTurnChime();
+    }
+  }, [isMyTurn, room.pendingClaims.length]);
 
   // Turn countdown display
   useEffect(() => {
@@ -110,7 +116,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
         },
         room.rules.minFan
       );
-      return { tile: w, fan: evalRes.baseFan, meets: evalRes.meetsMinFan };
+      return { tile: w, fan: evalRes.totalFan, baseFan: evalRes.baseFan, meets: evalRes.meetsMinFan, fanNames: evalRes.fans.filter((f) => f.id !== 'flower_tiles').slice(0, 3).map((f) => f.name) };
     });
   }, [isMyTurn, selectedIdx, myHand, me, room.roundWind, room.rules.minFan]);
 
@@ -153,7 +159,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
             : 'rgba(11, 13, 20, 0.88)',
           border: activeTurn ? '2px solid #fbbf24' : '1.5px solid rgba(251,191,36,0.38)',
           boxShadow: activeTurn ? '0 0 18px rgba(251,191,36,0.55)' : '0 2px 10px rgba(0,0,0,0.65)',
-          clipPath: 'polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%)',
+          borderRadius: 6,
           minWidth: pos === 'bottom' ? 168 : 138,
         }}
       >
@@ -286,7 +292,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'space-between',
-        padding: '28px 12px 8px',
+        padding: '28px max(16px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left))',
       }}
     >
       {/* Subtle floating 沙沙… atmosphere in table corners */}
@@ -419,6 +425,29 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
 
       {/* Bottom Area: Tenpai Hint + Action Buttons + My Info + Hand Tiles */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, zIndex: 15 }}>
+        {/* Prominent My-Turn / Claim Indicator Banner */}
+        {(isMyTurn || room.pendingClaims.length > 0) && (
+          <div style={{ display: 'flex', justifyContent: 'center' }}>
+            <div
+              className="my-turn-glow"
+              style={{
+                padding: '4px 18px',
+                background: 'linear-gradient(90deg, rgba(185,28,28,0.92), rgba(217,119,6,0.92), rgba(185,28,28,0.92))',
+                border: '1.5px solid #fef08a',
+                borderRadius: 999,
+                color: '#fff',
+                fontSize: 13,
+                fontWeight: 900,
+                letterSpacing: 1,
+              }}
+            >
+              {room.pendingClaims.length > 0
+                ? `⚡ 可响应操作（剩余 ${countdown}s）：请选择 吃 / 碰 / 杠 / 胡 或 过`
+                : `🎯 轮到你出牌！（剩余 ${countdown}s）单击选牌，再次点击或上滑打出`}
+            </div>
+          </div>
+        )}
+
         {/* Action Bar (Pending Claims OR Self Actions OR Tenpai Hint) */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', minHeight: 40 }}>
           {/* Tenpai / Fan Hint Pill */}
@@ -427,26 +456,40 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
               <div
                 className="kaiji-panel"
                 style={{
-                  padding: '4px 10px',
+                  padding: '6px 10px',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: 6,
+                  gap: 8,
+                  flexWrap: 'wrap',
                   fontSize: 11,
+                  maxWidth: '72vw',
                 }}
               >
-                <span style={{ color: '#fde047', fontWeight: 900 }}>听牌提示：</span>
+                <span style={{ color: '#fde047', fontWeight: 900 }}>打出即听牌：</span>
                 {tenpaiPreview.map((w) => (
-                  <span
+                  <div
                     key={w.tile}
                     style={{
-                      padding: '1px 5px',
-                      background: w.meets ? 'rgba(22,163,74,0.35)' : 'rgba(220,38,38,0.35)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      padding: '3px 7px',
+                      borderRadius: 5,
+                      background: w.meets ? 'rgba(22,163,74,0.32)' : 'rgba(220,38,38,0.32)',
                       border: `1px solid ${w.meets ? '#4ade80' : '#f87171'}`,
                       color: '#fff',
                     }}
                   >
-                    {TILE_LABELS[w.tile]}({w.fan}番{w.meets ? '✓' : '不足8番'})
-                  </span>
+                    <MahjongTile code={w.tile} size="xs" />
+                    <div>
+                      <div style={{ fontWeight: 900, color: '#fef08a' }}>
+                        {TILE_LABELS[w.tile]} · 赢{w.fan}番{w.meets ? '' : '(不足8番)'}
+                      </div>
+                      <div style={{ fontSize: 10, color: '#e2e8f0' }}>
+                        {w.fanNames.join(' / ') || '无番和'}
+                      </div>
+                    </div>
+                  </div>
                 ))}
               </div>
             )}
@@ -532,13 +575,17 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
           </div>
 
           <div
+            className={isMyTurn ? 'my-turn-glow' : ''}
             style={{
               flex: 1,
               display: 'flex',
               justifyContent: 'center',
               alignItems: 'flex-end',
               gap: 3,
-              paddingBottom: 2,
+              padding: '6px 8px 4px',
+              borderRadius: 8,
+              border: isMyTurn ? '2px solid #fbbf24' : '2px solid transparent',
+              background: isMyTurn ? 'rgba(251,191,36,0.08)' : 'transparent',
               overflowX: 'auto',
             }}
           >

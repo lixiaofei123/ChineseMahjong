@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { CHARACTER_MAP, GameVfxEvent, TileCode } from '@guobiao/shared';
+import { CHARACTER_MAP, GameVfxEvent, TILE_LABELS, TileCode } from '@guobiao/shared';
 import { MahjongTile } from './MahjongTile';
 
 interface TableVfxOverlayProps {
@@ -21,7 +21,7 @@ export const TableVfxOverlay: React.FC<TableVfxOverlayProps> = ({ activeVfx, low
     const h = (canvas.height = window.innerHeight);
     const charDef = CHARACTER_MAP[activeVfx.characterId] || CHARACTER_MAP.kaiji;
     const isBig = activeVfx.type === 'special_cutin' || activeVfx.type === 'hu' || activeVfx.type === 'kong';
-    const count = isBig ? 64 : 24;
+    const count = isBig ? 64 : 22;
 
     interface BurstParticle {
       x: number;
@@ -36,11 +36,11 @@ export const TableVfxOverlay: React.FC<TableVfxOverlayProps> = ({ activeVfx, low
     }
 
     const cx = w * 0.5;
-    const cy = h * 0.48;
+    const cy = h * 0.46;
     const particles: BurstParticle[] = [];
     for (let i = 0; i < count; i++) {
       const ang = Math.random() * Math.PI * 2;
-      const spd = (isBig ? 4 : 2) + Math.random() * (isBig ? 9 : 4.5);
+      const spd = (isBig ? 4 : 2) + Math.random() * (isBig ? 9 : 4.2);
       particles.push({
         x: cx,
         y: cy,
@@ -60,14 +60,12 @@ export const TableVfxOverlay: React.FC<TableVfxOverlayProps> = ({ activeVfx, low
       frame++;
       ctx.clearRect(0, 0, w, h);
 
-      // Character-specific geometric signature burst!
       if (frame < 24 && isBig) {
         ctx.save();
         ctx.strokeStyle = charDef.accentColor;
         ctx.lineWidth = 3;
         ctx.globalAlpha = 1 - frame / 24;
         if (charDef.vfxStyle === 'crimson_lightning' || charDef.vfxStyle === 'imperial_thunder') {
-          // Jagged lightning bolts
           for (let b = 0; b < 5; b++) {
             ctx.beginPath();
             let lx = cx;
@@ -81,13 +79,7 @@ export const TableVfxOverlay: React.FC<TableVfxOverlayProps> = ({ activeVfx, low
             }
             ctx.stroke();
           }
-        } else if (charDef.vfxStyle === 'silver_swamp') {
-          // Swirling silver pachinko orb rings
-          ctx.beginPath();
-          ctx.arc(cx, cy, frame * 16, 0, Math.PI * 2);
-          ctx.stroke();
         } else {
-          // Expanding shockwave ring
           ctx.beginPath();
           ctx.arc(cx, cy, frame * 18, 0, Math.PI * 2);
           ctx.stroke();
@@ -112,15 +104,12 @@ export const TableVfxOverlay: React.FC<TableVfxOverlayProps> = ({ activeVfx, low
         ctx.fillStyle = p.color;
 
         if (charDef.vfxStyle === 'emerald_dice') {
-          // Glowing green rigged dice squares
           ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
         } else if (charDef.vfxStyle === 'silver_swamp') {
-          // Metallic pachinko spheres
           ctx.beginPath();
           ctx.arc(0, 0, p.size * 0.65, 0, Math.PI * 2);
           ctx.fill();
         } else {
-          // Shattered glass / flame shards
           ctx.beginPath();
           ctx.moveTo(0, -p.size);
           ctx.lineTo(p.size * 0.6, p.size * 0.7);
@@ -141,7 +130,53 @@ export const TableVfxOverlay: React.FC<TableVfxOverlayProps> = ({ activeVfx, low
   if (!activeVfx) return null;
   const charDef = CHARACTER_MAP[activeVfx.characterId] || CHARACTER_MAP.kaiji;
 
-  // Full-screen dramatic Cut-in cinematic for 十三幺 / 大四喜 / 大三元 / 九莲宝灯 / 海底捞月 / 杠上开花 / 抢杠和!
+  // 1. Center-Screen 1-Second Discard Tile Spotlight!
+  if (activeVfx.type === 'discard' && activeVfx.tile) {
+    const label = TILE_LABELS[activeVfx.tile] || activeVfx.tile;
+    return (
+      <div
+        style={{
+          position: 'fixed',
+          inset: 0,
+          zIndex: 58,
+          pointerEvents: 'none',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <canvas ref={canvasRef} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
+        <div
+          key={activeVfx.id}
+          className="animate-discard-spotlight"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 6,
+            padding: '12px 22px',
+            background: 'linear-gradient(155deg, rgba(14,15,22,0.94), rgba(30,10,18,0.92))',
+            border: `2px solid ${charDef.accentColor}`,
+            borderRadius: 10,
+            boxShadow: `0 0 36px ${charDef.themeColor}, 0 8px 28px rgba(0,0,0,0.85)`,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#fef08a', fontWeight: 900 }}>
+            <img
+              src={charDef.avatarUrl}
+              alt={charDef.name}
+              style={{ width: 22, height: 22, objectFit: 'cover', objectPosition: 'top', borderRadius: 4, border: `1px solid ${charDef.accentColor}` }}
+            />
+            <span>{activeVfx.nickname || charDef.name} 打出</span>
+          </div>
+          <MahjongTile code={activeVfx.tile} size="xl" highlight />
+          <div style={{ fontSize: 18, fontWeight: 900, color: '#fff', letterSpacing: 2 }}>{label}</div>
+        </div>
+      </div>
+    );
+  }
+
+  // 2. Full-Screen Special Hand Cut-In (十三幺 / 大四喜 / 大三元 / 九莲宝灯 / 海底捞月 / 杠上开花 / 抢杠和)
   if (activeVfx.type === 'special_cutin') {
     return (
       <div
@@ -167,6 +202,7 @@ export const TableVfxOverlay: React.FC<TableVfxOverlayProps> = ({ activeVfx, low
             background: `linear-gradient(125deg, #09090e 0%, ${charDef.themeColor}dd 55%, #09090e 100%)`,
             borderTop: `4px solid ${charDef.accentColor}`,
             borderBottom: `4px solid ${charDef.accentColor}`,
+            borderRadius: 8,
             boxShadow: `0 0 60px ${charDef.themeColor}`,
             display: 'flex',
             alignItems: 'center',
@@ -213,16 +249,7 @@ export const TableVfxOverlay: React.FC<TableVfxOverlayProps> = ({ activeVfx, low
     );
   }
 
-  // Action stamp (吃 / 碰 / 杠 / 补花 / 自摸 / 和牌)
-  if (activeVfx.type === 'discard') {
-    return (
-      <canvas
-        ref={canvasRef}
-        style={{ position: 'fixed', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 55 }}
-      />
-    );
-  }
-
+  // 3. Action Stamp (吃 / 碰 / 杠 / 补花 / 自摸 / 和牌)
   return (
     <div
       style={{
@@ -243,14 +270,14 @@ export const TableVfxOverlay: React.FC<TableVfxOverlayProps> = ({ activeVfx, low
           flexDirection: 'column',
           alignItems: 'center',
           padding: '12px 34px',
-          background: `linear-gradient(135deg, rgba(9,9,14,0.92), ${charDef.themeColor}dd)`,
+          background: `linear-gradient(135deg, rgba(9,9,14,0.94), ${charDef.themeColor}dd)`,
           border: `3px solid ${charDef.accentColor}`,
+          borderRadius: 10,
           boxShadow: `0 0 36px ${charDef.themeColor}`,
-          clipPath: 'polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%)',
         }}
       >
         <span style={{ fontSize: 11, color: charDef.accentColor, fontWeight: 800, letterSpacing: 2 }}>
-          {charDef.name} · {charDef.vfxName}
+          {activeVfx.nickname || charDef.name} · {charDef.vfxName}
         </span>
         <span
           style={{

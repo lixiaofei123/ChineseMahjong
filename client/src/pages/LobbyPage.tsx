@@ -81,7 +81,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
-          padding: '34px 20px 14px',
+          padding: '34px max(22px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(22px, env(safe-area-inset-left))',
         }}
       >
         {/* Top HUD Bar */}

@@ -270,7 +270,7 @@ export class MahjongRoom {
     if (this.status !== 'waiting') return { ok: false, error: '开局后无法修改规则' };
     if (requesterSeat !== this.hostSeat) return { ok: false, error: '只有房主可以修改规则' };
     if (patch.circles === 1 || patch.circles === 4) this.rules.circles = patch.circles;
-    if (patch.turnTimeoutSec === 15 || patch.turnTimeoutSec === 30) this.rules.turnTimeoutSec = patch.turnTimeoutSec;
+    if (patch.turnTimeoutSec !== undefined && [15, 30, 60, 120, 300].includes(patch.turnTimeoutSec)) this.rules.turnTimeoutSec = patch.turnTimeoutSec;
     if (patch.includeFlowers !== undefined) this.rules.includeFlowers = Boolean(patch.includeFlowers);
     if (patch.baseBet !== undefined && [0, 10, 50, 100].includes(patch.baseBet)) {
       this.rules.baseBet = patch.baseBet;
@@ -534,7 +534,7 @@ export class MahjongRoom {
 
     const seat = this.seats[seatIndex];
     if (seat.isBot || seat.isAutoManaged) {
-      this.botTimer = setTimeout(() => this.executeBotTurn(seatIndex), seat.isBot ? 650 : 450);
+      this.botTimer = setTimeout(() => this.executeBotTurn(seatIndex), seat.isBot ? 3800 : 1800);
     } else {
       this.turnTimer = setTimeout(() => {
         if (this.status === 'playing' && this.currentTurnSeat === seatIndex && this.pendingClaimsBySeat.size === 0) {
@@ -741,6 +741,7 @@ export class MahjongRoom {
       id: uuidv4(),
       type: 'discard',
       seatIndex,
+      nickname: seat.nickname,
       characterId: seat.characterId,
       tile,
     });
@@ -859,7 +860,7 @@ export class MahjongRoom {
     for (const [seatIdx, opts] of this.pendingClaimsBySeat.entries()) {
       const seat = this.seats[seatIdx];
       if (seat.isBot || seat.isAutoManaged) {
-        setTimeout(() => this.submitBotClaim(seatIdx, opts), seat.isBot ? 500 : 350);
+        setTimeout(() => this.submitBotClaim(seatIdx, opts), seat.isBot ? 1400 : 900);
       }
     }
 
@@ -1473,7 +1474,12 @@ export class MahjongRoom {
   }
 
   private emitVfx(vfx: GameVfxEvent): void {
-    this.broadcaster.broadcastVfx(this.roomId, vfx);
+    const seat = this.seats[vfx.seatIndex];
+    const enriched: GameVfxEvent = {
+      ...vfx,
+      nickname: vfx.nickname || seat?.nickname || '',
+    };
+    this.broadcaster.broadcastVfx(this.roomId, enriched);
   }
 
   public dissolve(reason: string): void {

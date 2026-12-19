@@ -37,7 +37,7 @@ export class RoomManager {
       circles: rules?.circles === 4 ? 4 : 1,
       minFan: rules?.minFan ?? 8,
       baseBet: rules?.baseBet !== undefined ? rules.baseBet : user.coins <= 0 ? 0 : 10,
-      turnTimeoutSec: rules?.turnTimeoutSec === 30 ? 30 : 15,
+      turnTimeoutSec: rules?.turnTimeoutSec && [15, 30, 60, 120, 300].includes(rules.turnTimeoutSec) ? rules.turnTimeoutSec : 60,
       includeFlowers: rules?.includeFlowers !== undefined ? rules.includeFlowers : true,
     };
 
@@ -68,7 +68,7 @@ export class RoomManager {
       circles: 1,
       minFan: 8,
       baseBet,
-      turnTimeoutSec: 15,
+      turnTimeoutSec: 120,
       includeFlowers: true,
     });
     if (!created.ok || !created.room) return created;
