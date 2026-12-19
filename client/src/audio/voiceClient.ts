@@ -49,6 +49,10 @@ class VoiceChatClient {
     const track = this.videoTracks.get(userId);
     if (!track) return;
     try {
+      if (track.attachedElements && track.attachedElements.includes(el)) {
+        if (el.paused) el.play().catch(() => {});
+        return;
+      }
       track.attach(el);
       el.play().catch(() => {});
     } catch {

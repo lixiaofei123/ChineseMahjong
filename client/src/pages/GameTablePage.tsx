@@ -147,6 +147,32 @@ const ActionMedallion: React.FC<{
   </button>
 );
 
+const AvatarVideo: React.FC<{ userId: string; isSelf: boolean }> = React.memo(({ userId, isSelf }) => {
+  const ref = React.useRef<HTMLVideoElement | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    voiceClient.attachVideoElement(userId, el);
+    return () => voiceClient.detachVideoElement(userId, el);
+  }, [userId]);
+  return (
+    <video
+      ref={ref}
+      autoPlay
+      playsInline
+      muted={isSelf}
+      style={{
+        width: '100%',
+        height: '100%',
+        objectFit: 'cover',
+        borderRadius: 6,
+        display: 'block',
+        transform: isSelf ? 'scaleX(-1)' : undefined,
+      }}
+    />
+  );
+});
+
 export const GameTablePage: React.FC<GameTablePageProps> = ({
   user,
   room,
@@ -450,32 +476,6 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
     return { bottom: isTablet ? 14 : 10, left: isTablet ? 14 : 10 };
   };
 
-  const AvatarVideo: React.FC<{ userId: string; isSelf: boolean }> = ({ userId, isSelf }) => {
-    const ref = React.useRef<HTMLVideoElement | null>(null);
-    useEffect(() => {
-      const el = ref.current;
-      if (!el) return;
-      voiceClient.attachVideoElement(userId, el);
-      return () => voiceClient.detachVideoElement(userId, el);
-    }, [userId, videoUserIds]);
-    return (
-      <video
-        ref={ref}
-        autoPlay
-        playsInline
-        muted={isSelf}
-        style={{
-          width: '100%',
-          height: '100%',
-          objectFit: 'cover',
-          borderRadius: 4,
-          display: 'block',
-          transform: isSelf ? 'scaleX(-1)' : undefined,
-        }}
-      />
-    );
-  };
-
   const renderPlayerCard = (p: PublicPlayerState, pos: 'top' | 'left' | 'right' | 'bottom') => {
     const cdef = CHARACTER_MAP[p.characterId] || CHARACTER_MAP.kaiji;
     const activeTurn = room.status === 'playing' && room.currentTurnSeat === p.seatIndex;
@@ -489,14 +489,14 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
           position: 'absolute',
           ...getFixedCardPosStyle(pos),
           width: isTablet ? 132 : 132,
-          height: isTablet ? 228 : 48,
+          height: isTablet ? 244 : 48,
           minWidth: isTablet ? 132 : 132,
           maxWidth: isTablet ? 132 : 132,
           display: 'flex',
           flexDirection: isTablet ? 'column' : 'row',
           alignItems: 'center',
           gap: isTablet ? 4 : 6,
-          padding: isTablet ? '5px 5px 4px 5px' : '4px 7px 4px 5px',
+          padding: isTablet ? '5px 5px 6px 5px' : '4px 7px 4px 5px',
           background: activeTurn
             ? 'linear-gradient(135deg, rgba(136,19,55,0.92), rgba(15,23,42,0.95))'
             : 'rgba(11, 13, 20, 0.9)',
@@ -784,10 +784,10 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
       pos === 'top'
         ? { top: isTablet ? 16 : 8, left: isTablet ? 'calc(50% + 76px)' : 'calc(50% + 72px)', height: isTablet ? 60 : 48, transform: isTablet ? 'scale(1.18)' : undefined, transformOrigin: 'left top' }
         : pos === 'left'
-          ? { top: isTablet ? 330 : 138, left: isTablet ? 14 : 10, height: isTablet ? 60 : 48, transform: isTablet ? 'scale(1.2)' : undefined, transformOrigin: 'left top' }
+          ? { top: isTablet ? 346 : 138, left: isTablet ? 14 : 10, height: isTablet ? 60 : 48, transform: isTablet ? 'scale(1.2)' : undefined, transformOrigin: 'left top' }
           : pos === 'right'
-            ? { top: isTablet ? 330 : 138, right: isTablet ? 14 : 10, height: isTablet ? 60 : 48, transform: isTablet ? 'scale(1.2)' : undefined, transformOrigin: 'right top' }
-            : { bottom: isTablet ? 250 : 64, left: isTablet ? 14 : 10, height: isTablet ? 60 : 48, transform: isTablet ? 'scale(1.2)' : undefined, transformOrigin: 'left bottom' };
+            ? { top: isTablet ? 346 : 138, right: isTablet ? 14 : 10, height: isTablet ? 60 : 48, transform: isTablet ? 'scale(1.2)' : undefined, transformOrigin: 'right top' }
+            : { bottom: isTablet ? 266 : 64, left: isTablet ? 14 : 10, height: isTablet ? 60 : 48, transform: isTablet ? 'scale(1.2)' : undefined, transformOrigin: 'left bottom' };
 
     return (
       <div
@@ -1139,10 +1139,10 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
       {renderStackZone(me, 'bottom')}
 
       {/* Subtle Side Hand-Count Indicators (directly below avatar card, above meld/flower stack) */}
-      <div style={{ position: 'absolute', top: isTablet ? 308 : 120, left: isTablet ? 16 : 12, fontSize: isTablet ? 12.5 : 10, color: '#cbd5e1', zIndex: 12, pointerEvents: 'none' }}>
+      <div style={{ position: 'absolute', top: isTablet ? 324 : 120, left: isTablet ? 16 : 12, fontSize: isTablet ? 12.5 : 10, color: '#cbd5e1', zIndex: 12, pointerEvents: 'none' }}>
         手牌 {room.players[leftSeat].handCount} 张
       </div>
-      <div style={{ position: 'absolute', top: isTablet ? 308 : 120, right: isTablet ? 16 : 12, fontSize: isTablet ? 12.5 : 10, color: '#cbd5e1', zIndex: 12, pointerEvents: 'none' }}>
+      <div style={{ position: 'absolute', top: isTablet ? 324 : 120, right: isTablet ? 16 : 12, fontSize: isTablet ? 12.5 : 10, color: '#cbd5e1', zIndex: 12, pointerEvents: 'none' }}>
         手牌 {room.players[rightSeat].handCount} 张
       </div>
 
@@ -1150,7 +1150,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
       <div
         style={{
           position: 'absolute',
-          top: isTablet ? 246 : 64,
+          top: isTablet ? 260 : 64,
           bottom: isTablet ? 158 : 112,
           left: isTablet ? 172 : 152,
           right: isTablet ? 172 : 152,
