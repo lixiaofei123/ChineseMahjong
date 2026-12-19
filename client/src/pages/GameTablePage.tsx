@@ -707,9 +707,9 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
       pos === 'top'
         ? { top: 8, left: 'calc(50% + 72px)', height: 48 }
         : pos === 'left'
-          ? { top: 124, left: 10, height: 48 }
+          ? { top: 138, left: 10, height: 48 }
           : pos === 'right'
-            ? { top: 124, right: 10, height: 48 }
+            ? { top: 138, right: 10, height: 48 }
             : { bottom: 64, left: 10, height: 48 };
 
     return (
@@ -1006,11 +1006,11 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
       {renderStackZone(room.players[rightSeat], 'right')}
       {renderStackZone(me, 'bottom')}
 
-      {/* Subtle Side Hand-Count Indicators */}
-      <div style={{ position: 'absolute', top: 178, left: 12, fontSize: 10, color: '#cbd5e1', zIndex: 12, pointerEvents: 'none' }}>
+      {/* Subtle Side Hand-Count Indicators (directly below avatar card, above meld/flower stack) */}
+      <div style={{ position: 'absolute', top: 120, left: 12, fontSize: 10, color: '#cbd5e1', zIndex: 12, pointerEvents: 'none' }}>
         手牌 {room.players[leftSeat].handCount} 张
       </div>
-      <div style={{ position: 'absolute', top: 178, right: 12, fontSize: 10, color: '#cbd5e1', zIndex: 12, pointerEvents: 'none' }}>
+      <div style={{ position: 'absolute', top: 120, right: 12, fontSize: 10, color: '#cbd5e1', zIndex: 12, pointerEvents: 'none' }}>
         手牌 {room.players[rightSeat].handCount} 张
       </div>
 
