@@ -346,6 +346,79 @@ class SoundEngine {
       this.playTone(f, isJackpot ? 0.28 : 0.18, 'triangle', isJackpot ? 0.14 : 0.11, idx * 0.055);
     });
   }
+
+  /** Espoir crisp cardstock snap onto velvet table (NOT a Mahjong tile clack) */
+  public playCardPlace(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const bufferSize = Math.floor(ctx.sampleRate * 0.055);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.22));
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = 900;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.22;
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start();
+    this.playTone(220, 0.05, 'sine', 0.09, 0);
+  }
+
+  /** Espoir dramatic CHECK lock sound (mechanical latch + tension pulse) */
+  public playCardCheck(): void {
+    this.playTone(330, 0.07, 'square', 0.08, 0);
+    this.playTone(493.88, 0.14, 'triangle', 0.14, 0.05);
+    this.playTone(659.25, 0.18, 'sine', 0.12, 0.1);
+  }
+
+  /** Espoir card-flip reveal whoosh */
+  public playCardFlip(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const bufferSize = Math.floor(ctx.sampleRate * 0.11);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      const env = Math.sin((i / bufferSize) * Math.PI);
+      data[i] = (Math.random() * 2 - 1) * env * 0.6;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 1400;
+    filter.Q.value = 1.2;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.24;
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start();
+    this.playTone(440, 0.12, 'triangle', 0.1, 0.03);
+  }
+
+  /** Espoir round judgment fanfare (win / lose / draw) */
+  public playEspoirResult(outcome: 'win' | 'lose' | 'draw'): void {
+    if (outcome === 'win') {
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+        this.playTone(f, 0.22, 'triangle', 0.13, idx * 0.065);
+      });
+    } else if (outcome === 'lose') {
+      [311.13, 277.18, 220.0].forEach((f, idx) => {
+        this.playTone(f, 0.26, 'sawtooth', 0.08, idx * 0.09);
+      });
+    } else {
+      this.playTone(440, 0.14, 'sine', 0.11, 0);
+      this.playTone(440, 0.16, 'sine', 0.1, 0.12);
+    }
+  }
 }
 
 export const soundEngine = new SoundEngine();

@@ -224,16 +224,27 @@ function renderBambooSuit(rank: number) {
         </g>
       );
     case 8:
+      // Canonical Chinese Mahjong 8-Bamboo: upper 'M' (4 stalks) + lower 'W' (4 stalks) = 8 segmented emerald bamboo stalks
       return (
         <g>
-          {renderBamboo(11, 15, 12, g, 't8-1')}
-          {renderBamboo(22, 15, 12, g, 't8-2')}
-          {renderBamboo(33, 15, 12, g, 't8-3')}
-          <line x1="15" y1="24" x2="22" y2="30" stroke={b} strokeWidth="3.2" strokeLinecap="round" />
-          <line x1="29" y1="24" x2="22" y2="30" stroke={b} strokeWidth="3.2" strokeLinecap="round" />
-          {renderBamboo(11, 41, 12, g, 't8-6')}
-          {renderBamboo(22, 41, 12, g, 't8-7')}
-          {renderBamboo(33, 41, 12, g, 't8-8')}
+          {/* Upper M (4 stalks) */}
+          {renderBamboo(9.5, 16, 15.5, g, 't8-tl')}
+          <g transform="translate(16.2, 16) rotate(-36)">
+            {renderBamboo(0, 0, 15.5, g, 't8-tdl')}
+          </g>
+          <g transform="translate(27.8, 16) rotate(36)">
+            {renderBamboo(0, 0, 15.5, g, 't8-tdr')}
+          </g>
+          {renderBamboo(34.5, 16, 15.5, g, 't8-tr')}
+          {/* Lower W (4 stalks, symmetrical mirror) */}
+          {renderBamboo(9.5, 37.5, 15.5, g, 't8-bl')}
+          <g transform="translate(16.2, 37.5) rotate(36)">
+            {renderBamboo(0, 0, 15.5, g, 't8-bdl')}
+          </g>
+          <g transform="translate(27.8, 37.5) rotate(-36)">
+            {renderBamboo(0, 0, 15.5, g, 't8-bdr')}
+          </g>
+          {renderBamboo(34.5, 37.5, 15.5, g, 't8-br')}
         </g>
       );
     case 9:

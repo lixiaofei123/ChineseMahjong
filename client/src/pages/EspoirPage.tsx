@@ -44,24 +44,23 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
   const [joinCode, setJoinCode] = useState('');
   const [copied, setCopied] = useState(false);
 
-  // Voice callout on round reveal
+  // Card-flip sound on reveal start (2s flip phase)
+  useEffect(() => {
+    if (room?.status === 'revealing' && !room.lastRoundResult) {
+      soundEngine.playCardFlip();
+    }
+  }, [room?.status, room?.roundNumber, Boolean(room?.lastRoundResult)]);
+
+  // Judgment fanfare when round result appears (after 2s flip)
   useEffect(() => {
     if (room?.status === 'revealing' && room.lastRoundResult) {
-      const [c0, c1] = room.lastRoundResult.cards;
-      const mySeat = room.mySeat;
-      const myCard = mySeat === 0 ? c0 : c1;
-      const oppCard = mySeat === 0 ? c1 : c0;
-      const outcomeText =
+      const outcome =
         room.lastRoundResult.winnerSeat === null
-          ? '平局'
-          : room.lastRoundResult.winnerSeat === mySeat
-            ? '胜出，夺取一颗星'
-            : '落败，失去一颗星';
-      soundEngine.speak(
-        `开牌！${CARD_META[myCard].label}对${CARD_META[oppCard].label}，${outcomeText}`,
-        user.equippedCharacter,
-        true
-      );
+          ? 'draw'
+          : room.lastRoundResult.winnerSeat === room.mySeat
+            ? 'win'
+            : 'lose';
+      soundEngine.playEspoirResult(outcome);
     }
   }, [room?.status, room?.lastRoundResult?.round]);
 
@@ -533,7 +532,7 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
                 key={card}
                 disabled={!canPick}
                 onClick={() => {
-                  soundEngine.playTileClick();
+                  soundEngine.playCardPlace();
                   onPlaceCard(card);
                 }}
                 style={{
@@ -576,7 +575,7 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
           <button
             disabled={room.status !== 'playing' || !me.myPlacedCard || me.checked}
             onClick={() => {
-              soundEngine.playAction('pong', 'CHECK', user.equippedCharacter);
+              soundEngine.playCardCheck();
               onCheck();
             }}
             className="kaiji-btn-primary"

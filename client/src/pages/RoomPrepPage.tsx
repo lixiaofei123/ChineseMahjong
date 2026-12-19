@@ -262,8 +262,20 @@ export const RoomPrepPage: React.FC<RoomPrepPageProps> = ({
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span>国标起胡</span>
-                  <span style={{ color: '#fbbf24', fontWeight: 800 }}>{room.rules.minFan} 番起胡（完整81番）</span>
+                  <span>起胡番数</span>
+                  <div style={{ display: 'flex', gap: 5 }}>
+                    {([1, 2, 4, 8] as const).map((fan) => (
+                      <button
+                        key={fan}
+                        disabled={!isHost}
+                        onClick={() => onUpdateRules({ minFan: fan })}
+                        className={room.rules.minFan === fan ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
+                        style={{ padding: '4px 9px', fontSize: 11 }}
+                      >
+                        {fan}番
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

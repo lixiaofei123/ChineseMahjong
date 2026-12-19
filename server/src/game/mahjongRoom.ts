@@ -281,7 +281,7 @@ export class MahjongRoom {
     if (patch.baseBet !== undefined && [0, 10, 50, 100].includes(patch.baseBet)) {
       this.rules.baseBet = patch.baseBet;
     }
-    if (patch.minFan !== undefined && patch.minFan >= 1 && patch.minFan <= 24) {
+    if (patch.minFan !== undefined && [1, 2, 4, 8].includes(patch.minFan)) {
       this.rules.minFan = patch.minFan;
     }
     this.lastActivityAt = Date.now();
@@ -559,11 +559,29 @@ export class MahjongRoom {
 
     const unique = Array.from(new Set(seat.hand));
     const result: TileCode[] = [];
+    // Anti-trap: only allow declaring Ting if at least one wait meets minFan (counting +1 报听 bonus!)
+    const effectiveMinFan = Math.max(1, this.rules.minFan - 1);
     for (const candidate of unique) {
       const idx = seat.hand.indexOf(candidate);
       const afterHand = [...seat.hand.slice(0, idx), ...seat.hand.slice(idx + 1)];
       const waits = findWaitingTiles(afterHand, seat.melds);
-      if (waits.length > 0) {
+      if (waits.length === 0) continue;
+      const hasValidWait = waits.some((w) => {
+        const evalRes = evaluateMcrHand(
+          {
+            concealedTiles: [...afterHand, w],
+            melds: seat.melds,
+            flowers: seat.flowers,
+            winningTile: w,
+            isSelfDraw: true,
+            prevalentWind: this.roundWind,
+            seatWind: seat.wind,
+          },
+          effectiveMinFan
+        );
+        return evalRes.canWin && evalRes.meetsMinFan;
+      });
+      if (hasValidWait) {
         result.push(candidate);
       }
     }

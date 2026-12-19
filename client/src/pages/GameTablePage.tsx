@@ -50,122 +50,73 @@ interface GameTablePageProps {
 
 type MedallionKind = 'hu' | 'kong' | 'pong' | 'chi' | 'ting' | 'pass';
 
-/** Bespoke vector icon emblems for Mahjong action medallions (pure iconography, no text words) */
-const ActionEmblem: React.FC<{ kind: MedallionKind; size: number }> = ({ kind, size }) => {
-  const s = Math.round(size * 0.54);
-  switch (kind) {
-    case 'hu':
-      // Blazing Golden Crown & Flame Crest (和牌/点炮)
-      return (
-        <svg width={s} height={s} viewBox="0 0 36 36" fill="none">
-          <path d="M5 25L9 11L15 17L18 7L21 17L27 11L31 25H5Z" fill="#fef08a" stroke="#fff" strokeWidth="1.8" strokeLinejoin="round" />
-          <rect x="6" y="27" width="24" height="3.5" rx="1.7" fill="#fde047" />
-          <circle cx="18" cy="20" r="2.6" fill="#dc2626" />
-        </svg>
-      );
-    case 'kong':
-      // 4 Stacked 3D Tiles + Lightning Bolt (杠)
-      return (
-        <svg width={s} height={s} viewBox="0 0 36 36" fill="none">
-          <rect x="3" y="10" width="7" height="17" rx="1.8" fill="#e0f2fe" stroke="#0284c7" strokeWidth="1.2" />
-          <rect x="10.5" y="10" width="7" height="17" rx="1.8" fill="#e0f2fe" stroke="#0284c7" strokeWidth="1.2" />
-          <rect x="18" y="10" width="7" height="17" rx="1.8" fill="#e0f2fe" stroke="#0284c7" strokeWidth="1.2" />
-          <rect x="25.5" y="10" width="7" height="17" rx="1.8" fill="#fef08a" stroke="#0284c7" strokeWidth="1.2" />
-          <path d="M20 4L14 17H19L16 32L25 16H19.5L20 4Z" fill="#fde047" stroke="#0f172a" strokeWidth="1" strokeLinejoin="round" />
-        </svg>
-      );
-    case 'pong':
-      // 3 Matching Clashing Tiles + Impact Spark (碰)
-      return (
-        <svg width={s} height={s} viewBox="0 0 36 36" fill="none">
-          <rect x="4" y="11" width="8.5" height="18" rx="2" fill="#fef9c3" stroke="#92400e" strokeWidth="1.4" />
-          <rect x="13.7" y="7" width="8.5" height="18" rx="2" fill="#ffffff" stroke="#b45309" strokeWidth="1.5" />
-          <rect x="23.5" y="11" width="8.5" height="18" rx="2" fill="#fef9c3" stroke="#92400e" strokeWidth="1.4" />
-          <circle cx="8.2" cy="20" r="2.2" fill="#dc2626" />
-          <circle cx="18" cy="16" r="2.4" fill="#dc2626" />
-          <circle cx="27.7" cy="20" r="2.2" fill="#dc2626" />
-        </svg>
-      );
-    case 'chi':
-      // 3 Ascending Sequence Tiles + Curved Link Arrow (吃)
-      return (
-        <svg width={s} height={s} viewBox="0 0 36 36" fill="none">
-          <rect x="4" y="15" width="8" height="15" rx="2" fill="#ecfdf5" stroke="#065f46" strokeWidth="1.3" />
-          <rect x="14" y="11" width="8" height="15" rx="2" fill="#d1fae5" stroke="#065f46" strokeWidth="1.3" />
-          <rect x="24" y="7" width="8" height="15" rx="2" fill="#fef08a" stroke="#065f46" strokeWidth="1.3" />
-          <path d="M6 12C11 6 19 4 27 5" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" />
-          <path d="M23.5 2.5L28 5.2L24.2 8.5" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      );
-    case 'ting':
-      // Precision Target Lock / Listening Radar Crest (听牌)
-      return (
-        <svg width={s} height={s} viewBox="0 0 36 36" fill="none">
-          <circle cx="18" cy="18" r="11" stroke="#fef08a" strokeWidth="2.4" />
-          <circle cx="18" cy="18" r="5" fill="#fef08a" />
-          <path d="M18 3V9M18 27V33M3 18H9M27 18H33" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" />
-        </svg>
-      );
-    case 'pass':
-    default:
-      // Sleek Skip / Pass Cross Arrow (过)
-      return (
-        <svg width={s} height={s} viewBox="0 0 36 36" fill="none">
-          <path d="M9 11L18 18L9 25" stroke="#e2e8f0" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
-          <path d="M18 11L27 18L18 25" stroke="#94a3b8" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      );
-  }
+const MEDALLION_IMG: Record<MedallionKind, string> = {
+  hu: '/assets/btn_hu.png',
+  kong: '/assets/btn_kong.png',
+  pong: '/assets/btn_pong.png',
+  chi: '/assets/btn_chi.png',
+  ting: '/assets/btn_ting.png',
+  pass: '/assets/btn_pass.png',
 };
 
-/** Kaiji stylized circular icon-only action medallion button */
+/** Kaiji 2D cel-shaded anime action emblem button */
 const ActionMedallion: React.FC<{
   kind: MedallionKind;
   title: string;
   badge?: string;
-  gradient: string;
+  gradient?: string;
   borderColor: string;
   glowColor: string;
   size?: number;
   onClick: () => void;
-}> = ({ kind, title, badge, gradient, borderColor, glowColor, size = 56, onClick }) => (
+}> = ({ kind, title, badge, borderColor, glowColor, size = 62, onClick }) => (
   <button
     onClick={onClick}
     title={title}
     aria-label={title}
     style={{
       position: 'relative',
-      width: size,
-      height: size,
-      borderRadius: '50%',
-      background: gradient,
-      border: `2.5px solid ${borderColor}`,
-      boxShadow: `0 0 20px ${glowColor}, inset 0 2px 8px rgba(255,255,255,0.4), 0 5px 14px rgba(0,0,0,0.78)`,
+      width: size + 8,
+      height: size + 8,
+      padding: 0,
+      background: 'transparent',
+      border: 'none',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
       cursor: 'pointer',
-      color: '#fff',
       flexShrink: 0,
       transition: 'transform 0.12s ease',
+      filter: `drop-shadow(0 0 10px ${glowColor}) drop-shadow(0 4px 8px rgba(0,0,0,0.82))`,
     }}
   >
-    <ActionEmblem kind={kind} size={size} />
+    <img
+      src={MEDALLION_IMG[kind]}
+      alt={title}
+      draggable={false}
+      style={{
+        width: '100%',
+        height: '100%',
+        objectFit: 'contain',
+        pointerEvents: 'none',
+        display: 'block',
+      }}
+    />
     {badge && (
       <span
         style={{
           position: 'absolute',
-          bottom: -4,
-          right: -4,
+          bottom: -2,
+          right: -2,
           background: '#0f172a',
           border: `1.5px solid ${borderColor}`,
           color: '#fef08a',
-          fontSize: 9.5,
+          fontSize: 10,
           fontWeight: 900,
-          padding: '1px 5px',
+          padding: '1px 6px',
           borderRadius: 999,
           lineHeight: 1.15,
-          boxShadow: '0 2px 6px rgba(0,0,0,0.8)',
+          boxShadow: '0 2px 6px rgba(0,0,0,0.85)',
         }}
       >
         {badge}
@@ -934,7 +885,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
                         >
                           剩{w.remaining}张
                         </span>
-                        <span>赢{w.fan}番{w.meets ? '' : '(不足8番)'}</span>
+                        <span>赢{w.fan}番{w.meets ? '' : `(不足${room.rules.minFan}番)`}</span>
                       </div>
                       <div style={{ fontSize: 9.5, color: '#e2e8f0' }}>
                         {w.fanNames.join(' / ') || '无番和'}
