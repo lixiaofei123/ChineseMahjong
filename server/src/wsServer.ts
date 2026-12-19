@@ -659,21 +659,25 @@ export class GameWsServer {
               this.sendRaw(conn.ws, 'error', { message: tokRes.error });
               return;
             }
-            const started = activeRoom.startVoiceSession(profile.id, profile.nickname);
+            const mode: 'audio' | 'video' = payload.mode === 'video' ? 'video' : 'audio';
+            const started = activeRoom.startVoiceSession(profile.id, profile.nickname, mode);
             if (!started.ok) {
               this.sendRaw(conn.ws, 'error', { message: started.error });
               return;
             }
+            const sessionMode = activeRoom.voiceSession?.mode || mode;
             this.sendRaw(conn.ws, 'voice:token', {
               url: tokRes.url,
               token: tokRes.token,
               roomName: tokRes.roomName,
+              mode: sessionMode,
             });
             if (!started.alreadyActive) {
               const seats = mjRoom ? mjRoom.seats : esRoom!.seats.filter((x): x is NonNullable<typeof x> => Boolean(x));
               for (const seat of seats) {
                 if (seat.userId && seat.userId !== profile.id && seat.connected && !seat.isBot) {
                   this.sendToUser(seat.userId, 'voice:invite', {
+                    mode: sessionMode,
                     roomCode: activeRoom.roomCode,
                     hostUserId: profile.id,
                     hostNickname: profile.nickname,
@@ -715,6 +719,7 @@ export class GameWsServer {
               url: tokRes.url,
               token: tokRes.token,
               roomName: tokRes.roomName,
+              mode: activeRoom.voiceSession?.mode || 'audio',
             });
             activeRoom.syncAll();
           })

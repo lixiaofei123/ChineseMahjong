@@ -306,12 +306,14 @@ export interface RoomInvitePayload {
 
 export interface VoiceSessionState {
   active: boolean;
+  mode?: 'audio' | 'video';
   hostUserId: string;
   hostNickname: string;
   participantIds: string[];
 }
 
 export interface VoiceInvitePayload {
+  mode?: 'audio' | 'video';
   roomCode: string;
   hostUserId: string;
   hostNickname: string;

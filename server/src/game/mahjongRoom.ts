@@ -88,7 +88,7 @@ export class MahjongRoom {
   public turnDeadlineMs = 0;
   public lastDiscard: { seatIndex: number; tile: TileCode } | null = null;
   public settlement: RoundSettlement | null = null;
-  public voiceSession: { hostUserId: string; hostNickname: string; participantIds: Set<string> } | null = null;
+  public voiceSession: { mode: 'audio' | 'video'; hostUserId: string; hostNickname: string; participantIds: Set<string> } | null = null;
   public lastActivityAt = Date.now();
 
   private pendingClaimsBySeat = new Map<number, PendingClaimOption[]>();
@@ -295,13 +295,14 @@ export class MahjongRoom {
     return { ok: true };
   }
 
-  public startVoiceSession(userId: string, nickname: string): { ok: boolean; alreadyActive?: boolean; error?: string } {
+  public startVoiceSession(userId: string, nickname: string, mode: 'audio' | 'video' = 'audio'): { ok: boolean; alreadyActive?: boolean; error?: string } {
     if (this.findSeatByUserId(userId) === -1) return { ok: false, error: '你不在此房间中' };
     if (this.voiceSession) {
       this.voiceSession.participantIds.add(userId);
       return { ok: true, alreadyActive: true };
     }
     this.voiceSession = {
+      mode,
       hostUserId: userId,
       hostNickname: nickname,
       participantIds: new Set([userId]),
@@ -1701,6 +1702,7 @@ export class MahjongRoom {
       voiceSession: this.voiceSession
         ? {
             active: true,
+            mode: this.voiceSession.mode,
             hostUserId: this.voiceSession.hostUserId,
             hostNickname: this.voiceSession.hostNickname,
             participantIds: Array.from(this.voiceSession.participantIds),

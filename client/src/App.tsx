@@ -42,8 +42,11 @@ export const App: React.FC = () => {
   const [friendRequests, setFriendRequests] = useState<FriendRequestItem[]>([]);
   const [pendingInvite, setPendingInvite] = useState<RoomInvitePayload | null>(null);
   const [voiceConnected, setVoiceConnected] = useState(false);
+  const [voiceMode, setVoiceMode] = useState<'audio' | 'video'>('audio');
   const [voiceMicOn, setVoiceMicOn] = useState(true);
+  const [voiceCameraOn, setVoiceCameraOn] = useState(false);
   const [voiceSpeakerOn, setVoiceSpeakerOn] = useState(true);
+  const [videoUserIds, setVideoUserIds] = useState<string[]>([]);
   const [voiceInvite, setVoiceInvite] = useState<VoiceInvitePayload | null>(null);
   const [espoirRoom, setEspoirRoom] = useState<EspoirRoomSnapshot | null>(null);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
@@ -106,8 +109,11 @@ export const App: React.FC = () => {
   useEffect(() => {
     voiceClient.setListener((st) => {
       setVoiceConnected(st.connected);
+      setVoiceMode(st.mode);
       setVoiceMicOn(st.micEnabled);
+      setVoiceCameraOn(st.cameraEnabled);
       setVoiceSpeakerOn(st.speakerEnabled);
+      setVideoUserIds(st.videoUserIds);
       if (st.error) showToast(st.error);
     });
     return () => voiceClient.setListener(null);
@@ -276,9 +282,9 @@ export const App: React.FC = () => {
       } else if (event === 'voice:invite') {
         setVoiceInvite(payload as VoiceInvitePayload);
       } else if (event === 'voice:token') {
-        const data = payload as { url: string; token: string; roomName: string };
+        const data = payload as { url: string; token: string; roomName: string; mode?: 'audio' | 'video' };
         setVoiceInvite(null);
-        voiceClient.connect(data.url, data.token).catch(() => {
+        voiceClient.connect(data.url, data.token, data.mode === 'video' ? 'video' : 'audio').catch(() => {
           gameSocket.send('voice:leave');
         });
       } else if (event === 'voice:ended') {
@@ -554,10 +560,13 @@ export const App: React.FC = () => {
             onToggleAutoManage={(enabled: boolean) => gameSocket.send('game:auto_manage', { enabled })}
             onSendChat={(text: string, phraseIndex?: number) => gameSocket.send('game:chat', { text, phraseIndex })}
             voiceConnected={voiceConnected}
+            voiceMode={voiceMode}
             voiceMicOn={voiceMicOn}
+            voiceCameraOn={voiceCameraOn}
             voiceSpeakerOn={voiceSpeakerOn}
+            videoUserIds={videoUserIds}
             voiceInvite={voiceInvite}
-            onStartVoice={() => gameSocket.send('voice:start')}
+            onStartVoice={(mode: 'audio' | 'video') => gameSocket.send('voice:start', { mode })}
             onJoinVoice={() => {
               setVoiceInvite(null);
               gameSocket.send('voice:join');
@@ -576,6 +585,9 @@ export const App: React.FC = () => {
             }}
             onToggleVoiceMic={() => {
               voiceClient.setMicEnabled(!voiceMicOn);
+            }}
+            onToggleVoiceCamera={() => {
+              voiceClient.setCameraEnabled(!voiceCameraOn);
             }}
             onToggleVoiceSpeaker={() => {
               voiceClient.setSpeakerEnabled(!voiceSpeakerOn);
@@ -624,10 +636,13 @@ export const App: React.FC = () => {
           onRequestFriends={() => gameSocket.send('social:friends_list')}
           onInviteUser={(targetUserId: string) => gameSocket.send('espoir:invite', { targetUserId })}
           voiceConnected={voiceConnected}
+          voiceMode={voiceMode}
           voiceMicOn={voiceMicOn}
+          voiceCameraOn={voiceCameraOn}
           voiceSpeakerOn={voiceSpeakerOn}
+          videoUserIds={videoUserIds}
           voiceInvite={voiceInvite}
-          onStartVoice={() => gameSocket.send('voice:start')}
+          onStartVoice={(mode: 'audio' | 'video') => gameSocket.send('voice:start', { mode })}
           onJoinVoice={() => {
             setVoiceInvite(null);
             gameSocket.send('voice:join');
@@ -645,6 +660,7 @@ export const App: React.FC = () => {
             gameSocket.send('voice:end');
           }}
           onToggleVoiceMic={() => voiceClient.setMicEnabled(!voiceMicOn)}
+          onToggleVoiceCamera={() => voiceClient.setCameraEnabled(!voiceCameraOn)}
           onToggleVoiceSpeaker={() => voiceClient.setSpeakerEnabled(!voiceSpeakerOn)}
           onBackToLobby={() => {
             voiceClient.disconnect().catch(() => {});

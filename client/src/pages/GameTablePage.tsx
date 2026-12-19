@@ -20,10 +20,11 @@ import {
 } from '@guobiao/shared';
 import { MahjongTile } from '../components/MahjongTile';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { voiceClient } from '../audio/voiceClient';
 import { useIsTablet } from '../hooks/useIsTablet';
 import { TableVfxOverlay } from '../components/TableVfxOverlay';
 import { SettlementOverlay } from './SettlementOverlay';
-import { Bot, LogOut, MessageSquare, Mic, MicOff, PhoneCall, PhoneOff, Send, Volume2, VolumeX } from 'lucide-react';
+import { Bot, LogOut, MessageSquare, Mic, MicOff, PhoneCall, PhoneOff, Send, Video, VideoOff, Volume2, VolumeX } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 
 interface ChatBubble {
@@ -50,15 +51,19 @@ interface GameTablePageProps {
   onToggleAutoManage: (enabled: boolean) => void;
   onSendChat: (text: string, phraseIndex?: number) => void;
   voiceConnected: boolean;
+  voiceMode: 'audio' | 'video';
   voiceMicOn: boolean;
+  voiceCameraOn: boolean;
   voiceSpeakerOn: boolean;
+  videoUserIds: string[];
   voiceInvite: VoiceInvitePayload | null;
-  onStartVoice: () => void;
+  onStartVoice: (mode: 'audio' | 'video') => void;
   onJoinVoice: () => void;
   onDeclineVoice: () => void;
   onLeaveVoice: () => void;
   onEndVoice: () => void;
   onToggleVoiceMic: () => void;
+  onToggleVoiceCamera: () => void;
   onToggleVoiceSpeaker: () => void;
   onMinimize: () => void;
   onLeave: () => void;
@@ -158,8 +163,11 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
   onToggleAutoManage,
   onSendChat,
   voiceConnected,
+  voiceMode,
   voiceMicOn,
+  voiceCameraOn,
   voiceSpeakerOn,
+  videoUserIds,
   voiceInvite,
   onStartVoice,
   onJoinVoice,
@@ -167,6 +175,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
   onLeaveVoice,
   onEndVoice,
   onToggleVoiceMic,
+  onToggleVoiceCamera,
   onToggleVoiceSpeaker,
   onMinimize,
   onLeave,
@@ -178,6 +187,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
   const [countdown, setCountdown] = useState(15);
   const isTablet = useIsTablet();
   const [stackModalSeat, setStackModalSeat] = useState<number | null>(null);
+  const [voiceModePickerOpen, setVoiceModePickerOpen] = useState(false);
   const [confirmState, setConfirmState] = useState<{
     title: string;
     message: React.ReactNode;
@@ -427,6 +437,32 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
     return { bottom: isTablet ? 18 : 10, left: isTablet ? 18 : 10 };
   };
 
+  const AvatarVideo: React.FC<{ userId: string; isSelf: boolean }> = ({ userId, isSelf }) => {
+    const ref = React.useRef<HTMLVideoElement | null>(null);
+    useEffect(() => {
+      const el = ref.current;
+      if (!el) return;
+      voiceClient.attachVideoElement(userId, el);
+      return () => voiceClient.detachVideoElement(userId, el);
+    }, [userId, videoUserIds]);
+    return (
+      <video
+        ref={ref}
+        autoPlay
+        playsInline
+        muted={isSelf}
+        style={{
+          width: '100%',
+          height: '100%',
+          objectFit: 'cover',
+          borderRadius: 4,
+          display: 'block',
+          transform: isSelf ? 'scaleX(-1)' : undefined,
+        }}
+      />
+    );
+  };
+
   const renderPlayerCard = (p: PublicPlayerState, pos: 'top' | 'left' | 'right' | 'bottom') => {
     const cdef = CHARACTER_MAP[p.characterId] || CHARACTER_MAP.kaiji;
     const activeTurn = room.status === 'playing' && room.currentTurnSeat === p.seatIndex;
@@ -467,20 +503,35 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
         }}
       >
         <div style={{ position: 'relative', width: isTablet ? 46 : 34, height: isTablet ? 46 : 34, flexShrink: 0 }}>
-          <img
-            src={cdef.avatarUrl}
-            alt={cdef.name}
-            style={{
-              width: isTablet ? 46 : 34,
-              height: isTablet ? 46 : 34,
-              objectFit: 'cover',
-              objectPosition: 'top',
-              borderRadius: 4,
-              border: `1.5px solid ${p.isTing ? '#f43f5e' : cdef.accentColor}`,
-              background: '#0f172a',
-              display: 'block',
-            }}
-          />
+          {isTablet && p.userId && videoUserIds.includes(p.userId) ? (
+            <div
+              style={{
+                width: 46,
+                height: 46,
+                borderRadius: 4,
+                border: `1.5px solid ${p.isTing ? '#f43f5e' : '#4ade80'}`,
+                background: '#0f172a',
+                overflow: 'hidden',
+              }}
+            >
+              <AvatarVideo userId={p.userId} isSelf={p.userId === user.id} />
+            </div>
+          ) : (
+            <img
+              src={cdef.avatarUrl}
+              alt={cdef.name}
+              style={{
+                width: isTablet ? 46 : 34,
+                height: isTablet ? 46 : 34,
+                objectFit: 'cover',
+                objectPosition: 'top',
+                borderRadius: 4,
+                border: `1.5px solid ${p.isTing ? '#f43f5e' : cdef.accentColor}`,
+                background: '#0f172a',
+                display: 'block',
+              }}
+            />
+          )}
 
           {/* Top-Left: Ready pill during ready_check/round_end, else Dealer 庄 badge */}
           {(room.status === 'ready_check' || room.status === 'round_end') && !p.isBot ? (
@@ -858,14 +909,55 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
 
           if (!vs?.active) {
             return (
-              <button
-                onClick={onStartVoice}
-                className="kaiji-btn-secondary"
-                style={{ padding: '5px 8px', display: 'flex', alignItems: 'center', gap: 3 }}
-                title="发起房间语音通话"
-              >
-                <PhoneCall size={14} color="#4ade80" />
-              </button>
+              <div style={{ position: 'relative' }}>
+                <button
+                  onClick={() => setVoiceModePickerOpen((v) => !v)}
+                  className="kaiji-btn-secondary"
+                  style={{ padding: '5px 8px', display: 'flex', alignItems: 'center', gap: 3 }}
+                  title="发起语音或视频通话"
+                >
+                  <PhoneCall size={14} color="#4ade80" />
+                </button>
+                {voiceModePickerOpen && (
+                  <div
+                    className="kaiji-panel"
+                    style={{
+                      position: 'absolute',
+                      top: '115%',
+                      right: 0,
+                      zIndex: 70,
+                      padding: 6,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 5,
+                      whiteSpace: 'nowrap',
+                      border: '1.5px solid #4ade80',
+                      boxShadow: '0 8px 24px rgba(0,0,0,0.85)',
+                    }}
+                  >
+                    <button
+                      onClick={() => {
+                        setVoiceModePickerOpen(false);
+                        onStartVoice('audio');
+                      }}
+                      className="kaiji-btn-secondary"
+                      style={{ padding: '5px 12px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}
+                    >
+                      <Mic size={13} color="#4ade80" /> 语音通话
+                    </button>
+                    <button
+                      onClick={() => {
+                        setVoiceModePickerOpen(false);
+                        onStartVoice('video');
+                      }}
+                      className="kaiji-btn-primary"
+                      style={{ padding: '5px 12px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}
+                    >
+                      <Video size={13} color="#fef08a" /> 视频通话
+                    </button>
+                  </div>
+                )}
+              </div>
             );
           }
 
@@ -906,6 +998,20 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
               >
                 {voiceMicOn ? <Mic size={14} color="#4ade80" /> : <MicOff size={14} color="#f87171" />}
               </button>
+              {(vs?.mode === 'video' || voiceMode === 'video') && (
+                <button
+                  onClick={onToggleVoiceCamera}
+                  className="kaiji-btn-secondary"
+                  style={{
+                    padding: '5px 8px',
+                    borderColor: voiceCameraOn ? '#4ade80' : '#ef4444',
+                    background: voiceCameraOn ? 'rgba(22,163,74,0.28)' : 'rgba(220,38,38,0.28)',
+                  }}
+                  title={voiceCameraOn ? '关闭摄像头' : '开启摄像头'}
+                >
+                  {voiceCameraOn ? <Video size={14} color="#4ade80" /> : <VideoOff size={14} color="#f87171" />}
+                </button>
+              )}
               <button
                 onClick={onToggleVoiceSpeaker}
                 className="kaiji-btn-secondary"
@@ -949,7 +1055,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
           >
             <PhoneCall size={14} color="#4ade80" />
             <span style={{ fontSize: 12, fontWeight: 800, color: '#f8fafc' }}>
-              <b style={{ color: '#fde047' }}>{voiceInvite.hostNickname}</b> 邀请加入语音
+              <b style={{ color: '#fde047' }}>{voiceInvite.hostNickname}</b> 邀请加入{voiceInvite.mode === 'video' ? '视频通话' : '语音'}
             </span>
             <button
               onClick={onJoinVoice}

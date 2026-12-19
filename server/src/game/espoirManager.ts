@@ -459,7 +459,7 @@ export class EspoirRoom {
   }
 
 
-  public startVoiceSession(hostUserId: string, hostNickname: string): { ok: boolean; alreadyActive?: boolean; error?: string } {
+  public startVoiceSession(hostUserId: string, hostNickname: string, mode: 'audio' | 'video' = 'audio'): { ok: boolean; alreadyActive?: boolean; error?: string } {
     if (this.voiceSession && this.voiceSession.active) {
       if (!this.voiceSession.participantIds.includes(hostUserId)) {
         this.voiceSession.participantIds.push(hostUserId);
@@ -468,6 +468,7 @@ export class EspoirRoom {
     }
     this.voiceSession = {
       active: true,
+      mode,
       hostUserId,
       hostNickname,
       participantIds: [hostUserId],

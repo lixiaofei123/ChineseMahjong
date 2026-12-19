@@ -9,7 +9,7 @@ import {
 } from '@guobiao/shared';
 import { soundEngine } from '../audio/soundEngine';
 import { ConfirmModal } from '../components/ConfirmModal';
-import { ArrowLeft, Bot, CheckCircle2, Coins, Copy, Mic, MicOff, PhoneCall, PhoneOff, Play, RefreshCw, ShieldAlert, Star, UserPlus, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowLeft, Bot, CheckCircle2, Coins, Copy, Mic, MicOff, PhoneCall, PhoneOff, Play, RefreshCw, ShieldAlert, Star, UserPlus, Video, VideoOff, Volume2, VolumeX, X } from 'lucide-react';
 
 interface EspoirPageProps {
   user: UserProfile;
@@ -26,15 +26,19 @@ interface EspoirPageProps {
   onRequestFriends: () => void;
   onInviteUser: (targetUserId: string) => void;
   voiceConnected: boolean;
+  voiceMode: 'audio' | 'video';
   voiceMicOn: boolean;
+  voiceCameraOn: boolean;
   voiceSpeakerOn: boolean;
+  videoUserIds: string[];
   voiceInvite: VoiceInvitePayload | null;
-  onStartVoice: () => void;
+  onStartVoice: (mode: 'audio' | 'video') => void;
   onJoinVoice: () => void;
   onDeclineVoice: () => void;
   onLeaveVoice: () => void;
   onEndVoice: () => void;
   onToggleVoiceMic: () => void;
+  onToggleVoiceCamera: () => void;
   onToggleVoiceSpeaker: () => void;
   onBackToLobby: () => void;
 }
@@ -60,8 +64,11 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
   onRequestFriends,
   onInviteUser,
   voiceConnected,
+  voiceMode,
   voiceMicOn,
+  voiceCameraOn,
   voiceSpeakerOn,
+  videoUserIds: _videoUserIds,
   voiceInvite,
   onStartVoice,
   onJoinVoice,
@@ -69,6 +76,7 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
   onLeaveVoice,
   onEndVoice,
   onToggleVoiceMic,
+  onToggleVoiceCamera,
   onToggleVoiceSpeaker,
   onBackToLobby,
 }) => {
@@ -76,6 +84,7 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
   const [inviteOpen, setInviteOpen] = useState(false);
   const [forfeitConfirmOpen, setForfeitConfirmOpen] = useState(false);
   const [endVoiceConfirmOpen, setEndVoiceConfirmOpen] = useState(false);
+  const [voiceModePickerOpen, setVoiceModePickerOpen] = useState(false);
   const [invitedIds, setInvitedIds] = useState<Set<string>>(new Set());
   const [copied, setCopied] = useState(false);
 
@@ -557,9 +566,21 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
           const isVoiceHost = Boolean(vs?.active && vs.hostUserId === user.id);
           if (!vs?.active) {
             return (
-              <button onClick={onStartVoice} className="kaiji-btn-secondary" style={{ padding: '5px 8px', display: 'flex', alignItems: 'center', gap: 3 }} title="发起房间语音">
-                <PhoneCall size={14} color="#4ade80" />
-              </button>
+              <div style={{ position: 'relative' }}>
+                <button onClick={() => setVoiceModePickerOpen((v) => !v)} className="kaiji-btn-secondary" style={{ padding: '5px 8px', display: 'flex', alignItems: 'center', gap: 3 }} title="发起语音或视频通话">
+                  <PhoneCall size={14} color="#4ade80" />
+                </button>
+                {voiceModePickerOpen && (
+                  <div className="kaiji-panel" style={{ position: 'absolute', top: '115%', right: 0, zIndex: 70, padding: 6, display: 'flex', flexDirection: 'column', gap: 5, whiteSpace: 'nowrap', border: '1.5px solid #4ade80' }}>
+                    <button onClick={() => { setVoiceModePickerOpen(false); onStartVoice('audio'); }} className="kaiji-btn-secondary" style={{ padding: '5px 12px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <Mic size={13} color="#4ade80" /> 语音通话
+                    </button>
+                    <button onClick={() => { setVoiceModePickerOpen(false); onStartVoice('video'); }} className="kaiji-btn-primary" style={{ padding: '5px 12px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <Video size={13} color="#fef08a" /> 视频通话
+                    </button>
+                  </div>
+                )}
+              </div>
             );
           }
           if (!inVoice) {
@@ -574,6 +595,11 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
               <button onClick={onToggleVoiceMic} className="kaiji-btn-secondary" style={{ padding: '5px 8px', borderColor: voiceMicOn ? '#4ade80' : '#ef4444' }}>
                 {voiceMicOn ? <Mic size={14} color="#4ade80" /> : <MicOff size={14} color="#f87171" />}
               </button>
+              {(vs?.mode === 'video' || voiceMode === 'video') && (
+                <button onClick={onToggleVoiceCamera} className="kaiji-btn-secondary" style={{ padding: '5px 8px', borderColor: voiceCameraOn ? '#4ade80' : '#ef4444' }} title={voiceCameraOn ? '关闭摄像头' : '开启摄像头'}>
+                  {voiceCameraOn ? <Video size={14} color="#4ade80" /> : <VideoOff size={14} color="#f87171" />}
+                </button>
+              )}
               <button onClick={onToggleVoiceSpeaker} className="kaiji-btn-secondary" style={{ padding: '5px 8px', borderColor: voiceSpeakerOn ? '#38bdf8' : '#ef4444' }}>
                 {voiceSpeakerOn ? <Volume2 size={14} color="#38bdf8" /> : <VolumeX size={14} color="#f87171" />}
               </button>
@@ -585,7 +611,7 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
         })()}
         {room.voiceEnabled && voiceInvite && !voiceConnected && !(room.voiceSession?.participantIds.includes(user.id)) && (
           <div className="kaiji-panel" style={{ position: 'absolute', top: '115%', right: 0, padding: '6px 10px', display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap', border: '1.5px solid #4ade80' }}>
-            <span style={{ fontSize: 12, fontWeight: 800 }}>{voiceInvite.hostNickname} 邀请语音</span>
+            <span style={{ fontSize: 12, fontWeight: 800 }}>{voiceInvite.hostNickname} 邀请{voiceInvite.mode === 'video' ? '视频通话' : '语音'}</span>
             <button onClick={onJoinVoice} className="kaiji-btn-primary" style={{ padding: '3px 8px', fontSize: 11 }}>同意</button>
             <button onClick={onDeclineVoice} className="kaiji-btn-secondary" style={{ padding: '3px 8px', fontSize: 11 }}>拒绝</button>
           </div>
