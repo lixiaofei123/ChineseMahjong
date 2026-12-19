@@ -56,6 +56,7 @@ export class EspoirRoom {
   public lastRoundResult: EspoirRoundResult | null = null;
   public settlement: EspoirSettlement | null = null;
   private revealTimer: NodeJS.Timeout | null = null;
+  private judgeTimer: NodeJS.Timeout | null = null;
   private botTimer: NodeJS.Timeout | null = null;
   private botCheckTimer: NodeJS.Timeout | null = null;
 
@@ -281,44 +282,63 @@ export class EspoirRoom {
 
   private revealBoth(): void {
     this.clearBotTimers();
+    if (this.judgeTimer) {
+      clearTimeout(this.judgeTimer);
+      this.judgeTimer = null;
+    }
+    if (this.judgeTimer) {
+      clearTimeout(this.judgeTimer);
+      this.judgeTimer = null;
+    }
+    if (this.revealTimer) {
+      clearTimeout(this.revealTimer);
+      this.revealTimer = null;
+    }
+
     const p0 = this.seats[0]!;
     const p1 = this.seats[1]!;
     const c0 = p0.placedCard!;
     const c1 = p1.placedCard!;
 
-    // STRICT RULE: Decrement publicCounts (and therefore opponent display + top LED scoreboard) ONLY now on reveal!
+    // Stage 1: Flip both cards face-up & update public counts, show cards for 2 seconds BEFORE judging!
     p0.publicCounts[c0] = Math.max(0, p0.publicCounts[c0] - 1);
     p1.publicCounts[c1] = Math.max(0, p1.publicCounts[c1] - 1);
     p0.lastRevealedCard = c0;
     p1.lastRevealedCard = c1;
-
-    const winner = compareRps(c0, c1);
-    if (winner === 0) {
-      p0.stars += 1;
-      p1.stars = Math.max(0, p1.stars - 1);
-    } else if (winner === 1) {
-      p1.stars += 1;
-      p0.stars = Math.max(0, p0.stars - 1);
-    }
-
-    const label =
-      winner === null
-        ? '平局！双方星星不变'
-        : `${this.seats[winner]!.nickname} 胜出！夺取 1 颗星`;
-
-    this.lastRoundResult = {
-      round: this.roundNumber,
-      cards: [c0, c1],
-      winnerSeat: winner,
-      label,
-    };
+    this.lastRoundResult = null;
     this.status = 'revealing';
     this.syncAll();
 
-    if (this.revealTimer) clearTimeout(this.revealTimer);
-    this.revealTimer = setTimeout(() => {
-      this.advanceAfterReveal();
-    }, 2400);
+    // Stage 2: After 2 seconds of card display, judge winner & transfer star, display judgment for 3 seconds!
+    this.judgeTimer = setTimeout(() => {
+      if (this.status !== 'revealing' || !this.seats[0] || !this.seats[1]) return;
+      const winner = compareRps(c0, c1);
+      if (winner === 0) {
+        p0.stars += 1;
+        p1.stars = Math.max(0, p1.stars - 1);
+      } else if (winner === 1) {
+        p1.stars += 1;
+        p0.stars = Math.max(0, p0.stars - 1);
+      }
+
+      const label =
+        winner === null
+          ? '平局！双方星星不变'
+          : `${this.seats[winner]!.nickname} 胜出！夺取 1 颗星`;
+
+      this.lastRoundResult = {
+        round: this.roundNumber,
+        cards: [c0, c1],
+        winnerSeat: winner,
+        label,
+      };
+      this.syncAll();
+
+      // Stage 3: After 3 seconds of showing judgment result, clear & start next round (or finish)
+      this.revealTimer = setTimeout(() => {
+        this.advanceAfterReveal();
+      }, 3000);
+    }, 2000);
   }
 
   private advanceAfterReveal(): void {
@@ -498,6 +518,7 @@ export class EspoirRoom {
 
   public destroy(): void {
     this.clearBotTimers();
+    if (this.judgeTimer) clearTimeout(this.judgeTimer);
     if (this.revealTimer) clearTimeout(this.revealTimer);
   }
 }

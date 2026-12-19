@@ -313,6 +313,39 @@ class SoundEngine {
     const clipKey = this.resolveHuClipKey(spokenText);
     this.playVoiceClip(clipKey, characterId, spokenText || '和牌');
   }
+
+  /** Mechanical Pachinko steel-ball launch spring click */
+  public playPachinkoLaunch(): void {
+    this.playTone(1200, 0.045, 'triangle', 0.14, 0);
+    this.playTone(620, 0.06, 'sine', 0.1, 0.02);
+  }
+
+  /** Metallic steel-ball-into-roulette-plate chime (tier 1 -> 2 -> 3 ascending suspense) */
+  public playPachinkoTierDrop(tier: 1 | 2 | 3): void {
+    if (tier === 1) {
+      this.playTone(987.77, 0.09, 'sine', 0.14, 0);
+      this.playTone(1318.5, 0.13, 'triangle', 0.13, 0.06);
+    } else if (tier === 2) {
+      this.playTone(1174.66, 0.1, 'sine', 0.15, 0);
+      this.playTone(1567.98, 0.14, 'triangle', 0.15, 0.06);
+      this.playTone(1975.53, 0.16, 'sine', 0.12, 0.12);
+    } else {
+      this.playTone(880, 0.12, 'sawtooth', 0.08, 0);
+      this.playTone(1318.5, 0.14, 'triangle', 0.14, 0.06);
+      this.playTone(1760, 0.18, 'sine', 0.15, 0.12);
+      this.playTone(2349.32, 0.22, 'sine', 0.14, 0.18);
+    }
+  }
+
+  /** Arcade Pachinko coin-cascade / jackpot fanfare (zero Mahjong voice!) */
+  public playPachinkoWin(isJackpot = false): void {
+    const notes = isJackpot
+      ? [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98, 2093.0]
+      : [587.33, 739.99, 880, 1174.66];
+    notes.forEach((f, idx) => {
+      this.playTone(f, isJackpot ? 0.28 : 0.18, 'triangle', isJackpot ? 0.14 : 0.11, idx * 0.055);
+    });
+  }
 }
 
 export const soundEngine = new SoundEngine();

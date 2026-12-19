@@ -43,6 +43,7 @@ export interface SeatInternal {
   ready: boolean;
   connected: boolean;
   isAutoManaged: boolean;
+  minimized: boolean;
   isTing: boolean;
   wind: Wind;
   hand: TileCode[];
@@ -128,6 +129,7 @@ export class MahjongRoom {
       ready: false,
       connected: false,
       isAutoManaged: false,
+      minimized: false,
       isTing: false,
       wind: seatIndex as Wind,
       hand: [],
@@ -173,6 +175,7 @@ export class MahjongRoom {
     if (existing !== -1) {
       const s = this.seats[existing];
       s.connected = true;
+      s.minimized = false;
       s.coins = user.coins;
       s.characterId = user.characterId;
       s.avatarFrame = user.avatarFrame;
@@ -340,6 +343,17 @@ export class MahjongRoom {
     this.syncAll();
   }
 
+  public setMinimized(userId: string, minimized: boolean): void {
+    const idx = this.findSeatByUserId(userId);
+    if (idx === -1) return;
+    const seat = this.seats[idx];
+    seat.minimized = minimized;
+    if (minimized) {
+      seat.isAutoManaged = true;
+      this.scheduleCurrentTurnActionIfBotOrAuto();
+    }
+  }
+
   public setAutoManage(userId: string, enabled: boolean): void {
     const idx = this.findSeatByUserId(userId);
     if (idx === -1) return;
@@ -419,9 +433,9 @@ export class MahjongRoom {
     this.seats[this.dealerSeat].hand.push(dealerExtra);
     this.seats[this.dealerSeat].lastDrawn = dealerExtra;
 
-    // Replace initial flowers for all seats
+    // Replace initial flowers silently during deal so bots don't flash/play actions at t=0ms
     for (let i = 0; i < 4; i++) {
-      this.replaceFlowersInHand(i);
+      this.replaceFlowersInHand(i, false);
       this.seats[i].hand = sortTiles(this.seats[i].hand);
     }
 
@@ -429,7 +443,7 @@ export class MahjongRoom {
     this.beginTurn(this.dealerSeat);
   }
 
-  private replaceFlowersInHand(seatIndex: number): void {
+  private replaceFlowersInHand(seatIndex: number, emitFlowerVfx = true): void {
     const seat = this.seats[seatIndex];
     let hasFlower = true;
     while (hasFlower) {
@@ -438,14 +452,16 @@ export class MahjongRoom {
         if (isFlower(seat.hand[i])) {
           const fl = seat.hand.splice(i, 1)[0];
           seat.flowers.push(fl);
-          this.emitVfx({
-            id: uuidv4(),
-            type: 'flower',
-            seatIndex,
-            characterId: seat.characterId,
-            tile: fl,
-            label: '补花',
-          });
+          if (emitFlowerVfx) {
+            this.emitVfx({
+              id: uuidv4(),
+              type: 'flower',
+              seatIndex,
+              characterId: seat.characterId,
+              tile: fl,
+              label: '补花',
+            });
+          }
           if (this.wall.length > 0) {
             const replacement = this.wall.shift()!; // draw from tail of wall
             seat.hand.push(replacement);
@@ -490,6 +506,7 @@ export class MahjongRoom {
     const winTile = seat.lastDrawn || seat.hand[seat.hand.length - 1];
 
     // 1. Check Self-Draw Hu (自摸)
+    const effectiveMinFan = Math.max(1, this.rules.minFan - (seat.isTing ? 1 : 0));
     const evalRes = evaluateMcrHand(
       {
         concealedTiles: seat.hand,
@@ -502,14 +519,14 @@ export class MahjongRoom {
         prevalentWind: this.roundWind,
         seatWind: seat.wind,
       },
-      this.rules.minFan
+      effectiveMinFan
     );
     if (evalRes.canWin && evalRes.meetsMinFan) {
       actions.push({
         type: 'hu',
         tile: winTile,
-        fanTotal: evalRes.totalFan,
-        fanNames: evalRes.fans.map((f) => f.name),
+        fanTotal: evalRes.totalFan + (seat.isTing ? 1 : 0),
+        fanNames: seat.isTing ? [...evalRes.fans.map((f) => f.name), '报听'] : evalRes.fans.map((f) => f.name),
       });
     }
 
@@ -563,6 +580,7 @@ export class MahjongRoom {
     if (!validTings.includes(tile)) {
       return { ok: false, error: '打出该牌后无法听牌' };
     }
+    this.clearTurnTimers();
     seat.isTing = true;
     this.emitVfx({
       id: uuidv4(),
@@ -573,7 +591,13 @@ export class MahjongRoom {
       tile,
       label: '听牌',
     });
-    return this.performDiscard(seatIndex, tile, true);
+    this.syncAll();
+    this.botTimer = setTimeout(() => {
+      if (this.status === 'playing' && this.currentTurnSeat === seatIndex) {
+        this.performDiscard(seatIndex, tile, true);
+      }
+    }, 1050);
+    return { ok: true };
   }
 
   private beginTurn(seatIndex: number): void {
@@ -598,7 +622,7 @@ export class MahjongRoom {
       }
     }
     if (seat.isBot || seat.isAutoManaged) {
-      this.botTimer = setTimeout(() => this.executeBotTurn(seatIndex), seat.isBot ? 3800 : 1800);
+      this.botTimer = setTimeout(() => this.executeBotTurn(seatIndex), seat.isBot ? 5000 : 1800);
     } else {
       this.turnTimer = setTimeout(() => {
         if (this.status === 'playing' && this.currentTurnSeat === seatIndex && this.pendingClaimsBySeat.size === 0) {
@@ -870,7 +894,8 @@ export class MahjongRoom {
       const seat = this.seats[i];
       const opts: PendingClaimOption[] = [];
 
-      // 1. Hu (点炮和 / 海底捞月)
+      // 1. Hu (点炮和 / 海底捞月) — include +1 报听 bonus when player is in Ting state!
+      const effectiveMinFan = Math.max(1, this.rules.minFan - (seat.isTing ? 1 : 0));
       const evalRes = evaluateMcrHand(
         {
           concealedTiles: [...seat.hand, tile],
@@ -883,14 +908,14 @@ export class MahjongRoom {
           prevalentWind: this.roundWind,
           seatWind: seat.wind,
         },
-        this.rules.minFan
+        effectiveMinFan
       );
       if (evalRes.canWin && evalRes.meetsMinFan) {
         opts.push({
           type: 'hu',
           tiles: [tile],
-          fanTotal: evalRes.totalFan,
-          fanNames: evalRes.fans.map((f) => f.name),
+          fanTotal: evalRes.totalFan + (seat.isTing ? 1 : 0),
+          fanNames: seat.isTing ? [...evalRes.fans.map((f) => f.name), '报听'] : evalRes.fans.map((f) => f.name),
         });
       }
 
@@ -1495,8 +1520,7 @@ export class MahjongRoom {
         hand: isSelf ? [...s.hand] : undefined,
         melds: s.melds.map((m) => ({
           ...m,
-          // Hide concealed kong tiles from others if desired, or show standard tile code
-          tiles: [...m.tiles],
+          tiles: m.type === 'kong_concealed' && !isSelf ? (['W1', 'W1', 'W1', 'W1'] as TileCode[]) : [...m.tiles],
         })),
         discards: [...s.discards],
         flowers: [...s.flowers],
@@ -1562,7 +1586,7 @@ export class MahjongRoom {
 
   public syncAll(): void {
     for (const s of this.seats) {
-      if (s.userId && s.connected) {
+      if (s.userId && s.connected && !s.minimized) {
         this.broadcaster.sendToUser(s.userId, 'room:state', this.getSnapshotForSeat(s.seatIndex));
       }
     }

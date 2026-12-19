@@ -466,21 +466,38 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
             </div>
           </div>
 
-          {room.status === 'revealing' && room.lastRoundResult && (
-            <div
-              className="animate-stamp"
-              style={{
-                padding: '6px 20px',
-                borderRadius: 999,
-                background: 'linear-gradient(90deg, #be123c, #d97706)',
-                border: '2px solid #fef08a',
-                fontWeight: 900,
-                fontSize: 15,
-                color: '#fff',
-              }}
-            >
-              {room.lastRoundResult.label}
-            </div>
+          {room.status === 'revealing' && (
+            room.lastRoundResult ? (
+              <div
+                className="animate-stamp"
+                style={{
+                  padding: '6px 20px',
+                  borderRadius: 999,
+                  background: 'linear-gradient(90deg, #be123c, #d97706)',
+                  border: '2px solid #fef08a',
+                  fontWeight: 900,
+                  fontSize: 15,
+                  color: '#fff',
+                }}
+              >
+                {room.lastRoundResult.label}
+              </div>
+            ) : (
+              <div
+                style={{
+                  padding: '5px 18px',
+                  borderRadius: 999,
+                  background: 'rgba(15, 23, 42, 0.9)',
+                  border: '1.5px solid #38bdf8',
+                  fontWeight: 900,
+                  fontSize: 13,
+                  color: '#7dd3fc',
+                  letterSpacing: 1,
+                }}
+              >
+                双方已掀牌… 即将判定胜负！
+              </div>
+            )
           )}
         </div>
 

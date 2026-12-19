@@ -393,7 +393,7 @@ export const MahjongTile: React.FC<MahjongTileProps> = ({
         ? 'drop-shadow(0 0 8px rgba(56, 189, 248, 0.92))'
         : 'drop-shadow(0 3px 4px rgba(0, 0, 0, 0.6))';
 
-  const strokeColor = selected ? '#fbbf24' : highlight ? '#e11d48' : recommended ? '#38bdf8' : '#d6cbb5';
+  const strokeColor = selected ? '#fbbf24' : highlight ? '#e11d48' : recommended ? '#38bdf8' : dimmed ? '#94a3b8' : '#d6cbb5';
 
   return (
     <div
@@ -407,7 +407,7 @@ export const MahjongTile: React.FC<MahjongTileProps> = ({
         cursor: onClick ? 'pointer' : 'default',
         transform: selected ? 'translateY(-14px) scale(1.05)' : 'translateY(0)',
         transition: 'transform 0.14s cubic-bezier(0.22, 1, 0.36, 1)',
-        opacity: dimmed ? 0.68 : 1,
+        opacity: 1,
         filter: filterStyle,
       }}
     >

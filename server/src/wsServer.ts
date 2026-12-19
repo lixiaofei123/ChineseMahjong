@@ -218,6 +218,7 @@ export class GameWsServer {
           this.sendRaw(conn.ws, 'room:active_game_cleared', { ok: true });
           break;
         }
+        active.setMinimized(userId, false);
         active.setAutoManage(userId, false);
         active.joinPlayer(playerInfo);
         break;
@@ -225,7 +226,7 @@ export class GameWsServer {
       case 'room:minimize': {
         const active = this.roomManager.getActiveGameForUser(userId);
         if (active) {
-          active.setAutoManage(userId, true);
+          active.setMinimized(userId, true);
           this.sendRaw(conn.ws, 'room:minimized', {
             roomCode: active.roomCode,
             roomId: active.roomId,
@@ -430,7 +431,7 @@ export class GameWsServer {
     const room = this.roomManager.getRoomById(roomId);
     if (!room) return;
     for (const s of room.seats) {
-      if (s.userId && s.connected) {
+      if (s.userId && s.connected && !s.minimized) {
         this.sendToUser(s.userId, event, payload);
       }
     }

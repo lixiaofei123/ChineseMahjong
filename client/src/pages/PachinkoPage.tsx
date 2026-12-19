@@ -138,12 +138,13 @@ const BLACK_HOLE = { x: 0.5, y: 0.905 };
 
 /** Non-blocking 3rd-tier hole close-up animation: ball rolls 2 full laps then drops into the hole */
 const Tier3CloseUpOverlay: React.FC<{
-  isJackpot: boolean;
   rewardBalls: number;
   onComplete: () => void;
-}> = ({ isJackpot, rewardBalls, onComplete }) => {
+}> = ({ rewardBalls, onComplete }) => {
   const miniCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const completedRef = useRef(false);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
 
   useEffect(() => {
     const canvas = miniCanvasRef.current;
@@ -208,7 +209,7 @@ const Tier3CloseUpOverlay: React.FC<{
         const hx = cx + Math.cos(ang) * holeRingR;
         const hy = cy + Math.sin(ang) * holeRingR;
         const isWin = h === 0;
-        if ((isJackpot && isWin) || (!isJackpot && h === 1)) {
+        if (isWin) {
           targetHoleX = hx;
           targetHoleY = hy;
         }
@@ -266,7 +267,7 @@ const Tier3CloseUpOverlay: React.FC<{
 
         // Impact ring flash when dropping into hole
         ctx.save();
-        ctx.strokeStyle = isJackpot ? '#fde047' : '#a855f7';
+        ctx.strokeStyle = '#fde047';
         ctx.globalAlpha = Math.max(0, 1 - d);
         ctx.lineWidth = 4;
         ctx.beginPath();
@@ -290,13 +291,13 @@ const Tier3CloseUpOverlay: React.FC<{
         rafId = requestAnimationFrame(render);
       } else if (!completedRef.current) {
         completedRef.current = true;
-        onComplete();
+        onCompleteRef.current();
       }
     };
 
     rafId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(rafId);
-  }, [isJackpot, onComplete]);
+  }, []);
 
   return (
     <div
@@ -313,22 +314,20 @@ const Tier3CloseUpOverlay: React.FC<{
         gap: 6,
         padding: '10px 14px',
         background: 'rgba(10, 10, 18, 0.92)',
-        border: `2.5px solid ${isJackpot ? '#fbbf24' : '#c084fc'}`,
+        border: '2.5px solid #fbbf24',
         borderRadius: 14,
-        boxShadow: isJackpot
-          ? '0 0 40px rgba(225,29,72,0.85), 0 0 18px rgba(251,191,36,0.7)'
-          : '0 0 28px rgba(147,51,234,0.75)',
+        boxShadow: '0 0 40px rgba(225,29,72,0.85), 0 0 18px rgba(251,191,36,0.7)',
       }}
     >
       <div
         style={{
           fontSize: 13,
           fontWeight: 900,
-          color: isJackpot ? '#fde047' : '#e9d5ff',
+          color: '#fde047',
           letterSpacing: 1.5,
         }}
       >
-        {isJackpot ? `🔥 第三层入洞特写 · 突破 +${rewardBalls}珠！` : '⚡ 第三层转盘入洞特写'}
+        {`🔥 第三层中奖红洞突破 · +${rewardBalls}珠！`}
       </div>
       <canvas
         ref={miniCanvasRef}
@@ -430,7 +429,7 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
 
       setBalls((b) => Math.max(0, b - batchCount));
       setJackpot(res.jackpot);
-      soundEngine.playTileClick();
+      soundEngine.playPachinkoLaunch();
 
       const totalShots = res.shots.length;
       res.shots.forEach((shot, idx) => {
@@ -675,7 +674,7 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
               b.orbitRadius = 0.082;
               b.orbitRemaining = b.params.tier1Spins * Math.PI * 2;
               triggerMood('sweat');
-              soundEngine.playAction('chi');
+              soundEngine.playPachinkoTierDrop(1);
             } else if (b.outcome === 'gate_bounce') {
               b.vy = -0.0085;
               b.vx = (Math.random() < 0.5 ? -1 : 1) * (0.008 + Math.random() * 0.006);
@@ -714,7 +713,7 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
                 b.orbitRadius = 0.086;
                 b.orbitRemaining = b.params.tier2Spins * Math.PI * 2;
                 triggerMood('sweat');
-                soundEngine.playAction('pong');
+                soundEngine.playPachinkoTierDrop(2);
               }
             } else if (b.phase === 'tier2') {
               if (b.outcome === 'tier2_fail') {
@@ -726,20 +725,25 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
                 b.orbitRadius = 0.092;
                 b.orbitRemaining = b.params.tier3Spins * Math.PI * 2;
                 triggerMood('panic');
-                soundEngine.playAction('kong');
+                soundEngine.playPachinkoTierDrop(3);
               }
             } else {
-              // Ball drops into a 3rd-tier plate hole -> trigger non-blocking close-up if not active & past 5s cooldown!
-              const nowMs = Date.now();
-              if (!closeupActiveRef.current && nowMs >= closeupCooldownUntilRef.current) {
-                closeupActiveRef.current = true;
-                setTier3Closeup({
-                  id: nowMs,
-                  isJackpot: b.outcome === 'tier3_jackpot',
-                  rewardBalls: b.rewardBalls,
-                });
+              if (b.outcome === 'tier3_jackpot') {
+                // Ball enters 3rd-tier winning red hole -> trigger non-blocking close-up if not active & past 5s cooldown!
+                const nowMs = Date.now();
+                if (!closeupActiveRef.current && nowMs >= closeupCooldownUntilRef.current) {
+                  closeupActiveRef.current = true;
+                  setTier3Closeup({
+                    id: nowMs,
+                    isJackpot: true,
+                    rewardBalls: b.rewardBalls,
+                  });
+                }
+                b.phase = 'done';
+              } else {
+                // Near-miss losing ball falls into bottom black hole
+                b.phase = 'suck_hole';
               }
-              b.phase = 'done';
             }
           }
         } else if (b.phase === 'suck_hole') {
@@ -794,14 +798,14 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
             });
             if (b.outcome === 'tier3_jackpot') {
               triggerMood('panic');
-              soundEngine.playHu(true, `沼泽突破大奖，获得${b.rewardBalls}颗钢珠！`, 'ichijou');
+              soundEngine.playPachinkoWin(true);
               setJackpotBanner(b.rewardBalls);
               setShaking(true);
               setTimeout(() => setShaking(false), 600);
               setTimeout(() => setJackpotBanner(null), 3200);
             } else if (b.outcome === 'tier2_win') {
               triggerMood('sweat');
-              soundEngine.playHu(false, `二层银奖，${b.rewardBalls}颗钢珠`, 'ichijou');
+              soundEngine.playPachinkoWin(false);
             }
           } else {
             missStreakRef.current++;
@@ -1154,7 +1158,6 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
       {tier3Closeup && (
         <Tier3CloseUpOverlay
           key={tier3Closeup.id}
-          isJackpot={tier3Closeup.isJackpot}
           rewardBalls={tier3Closeup.rewardBalls}
           onComplete={() => {
             closeupActiveRef.current = false;

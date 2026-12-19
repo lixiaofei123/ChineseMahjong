@@ -112,27 +112,29 @@ export const SettlementOverlay: React.FC<SettlementOverlayProps> = ({
           </div>
         )}
 
-        {/* Right: Detailed Fan & Coin Settlement Board */}
+        {/* Right: Detailed Fan & Coin Settlement Board (Pinned footer buttons always visible!) */}
         <div
           className="kaiji-panel"
           style={{
             flex: 1,
-            padding: 16,
+            padding: '10px 14px',
             display: 'flex',
             flexDirection: 'column',
-            gap: 10,
-            maxHeight: '88vh',
-            overflowY: 'auto',
+            gap: 8,
+            maxHeight: '92vh',
+            overflow: 'hidden',
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(251,191,36,0.3)', paddingBottom: 8 }}>
-            <div style={{ fontSize: 18, fontWeight: 900, color: '#fde047' }}>
+          <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(251,191,36,0.3)', paddingBottom: 6 }}>
+            <div style={{ fontSize: 16, fontWeight: 900, color: '#fde047' }}>
               {settlement.isDraw ? '本局荒庄（牌墙摸完）' : `和牌结算 · 胜者：${winner?.nickname}`}
             </div>
-            <div style={{ fontSize: 12, color: '#94a3b8' }}>
+            <div style={{ fontSize: 11, color: '#94a3b8' }}>
               第 {room.handNumber} / {room.totalHands} 局
             </div>
           </div>
+
+          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8, paddingRight: 2 }}>
 
           {/* Winning 14 tiles */}
           {!settlement.isDraw && (
@@ -260,14 +262,25 @@ export const SettlementOverlay: React.FC<SettlementOverlayProps> = ({
             })}
           </div>
 
-          {/* Bottom buttons */}
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 4 }}>
-            <button className="kaiji-btn-secondary" style={{ padding: '8px 20px', fontSize: 14 }} onClick={onBackToLobby}>
-              返回大厅
+          </div>
+
+          {/* Pinned Bottom Action Bar (Always visible without scrolling!) */}
+          <div
+            style={{
+              flexShrink: 0,
+              display: 'flex',
+              justifyContent: 'flex-end',
+              gap: 10,
+              paddingTop: 8,
+              borderTop: '1px solid rgba(251,191,36,0.28)',
+            }}
+          >
+            <button className="kaiji-btn-secondary" style={{ padding: '7px 20px', fontSize: 13 }} onClick={onBackToLobby}>
+              退出返回大厅
             </button>
             {!settlement.isMatchOver && (
-              <button className="kaiji-btn-primary" style={{ padding: '8px 24px', fontSize: 14 }} onClick={onNextRound}>
-                下一局 ({countdown}s)
+              <button className="kaiji-btn-primary" style={{ padding: '7px 24px', fontSize: 13 }} onClick={onNextRound}>
+                开始下一局 ({countdown}s)
               </button>
             )}
           </div>

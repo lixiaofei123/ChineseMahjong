@@ -48,51 +48,127 @@ interface GameTablePageProps {
   onLeave: () => void;
 }
 
-/** Kaiji stylized circular action medallion button */
+type MedallionKind = 'hu' | 'kong' | 'pong' | 'chi' | 'ting' | 'pass';
+
+/** Bespoke vector icon emblems for Mahjong action medallions (pure iconography, no text words) */
+const ActionEmblem: React.FC<{ kind: MedallionKind; size: number }> = ({ kind, size }) => {
+  const s = Math.round(size * 0.54);
+  switch (kind) {
+    case 'hu':
+      // Blazing Golden Crown & Flame Crest (和牌/点炮)
+      return (
+        <svg width={s} height={s} viewBox="0 0 36 36" fill="none">
+          <path d="M5 25L9 11L15 17L18 7L21 17L27 11L31 25H5Z" fill="#fef08a" stroke="#fff" strokeWidth="1.8" strokeLinejoin="round" />
+          <rect x="6" y="27" width="24" height="3.5" rx="1.7" fill="#fde047" />
+          <circle cx="18" cy="20" r="2.6" fill="#dc2626" />
+        </svg>
+      );
+    case 'kong':
+      // 4 Stacked 3D Tiles + Lightning Bolt (杠)
+      return (
+        <svg width={s} height={s} viewBox="0 0 36 36" fill="none">
+          <rect x="3" y="10" width="7" height="17" rx="1.8" fill="#e0f2fe" stroke="#0284c7" strokeWidth="1.2" />
+          <rect x="10.5" y="10" width="7" height="17" rx="1.8" fill="#e0f2fe" stroke="#0284c7" strokeWidth="1.2" />
+          <rect x="18" y="10" width="7" height="17" rx="1.8" fill="#e0f2fe" stroke="#0284c7" strokeWidth="1.2" />
+          <rect x="25.5" y="10" width="7" height="17" rx="1.8" fill="#fef08a" stroke="#0284c7" strokeWidth="1.2" />
+          <path d="M20 4L14 17H19L16 32L25 16H19.5L20 4Z" fill="#fde047" stroke="#0f172a" strokeWidth="1" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'pong':
+      // 3 Matching Clashing Tiles + Impact Spark (碰)
+      return (
+        <svg width={s} height={s} viewBox="0 0 36 36" fill="none">
+          <rect x="4" y="11" width="8.5" height="18" rx="2" fill="#fef9c3" stroke="#92400e" strokeWidth="1.4" />
+          <rect x="13.7" y="7" width="8.5" height="18" rx="2" fill="#ffffff" stroke="#b45309" strokeWidth="1.5" />
+          <rect x="23.5" y="11" width="8.5" height="18" rx="2" fill="#fef9c3" stroke="#92400e" strokeWidth="1.4" />
+          <circle cx="8.2" cy="20" r="2.2" fill="#dc2626" />
+          <circle cx="18" cy="16" r="2.4" fill="#dc2626" />
+          <circle cx="27.7" cy="20" r="2.2" fill="#dc2626" />
+        </svg>
+      );
+    case 'chi':
+      // 3 Ascending Sequence Tiles + Curved Link Arrow (吃)
+      return (
+        <svg width={s} height={s} viewBox="0 0 36 36" fill="none">
+          <rect x="4" y="15" width="8" height="15" rx="2" fill="#ecfdf5" stroke="#065f46" strokeWidth="1.3" />
+          <rect x="14" y="11" width="8" height="15" rx="2" fill="#d1fae5" stroke="#065f46" strokeWidth="1.3" />
+          <rect x="24" y="7" width="8" height="15" rx="2" fill="#fef08a" stroke="#065f46" strokeWidth="1.3" />
+          <path d="M6 12C11 6 19 4 27 5" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" />
+          <path d="M23.5 2.5L28 5.2L24.2 8.5" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'ting':
+      // Precision Target Lock / Listening Radar Crest (听牌)
+      return (
+        <svg width={s} height={s} viewBox="0 0 36 36" fill="none">
+          <circle cx="18" cy="18" r="11" stroke="#fef08a" strokeWidth="2.4" />
+          <circle cx="18" cy="18" r="5" fill="#fef08a" />
+          <path d="M18 3V9M18 27V33M3 18H9M27 18H33" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" />
+        </svg>
+      );
+    case 'pass':
+    default:
+      // Sleek Skip / Pass Cross Arrow (过)
+      return (
+        <svg width={s} height={s} viewBox="0 0 36 36" fill="none">
+          <path d="M9 11L18 18L9 25" stroke="#e2e8f0" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M18 11L27 18L18 25" stroke="#94a3b8" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+  }
+};
+
+/** Kaiji stylized circular icon-only action medallion button */
 const ActionMedallion: React.FC<{
-  label: string;
-  subLabel?: string;
+  kind: MedallionKind;
+  title: string;
+  badge?: string;
   gradient: string;
   borderColor: string;
   glowColor: string;
   size?: number;
   onClick: () => void;
-}> = ({ label, subLabel, gradient, borderColor, glowColor, size = 56, onClick }) => (
+}> = ({ kind, title, badge, gradient, borderColor, glowColor, size = 56, onClick }) => (
   <button
     onClick={onClick}
+    title={title}
+    aria-label={title}
     style={{
+      position: 'relative',
       width: size,
       height: size,
       borderRadius: '50%',
       background: gradient,
       border: `2.5px solid ${borderColor}`,
-      boxShadow: `0 0 18px ${glowColor}, inset 0 2px 6px rgba(255,255,255,0.35), 0 4px 12px rgba(0,0,0,0.75)`,
+      boxShadow: `0 0 20px ${glowColor}, inset 0 2px 8px rgba(255,255,255,0.4), 0 5px 14px rgba(0,0,0,0.78)`,
       display: 'flex',
-      flexDirection: 'column',
       alignItems: 'center',
       justifyContent: 'center',
       cursor: 'pointer',
       color: '#fff',
-      fontFamily: '"Songti SC", "STSong", "Noto Serif SC", serif',
-      lineHeight: 1.05,
       flexShrink: 0,
       transition: 'transform 0.12s ease',
     }}
   >
-    <span style={{ fontSize: size >= 62 ? 24 : 21, fontWeight: 900, textShadow: '0 2px 6px rgba(0,0,0,0.8)' }}>
-      {label}
-    </span>
-    {subLabel && (
+    <ActionEmblem kind={kind} size={size} />
+    {badge && (
       <span
         style={{
-          fontSize: 9,
-          fontWeight: 900,
-          fontFamily: 'system-ui, sans-serif',
+          position: 'absolute',
+          bottom: -4,
+          right: -4,
+          background: '#0f172a',
+          border: `1.5px solid ${borderColor}`,
           color: '#fef08a',
-          marginTop: 1,
+          fontSize: 9.5,
+          fontWeight: 900,
+          padding: '1px 5px',
+          borderRadius: 999,
+          lineHeight: 1.15,
+          boxShadow: '0 2px 6px rgba(0,0,0,0.8)',
         }}
       >
-        {subLabel}
+        {badge}
       </span>
     )}
   </button>
@@ -257,6 +333,57 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
       };
     });
   }, [isMyTurn, selectedIdx, myHand, me, room.players, room.roundWind, room.rules.minFan]);
+
+  // Persistent waiting-tiles display whenever player is ALREADY in Ting state!
+  const activeTingWaits = useMemo(() => {
+    if (!me?.isTing || myHand.length === 0) return null;
+    let baseHand = [...myHand];
+    if (baseHand.length + me.melds.length * 3 === 14) {
+      const dropIdx = me.lastDrawn ? baseHand.lastIndexOf(me.lastDrawn) : baseHand.length - 1;
+      if (dropIdx >= 0) baseHand.splice(dropIdx, 1);
+    }
+    if (baseHand.length + me.melds.length * 3 !== 13) return null;
+    const waits = findWaitingTiles(baseHand, me.melds);
+    if (waits.length === 0) return null;
+
+    const seen = new Map<TileCode, number>();
+    for (const t of baseHand) seen.set(t, (seen.get(t) || 0) + 1);
+    for (const p of room.players) {
+      for (const d of p.discards) seen.set(d, (seen.get(d) || 0) + 1);
+      for (const m of p.melds) {
+        if (m.type !== 'kong_concealed') {
+          for (const mt of m.tiles) seen.set(mt, (seen.get(mt) || 0) + 1);
+        }
+      }
+    }
+
+    const effectiveMinFan = Math.max(1, room.rules.minFan - 1);
+    return waits.slice(0, 6).map((w) => {
+      const evalRes = evaluateMcrHand(
+        {
+          concealedTiles: [...baseHand, w],
+          melds: me.melds,
+          flowers: me.flowers,
+          winningTile: w,
+          isSelfDraw: false,
+          prevalentWind: room.roundWind,
+          seatWind: me.wind,
+        },
+        effectiveMinFan
+      );
+      const remaining = Math.max(0, 4 - (seen.get(w) || 0));
+      return {
+        tile: w,
+        remaining,
+        fan: evalRes.totalFan + 1,
+        baseFan: evalRes.baseFan,
+        meets: evalRes.meetsMinFan,
+        fanNames: [...evalRes.fans.filter((f) => f.id !== 'flower_tiles').slice(0, 2).map((f) => f.name), '报听'],
+      };
+    });
+  }, [me, myHand, room.players, room.roundWind, room.rules.minFan]);
+
+  const displayedWaits = tenpaiPreview || activeTingWaits;
 
   // New two-step tile selection: click 1 raises tile (lowering any other), click 2 lowers it (never auto-discards!)
   const handleTileTap = (idx: number) => {
@@ -457,13 +584,26 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
     if (p.melds.length === 0) return null;
     return (
       <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-        {p.melds.map((m, mi) => (
-          <div key={mi} style={{ display: 'flex', gap: 1, background: 'rgba(0,0,0,0.35)', padding: 2, borderRadius: 3 }}>
-            {m.tiles.map((t, ti) => (
-              <MahjongTile key={`${mi}-${ti}`} code={t} size="xs" backStyle={user.equippedTileBack} />
-            ))}
-          </div>
-        ))}
+        {p.melds.map((m, mi) => {
+          const isConcealedKong = m.type === 'kong_concealed';
+          return (
+            <div
+              key={mi}
+              title={isConcealedKong ? '暗杠（背面朝上）' : undefined}
+              style={{ display: 'flex', gap: 1, background: 'rgba(0,0,0,0.38)', padding: 2, borderRadius: 3 }}
+            >
+              {m.tiles.map((t, ti) => (
+                <MahjongTile
+                  key={`${mi}-${ti}`}
+                  code={isConcealedKong ? undefined : t}
+                  faceDown={isConcealedKong}
+                  size="xs"
+                  backStyle={user.equippedTileBack}
+                />
+              ))}
+            </div>
+          );
+        })}
       </div>
     );
   };
@@ -501,7 +641,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
         flexDirection: 'column',
         justifyContent: 'space-between',
         padding:
-          '26px max(10px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left))',
+          'max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left))',
       }}
     >
       {/* Subtle floating 沙沙… atmosphere */}
@@ -698,9 +838,20 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
           </div>
         )}
 
-        {/* Prominent My-Turn / Claim Indicator Banner */}
+        {/* Floating My-Turn / Claim Indicator Banner (position: absolute -> ZERO layout shift!) */}
         {(isMyTurn || room.pendingClaims.length > 0) && (
-          <div style={{ display: 'flex', justifyContent: 'center' }}>
+          <div
+            style={{
+              position: 'absolute',
+              bottom: '100%',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              marginBottom: 4,
+              pointerEvents: 'none',
+              zIndex: 26,
+              whiteSpace: 'nowrap',
+            }}
+          >
             <div
               className="my-turn-glow"
               style={{
@@ -711,16 +862,16 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
                 border: '1.5px solid #fef08a',
                 borderRadius: 999,
                 color: '#fff',
-                fontSize: 12,
+                fontSize: 11.5,
                 fontWeight: 900,
                 letterSpacing: 0.8,
               }}
             >
               {room.pendingClaims.length > 0
-                ? `⚡ 可响应操作（剩余 ${countdown}s）：请选择 吃 / 碰 / 杠 / 胡 或 过`
+                ? `⚡ 可响应操作（剩余 ${countdown}s）`
                 : me?.isTing
-                  ? `🔥 已报听锁定（+1番）：只能自摸或等点炮，不可换牌`
-                  : `🎯 轮到你出牌！（剩余 ${countdown}s）点选牌后，再点「出牌」打出`}
+                  ? `🔥 已报听锁定（+1番）：只能自摸或等点炮`
+                  : `🎯 轮到你出牌！（剩余 ${countdown}s）点选后点「出牌」`}
             </div>
           </div>
         )}
@@ -738,11 +889,11 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
         >
           {/* Left: Tenpai Preview Pill with Remaining Copy Count */}
           <div style={{ flex: 1, minWidth: 0 }}>
-            {tenpaiPreview && (
+            {displayedWaits && (
               <div
                 className="kaiji-panel"
                 style={{
-                  padding: '5px 9px',
+                  padding: '4px 8px',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 6,
@@ -751,8 +902,10 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
                   maxWidth: '100%',
                 }}
               >
-                <span style={{ color: '#fde047', fontWeight: 900 }}>打出即听：</span>
-                {tenpaiPreview.map((w) => (
+                <span style={{ color: '#fde047', fontWeight: 900 }}>
+                  {me?.isTing && !tenpaiPreview ? '当前听牌：' : '打出即听：'}
+                </span>
+                {displayedWaits.map((w) => (
                   <div
                     key={w.tile}
                     style={{
@@ -819,11 +972,12 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
               </button>
             )}
 
-            {/* 「听牌」 Medallion Button when player can Tenpai */}
+            {/* 「听牌」 Icon Medallion Button when player can Tenpai */}
             {canDeclareTingAny && (
               <ActionMedallion
-                label="听"
-                subLabel={canDeclareTingWithSelected ? '+1番' : '报听'}
+                kind="ting"
+                title="报听（锁定手牌，和牌+1番）"
+                badge="+1"
                 gradient="linear-gradient(145deg, #be123c, #f43f5e, #fb7185)"
                 borderColor="#fef08a"
                 glowColor="rgba(244,63,94,0.9)"
@@ -832,18 +986,19 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
               />
             )}
 
-            {/* Self-Turn Actions: 自摸胡 / 暗杠 / 补杠 */}
+            {/* Self-Turn Actions: 自摸胡 / 暗杠 / 补杠 (Icon Medallions) */}
             {room.selfActions.map((act, idx) => (
               <ActionMedallion
                 key={`${act.type}-${act.tile}-${idx}`}
-                label={act.type === 'hu' ? '胡' : '杠'}
-                subLabel={
+                kind={act.type === 'hu' ? 'hu' : 'kong'}
+                title={
                   act.type === 'hu'
-                    ? `自摸${act.fanTotal}番`
+                    ? `自摸和牌 (${act.fanTotal}番)`
                     : act.type === 'kong_concealed'
-                      ? `暗杠`
-                      : `补杠`
+                      ? `暗杠 ${TILE_LABELS[act.tile]}`
+                      : `补杠 ${TILE_LABELS[act.tile]}`
                 }
+                badge={act.type === 'hu' ? `${act.fanTotal}` : undefined}
                 gradient={
                   act.type === 'hu'
                     ? 'linear-gradient(145deg, #991b1b, #e11d48, #f59e0b)'
@@ -856,13 +1011,14 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
               />
             ))}
 
-            {/* Pending Claims: 胡 / 杠 / 碰 / 吃 (single button!) / 过 */}
+            {/* Pending Claims: 胡 / 杠 / 碰 / 吃 (single icon button!) / 过 */}
             {room.pendingClaims.length > 0 && (
               <>
                 {room.pendingClaims.some((c) => c.type === 'hu') && (
                   <ActionMedallion
-                    label="胡"
-                    subLabel={`${room.pendingClaims.find((c) => c.type === 'hu')?.fanTotal || 8}番`}
+                    kind="hu"
+                    title={`点炮和牌 (${room.pendingClaims.find((c) => c.type === 'hu')?.fanTotal || 8}番)`}
+                    badge={`${room.pendingClaims.find((c) => c.type === 'hu')?.fanTotal || 8}`}
                     gradient="linear-gradient(145deg, #991b1b, #e11d48, #f59e0b)"
                     borderColor="#fef08a"
                     glowColor="rgba(225,29,72,0.95)"
@@ -872,8 +1028,8 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
                 )}
                 {room.pendingClaims.some((c) => c.type === 'kong') && (
                   <ActionMedallion
-                    label="杠"
-                    subLabel="明杠"
+                    kind="kong"
+                    title="明杠"
                     gradient="linear-gradient(145deg, #0369a1, #0ea5e9, #38bdf8)"
                     borderColor="#fef08a"
                     glowColor="rgba(14,165,233,0.85)"
@@ -883,7 +1039,8 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
                 )}
                 {room.pendingClaims.some((c) => c.type === 'pong') && (
                   <ActionMedallion
-                    label="碰"
+                    kind="pong"
+                    title="碰"
                     gradient="linear-gradient(145deg, #b45309, #f59e0b, #fde047)"
                     borderColor="#fef9c3"
                     glowColor="rgba(245,158,11,0.85)"
@@ -893,8 +1050,9 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
                 )}
                 {chiOptions.length > 0 && (
                   <ActionMedallion
-                    label="吃"
-                    subLabel={chiOptions.length > 1 ? `${chiOptions.length}种` : undefined}
+                    kind="chi"
+                    title={chiOptions.length > 1 ? `吃（${chiOptions.length}种组合可选）` : '吃'}
+                    badge={chiOptions.length > 1 ? `×${chiOptions.length}` : undefined}
                     gradient="linear-gradient(145deg, #065f46, #10b981, #34d399)"
                     borderColor="#a7f3d0"
                     glowColor="rgba(16,185,129,0.85)"
@@ -909,7 +1067,8 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
                   />
                 )}
                 <ActionMedallion
-                  label="过"
+                  kind="pass"
+                  title="过"
                   gradient="linear-gradient(145deg, #1e293b, #334155, #475569)"
                   borderColor="#94a3b8"
                   glowColor="rgba(148,163,184,0.4)"
@@ -941,11 +1100,13 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
               alignItems: 'flex-end',
               flexWrap: 'nowrap',
               gap: 2,
-              padding: '18px 6px 3px',
+              padding: '18px 6px 4px',
               borderRadius: 8,
-              border: isMyTurn ? '2px solid #fbbf24' : '2px solid transparent',
-              background: isMyTurn ? 'rgba(251,191,36,0.08)' : 'transparent',
+              border: isMyTurn ? '2px solid #fbbf24' : '2px solid rgba(148,163,184,0.22)',
+              background: 'linear-gradient(180deg, rgba(7,15,18,0.94), rgba(5,10,13,0.98))',
               overflow: 'visible',
+              position: 'relative',
+              zIndex: 22,
             }}
           >
             {myHand.map((t, idx) => {

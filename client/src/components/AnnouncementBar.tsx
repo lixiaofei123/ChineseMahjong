@@ -7,9 +7,38 @@ interface AnnouncementBarProps {
   compact?: boolean;
 }
 
+const MARQUEE_SHOW_MS = 18 * 1000;
+const MARQUEE_INTERVAL_MS = 5 * 60 * 1000; // Show once every 5 minutes
+
 export const AnnouncementBar: React.FC<AnnouncementBarProps> = ({ announcements, compact = false }) => {
   const marquees = announcements.filter((a) => a.displayTypes.includes('marquee') && a.active);
-  if (marquees.length === 0) return null;
+  const topId = marquees[0]?.id || '';
+  const [visible, setVisible] = React.useState(true);
+
+  React.useEffect(() => {
+    if (marquees.length === 0) {
+      setVisible(false);
+      return;
+    }
+    let hideTimer: number | null = null;
+    let nextTimer: number | null = null;
+
+    const showCycle = () => {
+      setVisible(true);
+      hideTimer = window.setTimeout(() => {
+        setVisible(false);
+        nextTimer = window.setTimeout(showCycle, MARQUEE_INTERVAL_MS);
+      }, MARQUEE_SHOW_MS);
+    };
+
+    showCycle();
+    return () => {
+      if (hideTimer) clearTimeout(hideTimer);
+      if (nextTimer) clearTimeout(nextTimer);
+    };
+  }, [topId, marquees.length]);
+
+  if (marquees.length === 0 || !visible) return null;
 
   const text = marquees.map((a) => `【${a.title}】${a.content.replace(/\n/g, ' ')}`).join('     ✦     ');
 
@@ -17,22 +46,25 @@ export const AnnouncementBar: React.FC<AnnouncementBarProps> = ({ announcements,
     <div
       style={{
         position: 'fixed',
-        top: 0,
-        left: 0,
-        right: 0,
+        top: compact ? 4 : 6,
+        left: '50%',
+        transform: 'translateX(-50%)',
+        width: 'min(88vw, 680px)',
         zIndex: 70,
-        height: compact ? 24 : 30,
-        background: 'linear-gradient(90deg, rgba(136,19,55,0.92), rgba(9,9,14,0.88), rgba(136,19,55,0.92))',
-        borderBottom: '1px solid rgba(251, 191, 36, 0.55)',
+        height: compact ? 22 : 26,
+        borderRadius: 999,
+        background: 'linear-gradient(90deg, rgba(136,19,55,0.82), rgba(9,9,14,0.84), rgba(136,19,55,0.82))',
+        border: '1px solid rgba(251, 191, 36, 0.5)',
+        boxShadow: '0 4px 16px rgba(0,0,0,0.45)',
         display: 'flex',
         alignItems: 'center',
-        padding: '0 10px',
+        padding: '0 12px',
         pointerEvents: 'none',
         overflow: 'hidden',
       }}
     >
-      <Megaphone size={14} color="#fbbf24" style={{ flexShrink: 0, marginRight: 8 }} />
-      <div style={{ flex: 1, overflow: 'hidden', fontSize: compact ? 11 : 12, color: '#fef3c7', fontWeight: 700 }}>
+      <Megaphone size={13} color="#fbbf24" style={{ flexShrink: 0, marginRight: 7 }} />
+      <div style={{ flex: 1, overflow: 'hidden', fontSize: compact ? 10.5 : 11.5, color: '#fef3c7', fontWeight: 700 }}>
         <span className="marquee-track">{text}</span>
       </div>
     </div>
