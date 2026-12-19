@@ -626,7 +626,15 @@ export const App: React.FC = () => {
               </div>
             </div>
 
-            <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700 }}>
+                <input
+                  type="checkbox"
+                  checked={config.allowRegistration}
+                  onChange={(e) => setConfig({ ...config, allowRegistration: e.target.checked })}
+                />
+                <span>开放新用户注册（取消勾选后将关闭注册入口并拦截注册接口）</span>
+              </label>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700 }}>
                 <input
                   type="checkbox"

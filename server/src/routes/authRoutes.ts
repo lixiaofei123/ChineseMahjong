@@ -76,6 +76,7 @@ authRouter.get('/public/status', (_req, res) => {
     a.displayTypes.includes('maintenance') || a.displayTypes.includes('marquee')
   );
   res.json({
+    allowRegistration: cfg.allowRegistration,
     maintenanceMode: cfg.maintenanceMode,
     maintenanceMessage: cfg.maintenanceMessage,
     announcements,
@@ -83,6 +84,11 @@ authRouter.get('/public/status', (_req, res) => {
 });
 
 authRouter.post('/auth/register', (req, res) => {
+  const cfgCheck = getSystemConfig();
+  if (!cfgCheck.allowRegistration) {
+    res.status(403).json({ error: '当前暂未开放新用户注册，请联系管理员' });
+    return;
+  }
   const { username, password, nickname } = req.body || {};
   const cleanUser = String(username || '').trim();
   const cleanPass = String(password || '');

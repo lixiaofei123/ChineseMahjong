@@ -195,6 +195,7 @@ export async function initDatabase(): Promise<void> {
     dailyBankruptcyAmount: '1500',
     dailyBankruptcyLimit: '3',
     dailyCheckinReward: '500',
+    allowRegistration: 'true',
     maintenanceMode: 'false',
     maintenanceMessage: '帝爱地下雀庄正在紧急升级维护，请稍后再试。',
     characterPrices: JSON.stringify(defaultPrices),
@@ -307,6 +308,7 @@ export function getSystemConfig(): SystemConfig {
     dailyBankruptcyAmount: Number(map.get('dailyBankruptcyAmount') ?? 1500),
     dailyBankruptcyLimit: Number(map.get('dailyBankruptcyLimit') ?? 3),
     dailyCheckinReward: Number(map.get('dailyCheckinReward') ?? 500),
+    allowRegistration: map.get('allowRegistration') !== 'false',
     maintenanceMode: map.get('maintenanceMode') === 'true',
     maintenanceMessage: map.get('maintenanceMessage') || '系统维护中，请稍后再试。',
     characterPrices,
@@ -319,6 +321,7 @@ export function updateSystemConfig(patch: Partial<SystemConfig>): SystemConfig {
   if (patch.dailyBankruptcyAmount !== undefined) entries.push(['dailyBankruptcyAmount', String(Math.max(0, Math.floor(patch.dailyBankruptcyAmount)))]);
   if (patch.dailyBankruptcyLimit !== undefined) entries.push(['dailyBankruptcyLimit', String(Math.max(0, Math.floor(patch.dailyBankruptcyLimit)))]);
   if (patch.dailyCheckinReward !== undefined) entries.push(['dailyCheckinReward', String(Math.max(0, Math.floor(patch.dailyCheckinReward)))]);
+  if (patch.allowRegistration !== undefined) entries.push(['allowRegistration', patch.allowRegistration ? 'true' : 'false']);
   if (patch.maintenanceMode !== undefined) entries.push(['maintenanceMode', patch.maintenanceMode ? 'true' : 'false']);
   if (patch.maintenanceMessage !== undefined) entries.push(['maintenanceMessage', String(patch.maintenanceMessage)]);
   if (patch.characterPrices !== undefined) entries.push(['characterPrices', JSON.stringify(patch.characterPrices)]);

@@ -17,6 +17,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoggedIn, lowPower }) =>
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [publicStatus, setPublicStatus] = useState<{
+    allowRegistration: boolean;
     maintenanceMode: boolean;
     maintenanceMessage: string;
     announcements: AnnouncementItem[];
@@ -24,11 +25,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoggedIn, lowPower }) =>
 
   useEffect(() => {
     apiFetch<{
+      allowRegistration: boolean;
       maintenanceMode: boolean;
       maintenanceMessage: string;
       announcements: AnnouncementItem[];
     }>('/api/public/status')
-      .then(setPublicStatus)
+      .then((st) => {
+        setPublicStatus(st);
+        if (!st.allowRegistration) setTab('login');
+      })
       .catch(() => {});
   }, []);
 
@@ -126,17 +131,28 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoggedIn, lowPower }) =>
             >
               登录
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTab('register');
-                setError('');
-              }}
-              className={tab === 'register' ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
-              style={{ flex: 1, padding: '8px 0', fontSize: 15 }}
-            >
-              注册
-            </button>
+            {publicStatus?.allowRegistration === false ? (
+              <button
+                type="button"
+                disabled
+                className="kaiji-btn-secondary"
+                style={{ flex: 1, padding: '8px 0', fontSize: 13, opacity: 0.55, cursor: 'not-allowed' }}
+              >
+                注册已关闭
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('register');
+                  setError('');
+                }}
+                className={tab === 'register' ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
+                style={{ flex: 1, padding: '8px 0', fontSize: 15 }}
+              >
+                注册
+              </button>
+            )}
           </div>
 
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>

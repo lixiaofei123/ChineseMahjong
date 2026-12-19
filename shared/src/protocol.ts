@@ -168,6 +168,7 @@ export interface SystemConfig {
   dailyBankruptcyAmount: number;
   dailyBankruptcyLimit: number;
   dailyCheckinReward: number;
+  allowRegistration: boolean;
   maintenanceMode: boolean;
   maintenanceMessage: string;
   characterPrices: Record<CharacterId, number>;
