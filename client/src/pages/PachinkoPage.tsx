@@ -43,10 +43,13 @@ interface ActiveBall {
   vx: number;
   vy: number;
   scale: number;
-  phase: 'nails' | 'tier1' | 'tier2' | 'tier3' | 'suck_hole' | 'done';
+  phase: 'nails' | 'tier1' | 'tier2' | 'tier3' | 'drop_tier' | 'spill_outer' | 'suck_hole' | 'done';
   orbitAngle: number;
   orbitRemaining: number;
   orbitRadius: number;
+  dropTargetY?: number;
+  dropNextPhase?: 'tier2' | 'tier3' | 'suck_hole';
+  spillSide?: -1 | 1;
   outcome: PachinkoOutcome;
   rewardBalls: number;
   params: TrajectoryParams;
@@ -231,9 +234,9 @@ const Tier3CloseUpOverlay: React.FC<{
         }
         ctx.beginPath();
         ctx.arc(hx, hy, isWin ? 14 : 11, 0, Math.PI * 2);
-        ctx.fillStyle = isWin ? '#dc2626' : '#09090e';
+        ctx.fillStyle = isWin ? '#facc15' : '#09090e';
         ctx.fill();
-        ctx.strokeStyle = isWin ? '#fef08a' : '#94a3b8';
+        ctx.strokeStyle = isWin ? '#ffffff' : '#94a3b8';
         ctx.lineWidth = isWin ? 3 : 1.8;
         ctx.stroke();
         if (isWin) {
@@ -734,10 +737,10 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
           const hy = cy + Math.sin(ang) * S * tier.r * 0.25;
           const isWinHole = h === 0;
           ctx.beginPath();
-          ctx.arc(hx, hy, isWinHole ? 5.2 : 4, 0, Math.PI * 2);
-          ctx.fillStyle = isWinHole ? (idx === 2 ? '#ef4444' : '#22c55e') : '#09090e';
+          ctx.arc(hx, hy, isWinHole ? 5.6 : 4, 0, Math.PI * 2);
+          ctx.fillStyle = isWinHole ? (idx === 2 ? '#facc15' : '#22c55e') : '#09090e';
           ctx.fill();
-          ctx.strokeStyle = isWinHole ? '#fef08a' : '#64748b';
+          ctx.strokeStyle = isWinHole ? (idx === 2 ? '#ffffff' : '#fef08a') : '#64748b';
           ctx.lineWidth = isWinHole ? 2 : 1;
           ctx.stroke();
         }
@@ -832,7 +835,7 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
           }
 
           // Gatekeeper at y ~ 0.45
-          if (b.y >= 0.435 && b.y <= 0.475 && Math.abs(b.x - 0.5) < 0.095) {
+          if (b.y >= 0.435 && b.y <= 0.485 && Math.abs(b.x - 0.5) < 0.11) {
             if (entersPlate) {
               b.phase = 'tier1';
               b.orbitRadius = 0.082;
@@ -846,53 +849,65 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
             }
           }
 
-          // Below y > 0.62, losing balls funnel smoothly down toward the bottom black hole!
-          if (b.y > 0.62 && !entersPlate) {
-            b.vx += (BLACK_HOLE.x - b.x) * 0.0042;
-            b.vy += 0.0005;
+          // Guarantee balls that must enter plates never slip past Plate 1 from the side
+          if (entersPlate && b.y > 0.485) {
+            b.phase = 'tier1';
+            b.x = 0.5;
+            b.y = 0.56;
+            b.orbitRadius = 0.082;
+            b.orbitRemaining = b.params.tier1Spins * Math.PI * 2;
+            soundEngine.playPachinkoTierDrop(1);
           }
 
-          // Reached bottom black hole zone -> enter vortex suck animation!
-          if (Math.hypot(b.x - BLACK_HOLE.x, b.y - BLACK_HOLE.y) < 0.075 || b.y > 0.89) {
-            b.phase = 'suck_hole';
+          // Non-plate balls stay outside the 3-plate stack, then roll in at the bottom toward the purple recycle drain
+          if (!entersPlate) {
+            if (b.y > 0.44 && b.y < 0.82 && Math.abs(b.x - 0.5) < 0.155) {
+              const side = b.x < 0.5 ? -1 : 1;
+              b.vx += side * 0.0048;
+            }
+            if (b.y >= 0.82) {
+              b.vx += (BLACK_HOLE.x - b.x) * 0.0068;
+              b.vy += 0.0005;
+            }
+            if (Math.hypot(b.x - BLACK_HOLE.x, b.y - BLACK_HOLE.y) < 0.072 || b.y > 0.90) {
+              b.phase = 'suck_hole';
+            }
           }
         } else if (b.phase === 'tier1' || b.phase === 'tier2' || b.phase === 'tier3') {
-          const tierY = b.phase === 'tier1' ? 0.56 : b.phase === 'tier2' ? 0.675 : 0.79;
-          const angStep = b.phase === 'tier3' ? Math.max(0.045, Math.min(0.14, b.orbitRemaining * 0.035)) : 0.16;
-          b.orbitAngle += angStep;
-          b.orbitRemaining -= angStep;
-          b.orbitRadius = Math.max(0.025, b.orbitRadius * 0.993);
+          const tierIdx = b.phase === 'tier1' ? 0 : b.phase === 'tier2' ? 1 : 2;
+          const tier = tiers[tierIdx];
+          const winAng = t * tier.speed; // live angle of hole 0 (green on tier1/2, yellow on tier3)
+          const winHx = 0.5 + Math.cos(winAng) * tier.r * 0.62;
+          const winHy = tier.y + Math.sin(winAng) * tier.r * 0.25;
 
-          b.x = 0.5 + Math.cos(b.orbitAngle) * b.orbitRadius;
-          b.y = tierY + Math.sin(b.orbitAngle) * b.orbitRadius * 0.4;
+          const passesHole =
+            (b.phase === 'tier1' && (b.outcome === 'tier1_bonus' || b.outcome === 'tier2_win' || b.outcome === 'tier3_jackpot')) ||
+            (b.phase === 'tier2' && (b.outcome === 'tier2_win' || b.outcome === 'tier3_jackpot')) ||
+            (b.phase === 'tier3' && b.outcome === 'tier3_jackpot');
 
-          if (b.orbitRemaining <= 0) {
-            if (b.phase === 'tier1') {
-              if (b.outcome === 'tier1_fail') {
-                b.phase = 'suck_hole';
-              } else if (b.outcome === 'tier1_bonus') {
-                b.phase = 'suck_hole'; // drops through 1st plate hole -> purple recycle drain
+          if (b.orbitRemaining > 0) {
+            const angStep = b.phase === 'tier3' ? Math.max(0.055, Math.min(0.14, b.orbitRemaining * 0.035)) : 0.16;
+            b.orbitAngle += angStep;
+            b.orbitRemaining -= angStep;
+            b.orbitRadius = Math.max(tier.r * 0.58, b.orbitRadius * 0.994);
+            b.x = 0.5 + Math.cos(b.orbitAngle) * b.orbitRadius;
+            b.y = tier.y + Math.sin(b.orbitAngle) * b.orbitRadius * 0.4;
+          } else if (passesHole) {
+            // Steer cleanly right into the exact live rotating green/yellow winning hole!
+            b.x += (winHx - b.x) * 0.34;
+            b.y += (winHy - b.y) * 0.34;
+            if (Math.hypot(b.x - winHx, b.y - winHy) < 0.014) {
+              b.x = winHx;
+              b.y = winHy;
+              if (b.phase === 'tier1') {
+                b.phase = 'drop_tier';
+                b.dropTargetY = tiers[1].y;
+                b.dropNextPhase = 'tier2';
+              } else if (b.phase === 'tier2') {
+                b.phase = 'drop_tier';
+                b.dropTargetY = tiers[2].y;
+                b.dropNextPhase = 'tier3';
               } else {
-                b.phase = 'tier2';
-                b.orbitRadius = 0.086;
-                b.orbitRemaining = b.params.tier2Spins * Math.PI * 2;
-                triggerMood('sweat');
-                soundEngine.playPachinkoTierDrop(2);
-              }
-            } else if (b.phase === 'tier2') {
-              if (b.outcome === 'tier2_fail') {
-                b.phase = 'suck_hole';
-              } else if (b.outcome === 'tier2_win') {
-                b.phase = 'suck_hole'; // drops through 2nd plate hole -> purple recycle drain
-              } else {
-                b.phase = 'tier3';
-                b.orbitRadius = 0.092;
-                b.orbitRemaining = b.params.tier3Spins * Math.PI * 2;
-                triggerMood('panic');
-                soundEngine.playPachinkoTierDrop(3);
-              }
-            } else {
-              if (b.outcome === 'tier3_jackpot') {
                 const nowMs = Date.now();
                 if (!closeupActiveRef.current && nowMs >= closeupCooldownUntilRef.current) {
                   closeupActiveRef.current = true;
@@ -902,10 +917,61 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
                     rewardBalls: b.rewardBalls,
                   });
                 }
+                b.phase = 'drop_tier';
+                b.dropTargetY = BLACK_HOLE.y;
+                b.dropNextPhase = 'suck_hole';
               }
-              // Both 3rd plate win & miss drain into bottom purple recycle hole
+            }
+          } else {
+            // Missed the colored hole -> spill off the outer rim of the plate, fall outside, then roll to recycle drain!
+            const side: -1 | 1 = b.x < 0.5 ? -1 : 1;
+            b.spillSide = side;
+            b.vx = side * 0.0105;
+            b.vy = 0.002;
+            b.phase = 'spill_outer';
+          }
+        } else if (b.phase === 'drop_tier') {
+          // Vertical drop directly from the green/yellow hole straight down to the next plate or purple recycle hole
+          const targetY = b.dropTargetY ?? BLACK_HOLE.y;
+          b.y += 0.014;
+          b.x += (0.5 - b.x) * 0.12;
+          if (b.y >= targetY) {
+            b.y = targetY;
+            const next = b.dropNextPhase || 'suck_hole';
+            if (next === 'tier2') {
+              b.phase = 'tier2';
+              b.orbitRadius = 0.086;
+              b.orbitRemaining = b.params.tier2Spins * Math.PI * 2;
+              triggerMood('sweat');
+              soundEngine.playPachinkoTierDrop(2);
+            } else if (next === 'tier3') {
+              b.phase = 'tier3';
+              b.orbitRadius = 0.092;
+              b.orbitRemaining = b.params.tier3Spins * Math.PI * 2;
+              triggerMood('panic');
+              soundEngine.playPachinkoTierDrop(3);
+            } else {
               b.phase = 'suck_hole';
             }
+          }
+        } else if (b.phase === 'spill_outer') {
+          // Roll out off the plate edge -> fall down outside the lower plates -> roll inward into bottom purple recycle hole
+          const side = b.spillSide ?? (b.x < 0.5 ? -1 : 1);
+          const outerTargetX = 0.5 + side * 0.22;
+          if (b.y < 0.83) {
+            b.vx += (outerTargetX - b.x) * 0.045;
+            b.vx *= 0.86;
+            b.vy += 0.00058;
+          } else {
+            b.vx += (BLACK_HOLE.x - b.x) * 0.012;
+            b.vx *= 0.9;
+            b.vy += (BLACK_HOLE.y - b.y) * 0.012;
+            b.vy *= 0.9;
+          }
+          b.x += b.vx;
+          b.y += b.vy;
+          if (Math.hypot(b.x - BLACK_HOLE.x, b.y - BLACK_HOLE.y) < 0.068 || b.y > 0.91) {
+            b.phase = 'suck_hole';
           }
         } else if (b.phase === 'suck_hole') {
           // Pull smoothly into bottom black hole and shrink to vanish!
@@ -1209,8 +1275,8 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
               </span>
             </div>
             <div style={{ fontSize: 9.5, color: '#cbd5e1', marginTop: 3, textAlign: 'left', lineHeight: 1.4 }}>
-              • 一层：+10 · 二层：+50 · 三层：<strong style={{ color: '#f87171' }}>+200 珠</strong><br />
-              • 底部紫洞为回收口(无奖) · 每日刷新10万
+              • 1层绿洞+10 · 2层绿洞+50 · 3层<strong style={{ color: '#facc15' }}>黄洞+200</strong><br />
+              • 仅计最高层 · 紫洞回收无奖 · 每日10万
             </div>
           </div>
 
@@ -1243,33 +1309,32 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
         {/* CENTER: Circular Bog Playfield with Left Exit Chute (出珠口) & Right Feed Inlet (入珠口) */}
         <div style={{ flex: 1, height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
           <div style={{ position: 'relative', height: '100%', maxHeight: '100%', aspectRatio: '1 / 1', maxWidth: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            {/* Left-Side Payout Exit Chute (出珠口 -> flows to bottom-left balls box) */}
+            {/* Left-Side Payout Exit Pipe welded flush to the circular Pachinko rim */}
             <div
               ref={exitChuteRef}
               title="出珠口"
               style={{
                 position: 'absolute',
-                left: -18,
-                bottom: '10%',
+                left: '1%',
+                bottom: '15%',
                 zIndex: 18,
-                width: 26,
-                height: 30,
-                borderRadius: '6px 0 0 6px',
-                background: 'linear-gradient(180deg, #0ea5e9, #0369a1 55%, #082f49)',
+                width: 58,
+                height: 24,
+                transform: 'translateX(-48%)',
+                borderRadius: '8px 3px 3px 8px',
+                background: 'linear-gradient(180deg, #38bdf8 0%, #0369a1 48%, #082f49 100%)',
                 border: '1.5px solid #7dd3fc',
-                borderRight: 'none',
-                boxShadow: '0 0 12px rgba(56,189,248,0.55)',
+                boxShadow: '0 0 14px rgba(56,189,248,0.6), inset 0 2px 3px rgba(255,255,255,0.45)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                fontSize: 9,
+                fontSize: 10,
                 fontWeight: 900,
                 color: '#e0f2fe',
-                writingMode: 'vertical-rl',
                 letterSpacing: 1,
               }}
             >
-              出珠
+              ◀ 出珠口
             </div>
 
             <canvas
@@ -1282,33 +1347,32 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
               }}
             />
 
-            {/* Right-Side Feed Inlet Chute (入珠口 <- receives balls from bottom-right shoot button) */}
+            {/* Right-Side Feed Inlet Pipe welded flush to the circular Pachinko rim */}
             <div
               ref={entryChuteRef}
               title="入珠口"
               style={{
                 position: 'absolute',
-                right: -18,
-                bottom: '10%',
+                right: '1%',
+                bottom: '15%',
                 zIndex: 18,
-                width: 26,
-                height: 30,
-                borderRadius: '0 6px 6px 0',
-                background: 'linear-gradient(180deg, #f43f5e, #be123c 55%, #4c0519)',
+                width: 58,
+                height: 24,
+                transform: 'translateX(48%)',
+                borderRadius: '3px 8px 8px 3px',
+                background: 'linear-gradient(180deg, #fb7185 0%, #be123c 48%, #4c0519 100%)',
                 border: '1.5px solid #fda4af',
-                borderLeft: 'none',
-                boxShadow: '0 0 12px rgba(244,63,94,0.55)',
+                boxShadow: '0 0 14px rgba(244,63,94,0.6), inset 0 2px 3px rgba(255,255,255,0.45)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                fontSize: 9,
+                fontSize: 10,
                 fontWeight: 900,
                 color: '#ffe4e6',
-                writingMode: 'vertical-rl',
                 letterSpacing: 1,
               }}
             >
-              入珠
+              入珠口 ◀
             </div>
           </div>
           {jackpotBanner !== null && (

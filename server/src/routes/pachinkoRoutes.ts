@@ -92,11 +92,9 @@ function rollPachinkoOutcome(targetRtp: number): { outcome: PachinkoOutcome; rew
   if (r < p3 + p2 + p1) return { outcome: 'tier1_bonus', rewardBalls: REWARD_T1 };
 
   const missR = Math.random();
-  if (missR < 0.55) return { outcome: 'nail_miss', rewardBalls: 0 };
-  if (missR < 0.78) return { outcome: 'gate_bounce', rewardBalls: 0 };
-  if (missR < 0.92) return { outcome: 'tier1_fail', rewardBalls: 0 };
-  if (missR < 0.98) return { outcome: 'tier2_fail', rewardBalls: 0 };
-  return { outcome: 'tier3_near_miss', rewardBalls: 0 };
+  if (missR < 0.56) return { outcome: 'nail_miss', rewardBalls: 0 };
+  if (missR < 0.80) return { outcome: 'gate_bounce', rewardBalls: 0 };
+  return { outcome: 'tier1_fail', rewardBalls: 0 };
 }
 
 pachinkoRouter.get('/state', (req: AuthedRequest, res) => {
