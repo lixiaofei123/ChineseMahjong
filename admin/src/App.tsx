@@ -109,6 +109,8 @@ export const App: React.FC = () => {
   const [config, setConfig] = useState<SystemConfig | null>(null);
   const [sysSaving, setSysSaving] = useState(false);
   const [sysFeedback, setSysFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [accessSaving, setAccessSaving] = useState(false);
+  const [accessFeedback, setAccessFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditRow[]>([]);
   const [notice, setNotice] = useState('');
@@ -566,7 +568,7 @@ export const App: React.FC = () => {
         {tab === 'config' && config && (
           <div style={{ background: '#fff', borderRadius: 8, padding: 20, maxWidth: 680, boxShadow: '0 2px 8px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ fontSize: 13, color: '#64748b' }}>
-              说明：AI 难度由玩家在开房时按座位自选；服务端仅管理金币经济、每日破产自动补助、角色价格与维护模式。
+              说明：AI 难度由玩家在开房时按座位自选；本页仅管理金币经济、每日破产自动补助与角色价格。
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
@@ -630,31 +632,6 @@ export const App: React.FC = () => {
               </div>
             </div>
 
-            <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700 }}>
-                <input
-                  type="checkbox"
-                  checked={config.allowRegistration}
-                  onChange={(e) => setConfig({ ...config, allowRegistration: e.target.checked })}
-                />
-                <span>开放新用户注册（取消勾选后将关闭注册入口并拦截注册接口）</span>
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700 }}>
-                <input
-                  type="checkbox"
-                  checked={config.maintenanceMode}
-                  onChange={(e) => setConfig({ ...config, maintenanceMode: e.target.checked })}
-                />
-                <span>开启全服停服维护模式（禁止普通玩家登录，登录页展示维护公告）</span>
-              </label>
-              <input
-                value={config.maintenanceMessage}
-                onChange={(e) => setConfig({ ...config, maintenanceMessage: e.target.value })}
-                placeholder="维护公告内容"
-                style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}
-              />
-            </div>
-
             <button
               onClick={async () => {
                 try {
@@ -666,9 +643,6 @@ export const App: React.FC = () => {
                       dailyBankruptcyAmount: config.dailyBankruptcyAmount,
                       dailyBankruptcyLimit: config.dailyBankruptcyLimit,
                       characterPrices: config.characterPrices,
-                      allowRegistration: config.allowRegistration,
-                      maintenanceMode: config.maintenanceMode,
-                      maintenanceMessage: config.maintenanceMessage,
                     }),
                   });
                   setConfig(res.config);
@@ -684,9 +658,123 @@ export const App: React.FC = () => {
           </div>
         )}
 
-        {/* 5b. System Config (LiveKit Voice Service) */}
+        {/* 5b. System Config (Access Control & LiveKit Voice Service — saved separately) */}
         {tab === 'system' && config && (
-          <div style={{ background: '#fff', borderRadius: 8, padding: 22, maxWidth: 680, boxShadow: '0 2px 8px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 18, maxWidth: 680 }}>
+            {/* Card 1: Registration & Login Control */}
+            <div style={{ background: '#fff', borderRadius: 8, padding: 22, boxShadow: '0 2px 8px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: 12 }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: 16, color: '#0f172a' }}>注册与登录控制</h3>
+                  <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
+                    与下方语音服务配置相互独立，单独保存并立即生效。
+                  </div>
+                </div>
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 800,
+                    padding: '4px 10px',
+                    borderRadius: 999,
+                    whiteSpace: 'nowrap',
+                    background: config.maintenanceMode ? '#fee2e2' : '#dcfce7',
+                    color: config.maintenanceMode ? '#991b1b' : '#166534',
+                  }}
+                >
+                  {config.maintenanceMode ? '维护中 · 已禁止普通玩家登录' : '正常运行 · 允许玩家登录'}
+                </span>
+              </div>
+
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+                <input
+                  data-testid="sys-allow-registration"
+                  type="checkbox"
+                  checked={config.allowRegistration}
+                  onChange={(e) => setConfig({ ...config, allowRegistration: e.target.checked })}
+                />
+                <span>允许新用户注册（取消勾选后将关闭注册入口并拦截注册接口）</span>
+              </label>
+
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+                <input
+                  data-testid="sys-allow-login"
+                  type="checkbox"
+                  checked={!config.maintenanceMode}
+                  onChange={(e) => setConfig({ ...config, maintenanceMode: !e.target.checked })}
+                />
+                <span>允许普通玩家登录（取消勾选后将开启全服停服维护模式并展示维护公告）</span>
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700 }}>
+                <span>维护公告内容（禁止普通玩家登录时在登录页展示）</span>
+                <input
+                  data-testid="sys-maintenance-message"
+                  value={config.maintenanceMessage}
+                  onChange={(e) => setConfig({ ...config, maintenanceMessage: e.target.value })}
+                  placeholder="维护公告内容"
+                  style={{ padding: 9, border: '1px solid #cbd5e1', borderRadius: 6, fontSize: 13 }}
+                />
+              </label>
+
+              {accessFeedback && (
+                <div
+                  style={{
+                    padding: '9px 12px',
+                    borderRadius: 6,
+                    fontSize: 13,
+                    fontWeight: 700,
+                    background: accessFeedback.ok ? '#dcfce7' : '#fee2e2',
+                    color: accessFeedback.ok ? '#166534' : '#991b1b',
+                    border: `1px solid ${accessFeedback.ok ? '#86efac' : '#fca5a5'}`,
+                  }}
+                >
+                  {accessFeedback.text}
+                </div>
+              )}
+
+              <button
+                data-testid="sys-access-save-btn"
+                disabled={accessSaving}
+                onClick={async () => {
+                  setAccessSaving(true);
+                  setAccessFeedback(null);
+                  try {
+                    const res = await adminFetch<{ config: SystemConfig }>('/api/admin/config', {
+                      method: 'PUT',
+                      body: JSON.stringify({
+                        allowRegistration: config.allowRegistration,
+                        maintenanceMode: config.maintenanceMode,
+                        maintenanceMessage: config.maintenanceMessage,
+                      }),
+                    });
+                    setConfig(res.config);
+                    setAccessFeedback({ ok: true, text: '注册与登录设置已保存并立即生效！' });
+                    flash('注册与登录设置已保存');
+                  } catch (err) {
+                    const msg = err instanceof Error ? err.message : '保存失败，请重试';
+                    setAccessFeedback({ ok: false, text: msg });
+                    flash(msg);
+                  } finally {
+                    setAccessSaving(false);
+                  }
+                }}
+                style={{
+                  padding: '10px 0',
+                  background: '#0f4c3a',
+                  color: '#fde047',
+                  fontWeight: 800,
+                  border: 'none',
+                  borderRadius: 6,
+                  cursor: accessSaving ? 'not-allowed' : 'pointer',
+                  opacity: accessSaving ? 0.7 : 1,
+                }}
+              >
+                {accessSaving ? '正在保存…' : '保存注册与登录设置'}
+              </button>
+            </div>
+
+            {/* Card 2: LiveKit Voice Service */}
+            <div style={{ background: '#fff', borderRadius: 8, padding: 22, boxShadow: '0 2px 8px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: 12 }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: 16, color: '#0f172a' }}>房间语音服务配置（开源 LiveKit SFU）</h3>
@@ -833,6 +921,7 @@ export const App: React.FC = () => {
                 清空配置
               </button>
             </div>
+          </div>
           </div>
         )}
 
