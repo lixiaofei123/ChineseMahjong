@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AI_DIFFICULTY_LABELS,
   CHARACTER_MAP,
@@ -13,11 +13,13 @@ import {
   WIND_NAMES,
   evaluateMcrHand,
   findWaitingTiles,
+  getRank,
+  getSuit,
 } from '@guobiao/shared';
 import { MahjongTile } from '../components/MahjongTile';
 import { TableVfxOverlay } from '../components/TableVfxOverlay';
 import { SettlementOverlay } from './SettlementOverlay';
-import { Bot, LogOut, MessageSquare, Volume2, VolumeX } from 'lucide-react';
+import { Bot, LogOut, MessageSquare, Send, Volume2, VolumeX } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 
 interface ChatBubble {
@@ -36,13 +38,65 @@ interface GameTablePageProps {
   lowPower: boolean;
   onToggleSound: () => void;
   onDiscard: (tile: TileCode) => void;
+  onDeclareTing: (tile: TileCode) => void;
   onSelfAction: (actionType: 'hu' | 'kong_concealed' | 'kong_added', tile: TileCode) => void;
   onClaim: (actionType: ClaimActionType, tiles?: TileCode[]) => void;
   onReadyNext: () => void;
   onToggleAutoManage: (enabled: boolean) => void;
   onSendChat: (text: string) => void;
+  onMinimize: () => void;
   onLeave: () => void;
 }
+
+/** Kaiji stylized circular action medallion button */
+const ActionMedallion: React.FC<{
+  label: string;
+  subLabel?: string;
+  gradient: string;
+  borderColor: string;
+  glowColor: string;
+  size?: number;
+  onClick: () => void;
+}> = ({ label, subLabel, gradient, borderColor, glowColor, size = 56, onClick }) => (
+  <button
+    onClick={onClick}
+    style={{
+      width: size,
+      height: size,
+      borderRadius: '50%',
+      background: gradient,
+      border: `2.5px solid ${borderColor}`,
+      boxShadow: `0 0 18px ${glowColor}, inset 0 2px 6px rgba(255,255,255,0.35), 0 4px 12px rgba(0,0,0,0.75)`,
+      display: 'flex',
+      flexDirection: 'column',
+      alignItems: 'center',
+      justifyContent: 'center',
+      cursor: 'pointer',
+      color: '#fff',
+      fontFamily: '"Songti SC", "STSong", "Noto Serif SC", serif',
+      lineHeight: 1.05,
+      flexShrink: 0,
+      transition: 'transform 0.12s ease',
+    }}
+  >
+    <span style={{ fontSize: size >= 62 ? 24 : 21, fontWeight: 900, textShadow: '0 2px 6px rgba(0,0,0,0.8)' }}>
+      {label}
+    </span>
+    {subLabel && (
+      <span
+        style={{
+          fontSize: 9,
+          fontWeight: 900,
+          fontFamily: 'system-ui, sans-serif',
+          color: '#fef08a',
+          marginTop: 1,
+        }}
+      >
+        {subLabel}
+      </span>
+    )}
+  </button>
+);
 
 export const GameTablePage: React.FC<GameTablePageProps> = ({
   user,
@@ -53,17 +107,20 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
   lowPower,
   onToggleSound,
   onDiscard,
+  onDeclareTing,
   onSelfAction,
   onClaim,
   onReadyNext,
   onToggleAutoManage,
   onSendChat,
+  onMinimize,
   onLeave,
 }) => {
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+  const [chiPickerOpen, setChiPickerOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [countdown, setCountdown] = useState(15);
-  const touchStartY = useRef<number | null>(null);
 
   const mySeat = room.mySeat;
   const me = room.players[mySeat];
@@ -74,10 +131,14 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
   const isMyTurn = room.status === 'playing' && room.currentTurnSeat === mySeat && room.pendingClaims.length === 0;
   const myHand = me?.hand || [];
 
-  // Reset selected tile when hand changes & chime when it becomes my turn
+  // Reset selection & chi picker when turn/claims/hand change
   useEffect(() => {
     setSelectedIdx(null);
   }, [myHand.length, room.currentTurnSeat]);
+
+  useEffect(() => {
+    setChiPickerOpen(false);
+  }, [room.pendingClaims.length, room.currentTurnSeat]);
 
   useEffect(() => {
     if (isMyTurn || room.pendingClaims.length > 0) {
@@ -96,13 +157,79 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
     return () => clearInterval(id);
   }, [room.turnDeadlineMs]);
 
-  // Live Tenpai & MCR Fan preview when selecting a tile to discard!
+  // Compute recommended discard indices (isolated honors, disconnected suited singles, or ting-able tiles)
+  const recommendedDiscardIndices = useMemo(() => {
+    const result = new Set<number>();
+    if (!isMyTurn || me?.isTing || myHand.length === 0) return result;
+
+    // Priority 1: If player can Tenpai by discarding specific tiles, highlight those!
+    if (room.tingDiscardTiles && room.tingDiscardTiles.length > 0) {
+      const tingSet = new Set(room.tingDiscardTiles);
+      myHand.forEach((t, idx) => {
+        if (tingSet.has(t)) result.add(idx);
+      });
+      if (result.size > 0) return result;
+    }
+
+    // Priority 2: Highlight isolated/disconnected tiles (single honors, isolated suited tiles)
+    const counts = new Map<TileCode, number>();
+    for (const t of myHand) counts.set(t, (counts.get(t) || 0) + 1);
+
+    const isolatedHonors: number[] = [];
+    const isolatedSuited: number[] = [];
+    const weakSuited: number[] = [];
+
+    myHand.forEach((t, idx) => {
+      const cnt = counts.get(t) || 0;
+      if (cnt >= 2) return; // Pairs / triplets are useful
+      const suit = getSuit(t);
+      const rank = getRank(t);
+      if (suit === 'F' || suit === 'J') {
+        isolatedHonors.push(idx);
+        return;
+      }
+      if (suit === 'W' || suit === 'T' || suit === 'B') {
+        const hasAdj1 =
+          (rank > 1 && counts.has(`${suit}${rank - 1}` as TileCode)) ||
+          (rank < 9 && counts.has(`${suit}${rank + 1}` as TileCode));
+        const hasAdj2 =
+          (rank > 2 && counts.has(`${suit}${rank - 2}` as TileCode)) ||
+          (rank < 8 && counts.has(`${suit}${rank + 2}` as TileCode));
+        if (!hasAdj1 && !hasAdj2) {
+          isolatedSuited.push(idx);
+        } else if (!hasAdj1 && hasAdj2) {
+          weakSuited.push(idx);
+        }
+      }
+    });
+
+    const combined = [...isolatedHonors, ...isolatedSuited];
+    if (combined.length > 0) {
+      combined.slice(0, 5).forEach((i) => result.add(i));
+    } else if (weakSuited.length > 0) {
+      weakSuited.slice(0, 4).forEach((i) => result.add(i));
+    }
+    return result;
+  }, [isMyTurn, me?.isTing, myHand, room.tingDiscardTiles]);
+
+  // Live Tenpai & MCR Fan preview with remaining unseen copy count!
   const tenpaiPreview = useMemo(() => {
     if (!isMyTurn || selectedIdx === null || !myHand[selectedIdx]) return null;
     const afterHand = [...myHand.slice(0, selectedIdx), ...myHand.slice(selectedIdx + 1)];
     if (afterHand.length + me.melds.length * 3 !== 13) return null;
     const waits = findWaitingTiles(afterHand, me.melds);
     if (waits.length === 0) return null;
+
+    // Count all visible tiles across hand, melds, and discards
+    const seen = new Map<TileCode, number>();
+    for (const t of afterHand) seen.set(t, (seen.get(t) || 0) + 1);
+    for (const p of room.players) {
+      for (const d of p.discards) seen.set(d, (seen.get(d) || 0) + 1);
+      for (const m of p.melds) {
+        for (const mt of m.tiles) seen.set(mt, (seen.get(mt) || 0) + 1);
+      }
+    }
+
     return waits.slice(0, 6).map((w) => {
       const evalRes = evaluateMcrHand(
         {
@@ -116,22 +243,59 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
         },
         room.rules.minFan
       );
-      return { tile: w, fan: evalRes.totalFan, baseFan: evalRes.baseFan, meets: evalRes.meetsMinFan, fanNames: evalRes.fans.filter((f) => f.id !== 'flower_tiles').slice(0, 3).map((f) => f.name) };
+      const remaining = Math.max(0, 4 - (seen.get(w) || 0));
+      return {
+        tile: w,
+        remaining,
+        fan: evalRes.totalFan,
+        baseFan: evalRes.baseFan,
+        meets: evalRes.meetsMinFan,
+        fanNames: evalRes.fans
+          .filter((f) => f.id !== 'flower_tiles')
+          .slice(0, 3)
+          .map((f) => f.name),
+      };
     });
-  }, [isMyTurn, selectedIdx, myHand, me, room.roundWind, room.rules.minFan]);
+  }, [isMyTurn, selectedIdx, myHand, me, room.players, room.roundWind, room.rules.minFan]);
 
+  // New two-step tile selection: click 1 raises tile (lowering any other), click 2 lowers it (never auto-discards!)
   const handleTileTap = (idx: number) => {
-    if (!isMyTurn) {
-      setSelectedIdx(selectedIdx === idx ? null : idx);
+    soundEngine.unlock();
+    if (me?.isTing && isMyTurn && idx !== myHand.length - 1) {
+      return; // Locked hand: only newly drawn tile can be selected/discarded
+    }
+    soundEngine.playTileClick();
+    setSelectedIdx((prev) => (prev === idx ? null : idx));
+  };
+
+  const selectedTile = selectedIdx !== null ? myHand[selectedIdx] : null;
+  const canDeclareTingWithSelected =
+    isMyTurn && !me?.isTing && selectedTile !== null && (room.tingDiscardTiles || []).includes(selectedTile);
+  const canDeclareTingAny = isMyTurn && !me?.isTing && (room.tingDiscardTiles || []).length > 0;
+
+  const handleConfirmDiscard = () => {
+    if (!isMyTurn || selectedTile === null) return;
+    soundEngine.playTileClick();
+    onDiscard(selectedTile);
+    setSelectedIdx(null);
+  };
+
+  const handleConfirmTing = () => {
+    if (!isMyTurn || me?.isTing) return;
+    if (canDeclareTingWithSelected && selectedTile) {
+      soundEngine.playTileClick();
+      onDeclareTing(selectedTile);
+      setSelectedIdx(null);
       return;
     }
-    if (selectedIdx === idx) {
-      soundEngine.playTileClick();
-      onDiscard(myHand[idx]);
-      setSelectedIdx(null);
-    } else {
-      soundEngine.playTileClick();
-      setSelectedIdx(idx);
+    // If user clicked 「听牌」 without selecting a ting-able tile yet, select the first ting-able tile so they see the waits
+    const firstTing = room.tingDiscardTiles?.[0];
+    if (firstTing) {
+      const idx = myHand.indexOf(firstTing);
+      if (idx !== -1) {
+        soundEngine.playTileClick();
+        setSelectedIdx(idx);
+      }
     }
   };
 
@@ -145,6 +309,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
     const cdef = CHARACTER_MAP[p.characterId] || CHARACTER_MAP.kaiji;
     const activeTurn = room.status === 'playing' && room.currentTurnSeat === p.seatIndex;
     const bubble = chatBubbles.find((b) => b.seatIndex === p.seatIndex);
+    const isBottom = pos === 'bottom';
 
     return (
       <div
@@ -152,49 +317,89 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
           position: 'relative',
           display: 'flex',
           alignItems: 'center',
-          gap: 7,
-          padding: '4px 9px 4px 5px',
+          gap: isBottom ? 5 : 6,
+          padding: isBottom ? '3px 7px 3px 4px' : '4px 8px 4px 5px',
           background: activeTurn
-            ? `linear-gradient(135deg, rgba(136,19,55,0.92), rgba(15,23,42,0.95))`
+            ? 'linear-gradient(135deg, rgba(136,19,55,0.92), rgba(15,23,42,0.95))'
             : 'rgba(11, 13, 20, 0.88)',
-          border: activeTurn ? '2px solid #fbbf24' : '1.5px solid rgba(251,191,36,0.38)',
-          boxShadow: activeTurn ? '0 0 18px rgba(251,191,36,0.55)' : '0 2px 10px rgba(0,0,0,0.65)',
+          border: p.isTing
+            ? '2px solid #f43f5e'
+            : activeTurn
+              ? '2px solid #fbbf24'
+              : '1.5px solid rgba(251,191,36,0.38)',
+          boxShadow: p.isTing
+            ? '0 0 18px rgba(244,63,94,0.7)'
+            : activeTurn
+              ? '0 0 18px rgba(251,191,36,0.55)'
+              : '0 2px 10px rgba(0,0,0,0.65)',
           borderRadius: 6,
-          minWidth: pos === 'bottom' ? 168 : 138,
+          minWidth: isBottom ? 114 : 132,
+          flexShrink: 0,
         }}
       >
-        <img
-          src={cdef.avatarUrl}
-          alt={cdef.name}
-          style={{
-            width: pos === 'bottom' ? 42 : 36,
-            height: pos === 'bottom' ? 42 : 36,
-            objectFit: 'cover',
-            objectPosition: 'top',
-            borderRadius: 3,
-            border: `1.5px solid ${cdef.accentColor}`,
-            background: '#0f172a',
-          }}
-        />
+        <div style={{ position: 'relative', flexShrink: 0 }}>
+          <img
+            src={cdef.avatarUrl}
+            alt={cdef.name}
+            style={{
+              width: isBottom ? 34 : 34,
+              height: isBottom ? 34 : 34,
+              objectFit: 'cover',
+              objectPosition: 'top',
+              borderRadius: 3,
+              border: `1.5px solid ${p.isTing ? '#f43f5e' : cdef.accentColor}`,
+              background: '#0f172a',
+              display: 'block',
+            }}
+          />
+          {/* Glowing 听 badge on player avatar when in Ting state */}
+          {p.isTing && (
+            <div
+              style={{
+                position: 'absolute',
+                top: -6,
+                right: -6,
+                width: 20,
+                height: 20,
+                borderRadius: '50%',
+                background: 'linear-gradient(135deg, #e11d48, #f59e0b)',
+                border: '1.5px solid #fef08a',
+                color: '#fff',
+                fontSize: 11,
+                fontWeight: 900,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                boxShadow: '0 0 10px rgba(244,63,94,0.95)',
+                zIndex: 5,
+              }}
+              title="已报听（和牌+1番）"
+            >
+              听
+            </div>
+          )}
+        </div>
+
         <div style={{ minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
             <span
               style={{
                 background: p.seatIndex === room.dealerSeat ? '#e11d48' : '#334155',
                 color: '#fef08a',
-                fontSize: 10,
+                fontSize: 9,
                 fontWeight: 900,
-                padding: '0 4px',
+                padding: '0 3px',
+                borderRadius: 2,
               }}
             >
               {WIND_NAMES[p.wind]}
             </span>
             <span
               style={{
-                fontSize: 12,
+                fontSize: 11,
                 fontWeight: 800,
                 color: '#fff',
-                maxWidth: 78,
+                maxWidth: isBottom ? 56 : 72,
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
@@ -203,23 +408,27 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
               {p.nickname}
             </span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10, marginTop: 2 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 9.5, marginTop: 2, flexWrap: 'wrap' }}>
             <span style={{ color: '#fbbf24', fontWeight: 800 }}>{p.coins.toLocaleString()}</span>
             <span style={{ color: '#f472b6' }}>花×{p.flowers.length}</span>
+            {p.isTing && (
+              <span style={{ background: '#e11d48', color: '#fef08a', padding: '0 3px', borderRadius: 2, fontWeight: 900 }}>
+                听牌
+              </span>
+            )}
             {p.isBot && (
               <span style={{ color: '#38bdf8', fontWeight: 800 }}>
                 {AI_DIFFICULTY_LABELS[p.aiDifficulty || 'intermediate']}
               </span>
             )}
             {!p.isBot && p.isAutoManaged && (
-              <span style={{ background: '#dc2626', color: '#fff', padding: '0 4px', fontWeight: 800 }}>
-                托管中
+              <span style={{ background: '#dc2626', color: '#fff', padding: '0 3px', fontWeight: 800 }}>
+                托管
               </span>
             )}
           </div>
         </div>
 
-        {/* Chat Speech Bubble */}
         {bubble && (
           <div
             style={{
@@ -262,8 +471,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
   const renderRiver = (p: PublicPlayerState, maxWidth: number) => (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 2, maxWidth, justifyContent: 'center' }}>
       {p.discards.map((t, idx) => {
-        const isLast =
-          room.lastDiscard?.seatIndex === p.seatIndex && idx === p.discards.length - 1;
+        const isLast = room.lastDiscard?.seatIndex === p.seatIndex && idx === p.discards.length - 1;
         return (
           <MahjongTile
             key={`${t}-${idx}`}
@@ -292,16 +500,39 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'space-between',
-        padding: '28px max(16px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left))',
+        padding:
+          '26px max(10px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left))',
       }}
     >
-      {/* Subtle floating 沙沙… atmosphere in table corners */}
+      {/* Subtle floating 沙沙… atmosphere */}
       {!lowPower && (
         <>
-          <div style={{ position: 'absolute', top: '14%', left: '14%', fontSize: 18, fontWeight: 900, color: 'rgba(192,132,252,0.22)', pointerEvents: 'none', transform: 'rotate(-10deg)' }}>
+          <div
+            style={{
+              position: 'absolute',
+              top: '14%',
+              left: '14%',
+              fontSize: 18,
+              fontWeight: 900,
+              color: 'rgba(192,132,252,0.2)',
+              pointerEvents: 'none',
+              transform: 'rotate(-10deg)',
+            }}
+          >
             沙沙… 沙沙…
           </div>
-          <div style={{ position: 'absolute', top: '16%', right: '14%', fontSize: 18, fontWeight: 900, color: 'rgba(192,132,252,0.22)', pointerEvents: 'none', transform: 'rotate(8deg)' }}>
+          <div
+            style={{
+              position: 'absolute',
+              top: '16%',
+              right: '14%',
+              fontSize: 18,
+              fontWeight: 900,
+              color: 'rgba(192,132,252,0.2)',
+              pointerEvents: 'none',
+              transform: 'rotate(8deg)',
+            }}
+          >
             沙沙…
           </div>
         </>
@@ -309,19 +540,19 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
 
       {/* Top Row: Room info + Top Opponent + Utility buttons */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', zIndex: 10 }}>
-        <div className="kaiji-panel" style={{ padding: '4px 10px', fontSize: 11, color: '#fde047' }}>
+        <div className="kaiji-panel" style={{ padding: '4px 9px', fontSize: 11, color: '#fde047' }}>
           <div style={{ fontWeight: 900 }}>房号 {room.roomCode}</div>
           <div style={{ color: '#cbd5e1', fontSize: 10 }}>
             {WIND_NAMES[room.roundWind]}风圈 · 第{room.handNumber}/{room.totalHands}局 · 底分{room.rules.baseBet}
           </div>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
           {renderPlayerCard(room.players[topSeat], 'top')}
           {renderMelds(room.players[topSeat])}
         </div>
 
-        <div style={{ display: 'flex', gap: 6 }}>
+        <div style={{ display: 'flex', gap: 5 }}>
           <button
             onClick={() => onToggleAutoManage(!me.isAutoManaged)}
             className={me.isAutoManaged ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
@@ -342,44 +573,43 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
           <button onClick={onToggleSound} className="kaiji-btn-secondary" style={{ padding: '5px 8px' }}>
             {soundOn ? <Volume2 size={14} color="#fbbf24" /> : <VolumeX size={14} color="#94a3b8" />}
           </button>
-          <button onClick={onLeave} className="kaiji-btn-secondary" style={{ padding: '5px 8px' }} title="离开牌桌">
+          <button
+            onClick={() => {
+              if (room.status === 'playing' || room.status === 'round_end') {
+                setLeaveConfirmOpen(true);
+              } else {
+                onLeave();
+              }
+            }}
+            className="kaiji-btn-secondary"
+            style={{ padding: '5px 8px' }}
+            title="离开牌桌"
+          >
             <LogOut size={14} color="#f87171" />
           </button>
         </div>
       </div>
 
       {/* Middle Arena: Left opponent | Center Compass + 4 Rivers | Right opponent */}
-      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 0, zIndex: 8 }}>
+      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, minHeight: 0, zIndex: 8 }}>
         {/* Left Seat */}
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 6, width: 150 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 5, width: 140 }}>
           {renderPlayerCard(room.players[leftSeat], 'left')}
           <div style={{ fontSize: 10, color: '#cbd5e1' }}>手牌 {room.players[leftSeat].handCount} 张</div>
           {renderMelds(room.players[leftSeat])}
         </div>
 
         {/* Center Compass & Discard Rivers */}
-        <div
-          style={{
-            flex: 1,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 6,
-          }}
-        >
-          {/* Top player's river */}
-          {renderRiver(room.players[topSeat], 250)}
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 5 }}>
+          {renderRiver(room.players[topSeat], 240)}
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            {/* Left player's river */}
-            {renderRiver(room.players[leftSeat], 130)}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            {renderRiver(room.players[leftSeat], 125)}
 
-            {/* Center Compass Dial */}
             <div
               style={{
-                width: 110,
-                height: 110,
+                width: 98,
+                height: 98,
                 borderRadius: '50%',
                 background: 'radial-gradient(circle, #1e1b2e 0%, #09090e 85%)',
                 border: '3px solid #fbbf24',
@@ -391,12 +621,10 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
                 flexShrink: 0,
               }}
             >
-              <div style={{ fontSize: 12, fontWeight: 900, color: '#fde047' }}>
-                {WIND_NAMES[room.roundWind]}风圈
-              </div>
+              <div style={{ fontSize: 11, fontWeight: 900, color: '#fde047' }}>{WIND_NAMES[room.roundWind]}风圈</div>
               <div
                 style={{
-                  fontSize: 28,
+                  fontSize: 25,
                   fontWeight: 900,
                   color: countdown <= 5 ? '#ef4444' : '#fff',
                   lineHeight: 1.1,
@@ -407,85 +635,155 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
               <div style={{ fontSize: 10, color: '#cbd5e1' }}>余 {room.wallRemaining} 张</div>
             </div>
 
-            {/* Right player's river */}
-            {renderRiver(room.players[rightSeat], 130)}
+            {renderRiver(room.players[rightSeat], 125)}
           </div>
 
-          {/* My own river */}
-          {renderRiver(me, 260)}
+          {renderRiver(me, 250)}
         </div>
 
         {/* Right Seat */}
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6, width: 150 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 5, width: 140 }}>
           {renderPlayerCard(room.players[rightSeat], 'right')}
           <div style={{ fontSize: 10, color: '#cbd5e1' }}>手牌 {room.players[rightSeat].handCount} 张</div>
           {renderMelds(room.players[rightSeat])}
         </div>
       </div>
 
-      {/* Bottom Area: Tenpai Hint + Action Buttons + My Info + Hand Tiles */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, zIndex: 15 }}>
+      {/* Bottom Area: Turn Indicator + Tenpai Preview / Action Medallions / Discard Button + Hand */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 3, zIndex: 15, position: 'relative' }}>
+        {/* Multi-Chi Combo Picker Popover */}
+        {chiPickerOpen && chiOptions.length > 1 && (
+          <div
+            className="kaiji-panel"
+            style={{
+              position: 'absolute',
+              bottom: '104%',
+              right: 24,
+              zIndex: 45,
+              padding: '8px 12px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+              border: '2px solid #38bdf8',
+              boxShadow: '0 8px 28px rgba(0,0,0,0.85)',
+            }}
+          >
+            <div style={{ fontSize: 11, fontWeight: 900, color: '#7dd3fc' }}>请选择吃牌组合：</div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {chiOptions.map((c, idx) => (
+                <button
+                  key={`chi-pick-${idx}`}
+                  onClick={() => {
+                    setChiPickerOpen(false);
+                    onClaim('chi', c.tiles);
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 2,
+                    padding: '4px 6px',
+                    borderRadius: 6,
+                    background: 'rgba(15,23,42,0.92)',
+                    border: '1.5px solid #fbbf24',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {c.tiles?.map((t, ti) => (
+                    <MahjongTile key={`${t}-${ti}`} code={t} size="xs" />
+                  ))}
+                  {room.lastDiscard && <MahjongTile code={room.lastDiscard.tile} size="xs" highlight />}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Prominent My-Turn / Claim Indicator Banner */}
         {(isMyTurn || room.pendingClaims.length > 0) && (
           <div style={{ display: 'flex', justifyContent: 'center' }}>
             <div
               className="my-turn-glow"
               style={{
-                padding: '4px 18px',
-                background: 'linear-gradient(90deg, rgba(185,28,28,0.92), rgba(217,119,6,0.92), rgba(185,28,28,0.92))',
+                padding: '3px 16px',
+                background: me?.isTing
+                  ? 'linear-gradient(90deg, rgba(159,18,57,0.95), rgba(225,29,72,0.95), rgba(159,18,57,0.95))'
+                  : 'linear-gradient(90deg, rgba(185,28,28,0.92), rgba(217,119,6,0.92), rgba(185,28,28,0.92))',
                 border: '1.5px solid #fef08a',
                 borderRadius: 999,
                 color: '#fff',
-                fontSize: 13,
+                fontSize: 12,
                 fontWeight: 900,
-                letterSpacing: 1,
+                letterSpacing: 0.8,
               }}
             >
               {room.pendingClaims.length > 0
                 ? `⚡ 可响应操作（剩余 ${countdown}s）：请选择 吃 / 碰 / 杠 / 胡 或 过`
-                : `🎯 轮到你出牌！（剩余 ${countdown}s）单击选牌，再次点击或上滑打出`}
+                : me?.isTing
+                  ? `🔥 已报听锁定（+1番）：只能自摸或等点炮，不可换牌`
+                  : `🎯 轮到你出牌！（剩余 ${countdown}s）点选牌后，再点「出牌」打出`}
             </div>
           </div>
         )}
 
-        {/* Action Bar (Pending Claims OR Self Actions OR Tenpai Hint) */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', minHeight: 40 }}>
-          {/* Tenpai / Fan Hint Pill */}
-          <div>
+        {/* Action Bar: Tenpai Preview (Left) + Big Kaiji Action Medallions / 「出牌」「听牌」 (Right) */}
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'flex-end',
+            gap: 8,
+            minHeight: 42,
+            padding: '0 4px',
+          }}
+        >
+          {/* Left: Tenpai Preview Pill with Remaining Copy Count */}
+          <div style={{ flex: 1, minWidth: 0 }}>
             {tenpaiPreview && (
               <div
                 className="kaiji-panel"
                 style={{
-                  padding: '6px 10px',
-                  display: 'flex',
+                  padding: '5px 9px',
+                  display: 'inline-flex',
                   alignItems: 'center',
-                  gap: 8,
+                  gap: 6,
                   flexWrap: 'wrap',
                   fontSize: 11,
-                  maxWidth: '72vw',
+                  maxWidth: '100%',
                 }}
               >
-                <span style={{ color: '#fde047', fontWeight: 900 }}>打出即听牌：</span>
+                <span style={{ color: '#fde047', fontWeight: 900 }}>打出即听：</span>
                 {tenpaiPreview.map((w) => (
                   <div
                     key={w.tile}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
-                      gap: 5,
-                      padding: '3px 7px',
+                      gap: 4,
+                      padding: '2px 6px',
                       borderRadius: 5,
-                      background: w.meets ? 'rgba(22,163,74,0.32)' : 'rgba(220,38,38,0.32)',
+                      background: w.meets ? 'rgba(22,163,74,0.34)' : 'rgba(220,38,38,0.34)',
                       border: `1px solid ${w.meets ? '#4ade80' : '#f87171'}`,
                       color: '#fff',
                     }}
                   >
                     <MahjongTile code={w.tile} size="xs" />
                     <div>
-                      <div style={{ fontWeight: 900, color: '#fef08a' }}>
-                        {TILE_LABELS[w.tile]} · 赢{w.fan}番{w.meets ? '' : '(不足8番)'}
+                      <div style={{ fontWeight: 900, color: '#fef08a', display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <span>{TILE_LABELS[w.tile]}</span>
+                        <span
+                          style={{
+                            background: w.remaining > 0 ? '#0284c7' : '#475569',
+                            color: '#fff',
+                            padding: '0 4px',
+                            borderRadius: 3,
+                            fontSize: 10,
+                          }}
+                        >
+                          剩{w.remaining}张
+                        </span>
+                        <span>赢{w.fan}番{w.meets ? '' : '(不足8番)'}</span>
                       </div>
-                      <div style={{ fontSize: 10, color: '#e2e8f0' }}>
+                      <div style={{ fontSize: 9.5, color: '#e2e8f0' }}>
                         {w.fanNames.join(' / ') || '无番和'}
                       </div>
                     </div>
@@ -495,81 +793,140 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
             )}
           </div>
 
-          {/* Action Buttons: 吃 / 碰 / 杠 / 胡 / 过 */}
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            {room.selfActions.map((act, idx) => (
+          {/* Right: Prominent 「出牌」 + 「听牌」 + Big Kaiji Action Medallions (吃/碰/杠/胡/过) */}
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexShrink: 0 }}>
+            {/* Explicit 「出牌」 button when a tile is raised on player's turn */}
+            {isMyTurn && selectedTile !== null && (
               <button
-                key={`${act.type}-${act.tile}-${idx}`}
-                onClick={() => onSelfAction(act.type, act.tile)}
+                onClick={handleConfirmDiscard}
                 className="kaiji-btn-primary"
                 style={{
-                  padding: '8px 18px',
-                  fontSize: act.type === 'hu' ? 20 : 15,
-                  boxShadow: act.type === 'hu' ? '0 0 24px #e11d48' : undefined,
+                  padding: '9px 22px',
+                  fontSize: 16,
+                  fontWeight: 900,
+                  borderRadius: 999,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  background: 'linear-gradient(135deg, #f59e0b, #d97706)',
+                  border: '2px solid #fef08a',
+                  color: '#0f172a',
+                  boxShadow: '0 0 22px rgba(251,191,36,0.85)',
                 }}
               >
-                {act.type === 'hu'
-                  ? `自摸胡 (${act.fanTotal}番)`
-                  : act.type === 'kong_concealed'
-                    ? `暗杠 ${TILE_LABELS[act.tile]}`
-                    : `补杠 ${TILE_LABELS[act.tile]}`}
+                <Send size={16} />
+                <span>出牌 ({TILE_LABELS[selectedTile]})</span>
               </button>
+            )}
+
+            {/* 「听牌」 Medallion Button when player can Tenpai */}
+            {canDeclareTingAny && (
+              <ActionMedallion
+                label="听"
+                subLabel={canDeclareTingWithSelected ? '+1番' : '报听'}
+                gradient="linear-gradient(145deg, #be123c, #f43f5e, #fb7185)"
+                borderColor="#fef08a"
+                glowColor="rgba(244,63,94,0.9)"
+                size={58}
+                onClick={handleConfirmTing}
+              />
+            )}
+
+            {/* Self-Turn Actions: 自摸胡 / 暗杠 / 补杠 */}
+            {room.selfActions.map((act, idx) => (
+              <ActionMedallion
+                key={`${act.type}-${act.tile}-${idx}`}
+                label={act.type === 'hu' ? '胡' : '杠'}
+                subLabel={
+                  act.type === 'hu'
+                    ? `自摸${act.fanTotal}番`
+                    : act.type === 'kong_concealed'
+                      ? `暗杠`
+                      : `补杠`
+                }
+                gradient={
+                  act.type === 'hu'
+                    ? 'linear-gradient(145deg, #991b1b, #e11d48, #f59e0b)'
+                    : 'linear-gradient(145deg, #0369a1, #0ea5e9, #38bdf8)'
+                }
+                borderColor="#fef08a"
+                glowColor={act.type === 'hu' ? 'rgba(225,29,72,0.95)' : 'rgba(14,165,233,0.85)'}
+                size={act.type === 'hu' ? 66 : 58}
+                onClick={() => onSelfAction(act.type, act.tile)}
+              />
             ))}
 
+            {/* Pending Claims: 胡 / 杠 / 碰 / 吃 (single button!) / 过 */}
             {room.pendingClaims.length > 0 && (
               <>
                 {room.pendingClaims.some((c) => c.type === 'hu') && (
-                  <button
+                  <ActionMedallion
+                    label="胡"
+                    subLabel={`${room.pendingClaims.find((c) => c.type === 'hu')?.fanTotal || 8}番`}
+                    gradient="linear-gradient(145deg, #991b1b, #e11d48, #f59e0b)"
+                    borderColor="#fef08a"
+                    glowColor="rgba(225,29,72,0.95)"
+                    size={66}
                     onClick={() => onClaim('hu')}
-                    className="kaiji-btn-primary"
-                    style={{ padding: '8px 22px', fontSize: 20, boxShadow: '0 0 26px #e11d48' }}
-                  >
-                    胡 ({room.pendingClaims.find((c) => c.type === 'hu')?.fanTotal}番)
-                  </button>
+                  />
                 )}
                 {room.pendingClaims.some((c) => c.type === 'kong') && (
-                  <button
+                  <ActionMedallion
+                    label="杠"
+                    subLabel="明杠"
+                    gradient="linear-gradient(145deg, #0369a1, #0ea5e9, #38bdf8)"
+                    borderColor="#fef08a"
+                    glowColor="rgba(14,165,233,0.85)"
+                    size={58}
                     onClick={() => onClaim('kong')}
-                    className="kaiji-btn-primary"
-                    style={{ padding: '8px 16px', fontSize: 16, background: 'linear-gradient(135deg,#0284c7,#fbbf24)' }}
-                  >
-                    明杠
-                  </button>
+                  />
                 )}
                 {room.pendingClaims.some((c) => c.type === 'pong') && (
-                  <button
+                  <ActionMedallion
+                    label="碰"
+                    gradient="linear-gradient(145deg, #b45309, #f59e0b, #fde047)"
+                    borderColor="#fef9c3"
+                    glowColor="rgba(245,158,11,0.85)"
+                    size={58}
                     onClick={() => onClaim('pong')}
-                    className="kaiji-btn-primary"
-                    style={{ padding: '8px 16px', fontSize: 16 }}
-                  >
-                    碰
-                  </button>
+                  />
                 )}
-                {chiOptions.map((c, idx) => (
-                  <button
-                    key={`chi-${idx}`}
-                    onClick={() => onClaim('chi', c.tiles)}
-                    className="kaiji-btn-secondary"
-                    style={{ padding: '8px 12px', fontSize: 13 }}
-                  >
-                    吃 ({c.tiles?.map((t) => TILE_LABELS[t]).join('+')})
-                  </button>
-                ))}
-                <button
-                  onClick={() => onClaim('pass')}
-                  className="kaiji-btn-secondary"
-                  style={{ padding: '8px 14px', fontSize: 14 }}
-                >
-                  过
-                </button>
+                {chiOptions.length > 0 && (
+                  <ActionMedallion
+                    label="吃"
+                    subLabel={chiOptions.length > 1 ? `${chiOptions.length}种` : undefined}
+                    gradient="linear-gradient(145deg, #065f46, #10b981, #34d399)"
+                    borderColor="#a7f3d0"
+                    glowColor="rgba(16,185,129,0.85)"
+                    size={58}
+                    onClick={() => {
+                      if (chiOptions.length === 1) {
+                        onClaim('chi', chiOptions[0].tiles);
+                      } else {
+                        setChiPickerOpen((v) => !v);
+                      }
+                    }}
+                  />
+                )}
+                <ActionMedallion
+                  label="过"
+                  gradient="linear-gradient(145deg, #1e293b, #334155, #475569)"
+                  borderColor="#94a3b8"
+                  glowColor="rgba(148,163,184,0.4)"
+                  size={50}
+                  onClick={() => {
+                    setChiPickerOpen(false);
+                    onClaim('pass');
+                  }}
+                />
               </>
             )}
           </div>
         </div>
 
-        {/* My Player Card + Melds + Hand Tiles */}
-        <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 10 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        {/* Bottom Hand Row: Compact My Card + Responsive 14-Tile Hand (Zero Scroll, Zero Top Clipping!) */}
+        <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 6, overflow: 'visible' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 3, flexShrink: 0 }}>
             {renderMelds(me)}
             {renderPlayerCard(me, 'bottom')}
           </div>
@@ -578,41 +935,34 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
             className={isMyTurn ? 'my-turn-glow' : ''}
             style={{
               flex: 1,
+              minWidth: 0,
               display: 'flex',
               justifyContent: 'center',
               alignItems: 'flex-end',
-              gap: 3,
-              padding: '6px 8px 4px',
+              flexWrap: 'nowrap',
+              gap: 2,
+              padding: '18px 6px 3px',
               borderRadius: 8,
               border: isMyTurn ? '2px solid #fbbf24' : '2px solid transparent',
               background: isMyTurn ? 'rgba(251,191,36,0.08)' : 'transparent',
-              overflowX: 'auto',
+              overflow: 'visible',
             }}
           >
-            {myHand.map((t, idx) => (
-              <MahjongTile
-                key={`${t}-${idx}`}
-                code={t}
-                size="lg"
-                backStyle={user.equippedTileBack}
-                selected={selectedIdx === idx}
-                onClick={() => handleTileTap(idx)}
-                onTouchStart={(e) => {
-                  touchStartY.current = e.touches[0].clientY;
-                }}
-                onTouchEnd={(e) => {
-                  if (touchStartY.current !== null && isMyTurn) {
-                    const dy = touchStartY.current - e.changedTouches[0].clientY;
-                    if (dy > 36) {
-                      soundEngine.playTileClick();
-                      onDiscard(t);
-                      setSelectedIdx(null);
-                    }
-                  }
-                  touchStartY.current = null;
-                }}
-              />
-            ))}
+            {myHand.map((t, idx) => {
+              const isLockedTile = Boolean(me?.isTing && idx !== myHand.length - 1);
+              return (
+                <MahjongTile
+                  key={`${t}-${idx}`}
+                  code={t}
+                  responsiveHand
+                  backStyle={user.equippedTileBack}
+                  selected={selectedIdx === idx}
+                  recommended={recommendedDiscardIndices.has(idx)}
+                  dimmed={isLockedTile}
+                  onClick={() => handleTileTap(idx)}
+                />
+              );
+            })}
           </div>
         </div>
       </div>
@@ -654,6 +1004,58 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
               {phrase}
             </button>
           ))}
+        </div>
+      )}
+
+      {/* Leave / Minimize Confirmation Modal */}
+      {leaveConfirmOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 85,
+            background: 'rgba(5,6,12,0.82)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <div className="kaiji-panel" style={{ width: 380, maxWidth: '92vw', padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ fontSize: 17, fontWeight: 900, color: '#fde047' }}>离开当前对局</div>
+            <div style={{ fontSize: 12, color: '#cbd5e1', lineHeight: 1.6 }}>
+              选择「暂回大厅」将保留本局并由 AI 暂时托管，您随时可以回到本局；选择「彻底退出」将放弃本局（若全桌真人均已退出，本局将强制解散）。
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+              <button
+                onClick={() => {
+                  setLeaveConfirmOpen(false);
+                  onMinimize();
+                }}
+                className="kaiji-btn-primary"
+                style={{ flex: 1, padding: '9px 0', fontSize: 13 }}
+              >
+                暂回大厅（保留对局）
+              </button>
+              <button
+                onClick={() => {
+                  setLeaveConfirmOpen(false);
+                  onLeave();
+                }}
+                className="kaiji-btn-secondary"
+                style={{ flex: 1, padding: '9px 0', fontSize: 13, color: '#f87171', borderColor: '#ef4444' }}
+              >
+                彻底退出对局
+              </button>
+            </div>
+            <button
+              onClick={() => setLeaveConfirmOpen(false)}
+              className="kaiji-btn-secondary"
+              style={{ padding: '6px 0', fontSize: 12 }}
+            >
+              取消，继续打牌
+            </button>
+          </div>
         </div>
       )}
 

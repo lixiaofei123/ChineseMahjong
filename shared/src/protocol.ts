@@ -53,6 +53,7 @@ export interface PublicPlayerState {
   wind: Wind;
   connected: boolean;
   isAutoManaged: boolean;
+  isTing: boolean;
   handCount: number;
   hand?: TileCode[]; // ONLY populated for the receiving player's own seat (strict info isolation)
   melds: Meld[];
@@ -130,12 +131,13 @@ export interface RoomStateSnapshot {
   mySeat: number;
   pendingClaims: PendingClaimOption[];
   selfActions: SelfActionOption[];
+  tingDiscardTiles: TileCode[];
   settlement: RoundSettlement | null;
 }
 
 export interface GameVfxEvent {
   id: string;
-  type: 'discard' | 'chi' | 'pong' | 'kong' | 'flower' | 'hu' | 'special_cutin' | 'bankruptcy';
+  type: 'discard' | 'chi' | 'pong' | 'kong' | 'flower' | 'ting' | 'hu' | 'special_cutin' | 'bankruptcy';
   seatIndex: number;
   nickname?: string;
   characterId: CharacterId;
@@ -206,6 +208,7 @@ export interface EspoirPlayerPublicState {
   userId: string;
   nickname: string;
   characterId: CharacterId;
+  isBot?: boolean;
   coins: number;
   stars: number;
   connected: boolean;

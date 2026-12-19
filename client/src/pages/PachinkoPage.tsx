@@ -135,6 +135,216 @@ function buildNailForest(): { x: number; y: number }[] {
 const NAILS = buildNailForest();
 const BLACK_HOLE = { x: 0.5, y: 0.905 };
 
+
+/** Non-blocking 3rd-tier hole close-up animation: ball rolls 2 full laps then drops into the hole */
+const Tier3CloseUpOverlay: React.FC<{
+  isJackpot: boolean;
+  rewardBalls: number;
+  onComplete: () => void;
+}> = ({ isJackpot, rewardBalls, onComplete }) => {
+  const miniCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const completedRef = useRef(false);
+
+  useEffect(() => {
+    const canvas = miniCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const S = 250;
+    canvas.width = S;
+    canvas.height = S;
+    const cx = S / 2;
+    const cy = S / 2;
+    const DURATION_MS = 2600;
+    const startTs = performance.now();
+    let rafId = 0;
+
+    const render = (now: number) => {
+      const elapsed = now - startTs;
+      const p = Math.min(1, elapsed / DURATION_MS);
+      ctx.clearRect(0, 0, S, S);
+
+      // Outer crimson/gold vignette
+      const bg = ctx.createRadialGradient(cx, cy, 20, cx, cy, S * 0.5);
+      bg.addColorStop(0, '#2a1808');
+      bg.addColorStop(0.75, '#120d16');
+      bg.addColorStop(1, '#050508');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, S, S);
+
+      // Magnified 3rd-tier golden roulette dish
+      const dishR = 96;
+      const dishGrad = ctx.createRadialGradient(cx - 18, cy - 18, 12, cx, cy, dishR);
+      dishGrad.addColorStop(0, '#78350f');
+      dishGrad.addColorStop(0.65, '#b45309');
+      dishGrad.addColorStop(0.92, '#fbbf24');
+      dishGrad.addColorStop(1, '#451a03');
+      ctx.fillStyle = dishGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, dishR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Inner metallic groove rings
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 74, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 48, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 5 rotating holes on the 3rd-tier plate (hole 0 = blazing red jackpot hole)
+      const plateRot = p * Math.PI * 1.4;
+      const holeRingR = 54;
+      let targetHoleX = cx;
+      let targetHoleY = cy;
+      for (let h = 0; h < 5; h++) {
+        const ang = plateRot + (h / 5) * Math.PI * 2;
+        const hx = cx + Math.cos(ang) * holeRingR;
+        const hy = cy + Math.sin(ang) * holeRingR;
+        const isWin = h === 0;
+        if ((isJackpot && isWin) || (!isJackpot && h === 1)) {
+          targetHoleX = hx;
+          targetHoleY = hy;
+        }
+        ctx.beginPath();
+        ctx.arc(hx, hy, isWin ? 14 : 11, 0, Math.PI * 2);
+        ctx.fillStyle = isWin ? '#dc2626' : '#09090e';
+        ctx.fill();
+        ctx.strokeStyle = isWin ? '#fef08a' : '#94a3b8';
+        ctx.lineWidth = isWin ? 3 : 1.8;
+        ctx.stroke();
+        if (isWin) {
+          ctx.fillStyle = '#fef08a';
+          ctx.font = 'bold 9px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('中', hx, hy);
+        }
+      }
+
+      // Ball physics: 0..0.76 -> roll 2 full laps (4*PI) around rim, spiraling inward; 0.76..1.0 -> plunge into hole!
+      let bx = cx;
+      let by = cy;
+      let ballScale = 1;
+      const targetAngle = Math.atan2(targetHoleY - cy, targetHoleX - cx);
+
+      if (p < 0.76) {
+        const u = p / 0.76;
+        // Ease-out so the ball visibly slows down as it finishes lap 2
+        const eased = 1 - Math.pow(1 - u, 1.85);
+        const startAngle = targetAngle - Math.PI * 4;
+        const ang = startAngle + eased * Math.PI * 4;
+        const rad = 84 - eased * (84 - holeRingR);
+        bx = cx + Math.cos(ang) * rad;
+        by = cy + Math.sin(ang) * rad;
+
+        // Motion trail
+        ctx.beginPath();
+        for (let k = 0; k < 12; k++) {
+          const tAng = ang - k * 0.08;
+          const tRad = rad + k * 0.25;
+          const tx = cx + Math.cos(tAng) * tRad;
+          const ty = cy + Math.sin(tAng) * tRad;
+          if (k === 0) ctx.moveTo(tx, ty);
+          else ctx.lineTo(tx, ty);
+        }
+        ctx.strokeStyle = 'rgba(254, 240, 138, 0.75)';
+        ctx.lineWidth = 5;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+      } else {
+        const d = (p - 0.76) / 0.24;
+        bx = targetHoleX;
+        by = targetHoleY;
+        ballScale = Math.max(0.12, 1 - d * 0.88);
+
+        // Impact ring flash when dropping into hole
+        ctx.save();
+        ctx.strokeStyle = isJackpot ? '#fde047' : '#a855f7';
+        ctx.globalAlpha = Math.max(0, 1 - d);
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(targetHoleX, targetHoleY, 14 + d * 42, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Draw gleaming metallic steel ball
+      const bRad = Math.max(1.5, 11 * ballScale);
+      const bGrad = ctx.createRadialGradient(bx - bRad * 0.35, by - bRad * 0.35, 1, bx, by, bRad);
+      bGrad.addColorStop(0, '#ffffff');
+      bGrad.addColorStop(0.45, '#e2e8f0');
+      bGrad.addColorStop(1, '#334155');
+      ctx.fillStyle = bGrad;
+      ctx.beginPath();
+      ctx.arc(bx, by, bRad, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (p < 1) {
+        rafId = requestAnimationFrame(render);
+      } else if (!completedRef.current) {
+        completedRef.current = true;
+        onComplete();
+      }
+    };
+
+    rafId = requestAnimationFrame(render);
+    return () => cancelAnimationFrame(rafId);
+  }, [isJackpot, onComplete]);
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        top: '50%',
+        left: '50%',
+        transform: 'translate(-50%, -50%)',
+        zIndex: 75,
+        pointerEvents: 'none',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        gap: 6,
+        padding: '10px 14px',
+        background: 'rgba(10, 10, 18, 0.92)',
+        border: `2.5px solid ${isJackpot ? '#fbbf24' : '#c084fc'}`,
+        borderRadius: 14,
+        boxShadow: isJackpot
+          ? '0 0 40px rgba(225,29,72,0.85), 0 0 18px rgba(251,191,36,0.7)'
+          : '0 0 28px rgba(147,51,234,0.75)',
+      }}
+    >
+      <div
+        style={{
+          fontSize: 13,
+          fontWeight: 900,
+          color: isJackpot ? '#fde047' : '#e9d5ff',
+          letterSpacing: 1.5,
+        }}
+      >
+        {isJackpot ? `🔥 第三层入洞特写 · 突破 +${rewardBalls}珠！` : '⚡ 第三层转盘入洞特写'}
+      </div>
+      <canvas
+        ref={miniCanvasRef}
+        style={{
+          width: 220,
+          height: 220,
+          borderRadius: '50%',
+          border: '2px solid rgba(251,191,36,0.65)',
+          display: 'block',
+        }}
+      />
+      <div style={{ fontSize: 10, color: '#cbd5e1' }}>后台钢珠持续运行中…</div>
+    </div>
+  );
+};
+
 export const PachinkoPage: React.FC<PachinkoPageProps> = ({
   user,
   lowPower,
@@ -152,6 +362,9 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
   const [buyOpen, setBuyOpen] = useState(false);
   const [toast, setToast] = useState('');
   const [jackpotBanner, setJackpotBanner] = useState<number | null>(null);
+  const [tier3Closeup, setTier3Closeup] = useState<{ id: number; isJackpot: boolean; rewardBalls: number } | null>(null);
+  const closeupActiveRef = useRef(false);
+  const closeupCooldownUntilRef = useRef(0);
   const [shaking, setShaking] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -516,6 +729,16 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
                 soundEngine.playAction('kong');
               }
             } else {
+              // Ball drops into a 3rd-tier plate hole -> trigger non-blocking close-up if not active & past 5s cooldown!
+              const nowMs = Date.now();
+              if (!closeupActiveRef.current && nowMs >= closeupCooldownUntilRef.current) {
+                closeupActiveRef.current = true;
+                setTier3Closeup({
+                  id: nowMs,
+                  isJackpot: b.outcome === 'tier3_jackpot',
+                  rewardBalls: b.rewardBalls,
+                });
+              }
               b.phase = 'done';
             }
           }
@@ -926,6 +1149,20 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Non-blocking 3rd-tier hole close-up animation (2 laps + drop into hole, 5s cooldown after finish) */}
+      {tier3Closeup && (
+        <Tier3CloseUpOverlay
+          key={tier3Closeup.id}
+          isJackpot={tier3Closeup.isJackpot}
+          rewardBalls={tier3Closeup.rewardBalls}
+          onComplete={() => {
+            closeupActiveRef.current = false;
+            closeupCooldownUntilRef.current = Date.now() + 5000;
+            setTier3Closeup(null);
+          }}
+        />
+      )}
 
       {/* Buy Balls Modal */}
       {buyOpen && (

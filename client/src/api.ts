@@ -1,12 +1,67 @@
 const TOKEN_KEY = 'guobiao_token';
+const TOKEN_EXP_KEY = 'guobiao_token_exp';
+const THIRTY_DAYS_SEC = 30 * 24 * 60 * 60;
+const THIRTY_DAYS_MS = THIRTY_DAYS_SEC * 1000;
+
+function readCookie(name: string): string | null {
+  if (typeof document === 'undefined') return null;
+  const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
+  return match ? decodeURIComponent(match[1]) : null;
+}
 
 export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+  try {
+    const expRaw = localStorage.getItem(TOKEN_EXP_KEY);
+    if (expRaw && Number(expRaw) > 0 && Date.now() > Number(expRaw)) {
+      setToken(null);
+      return null;
+    }
+    const stored = localStorage.getItem(TOKEN_KEY);
+    if (stored) return stored;
+  } catch {
+    // Fallback to cookie if localStorage is unavailable
+  }
+  const cookieToken = readCookie(TOKEN_KEY);
+  if (cookieToken) {
+    try {
+      localStorage.setItem(TOKEN_KEY, cookieToken);
+      localStorage.setItem(TOKEN_EXP_KEY, String(Date.now() + THIRTY_DAYS_MS));
+    } catch {
+      // Ignore storage error
+    }
+    return cookieToken;
+  }
+  return null;
 }
 
 export function setToken(token: string | null): void {
-  if (token) localStorage.setItem(TOKEN_KEY, token);
-  else localStorage.removeItem(TOKEN_KEY);
+  if (token) {
+    try {
+      localStorage.setItem(TOKEN_KEY, token);
+      localStorage.setItem(TOKEN_EXP_KEY, String(Date.now() + THIRTY_DAYS_MS));
+    } catch {
+      // Ignore
+    }
+    if (typeof document !== 'undefined') {
+      document.cookie = `${TOKEN_KEY}=${encodeURIComponent(token)}; Max-Age=${THIRTY_DAYS_SEC}; Path=/; SameSite=Lax`;
+    }
+  } else {
+    try {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(TOKEN_EXP_KEY);
+    } catch {
+      // Ignore
+    }
+    if (typeof document !== 'undefined') {
+      document.cookie = `${TOKEN_KEY}=; Max-Age=0; Path=/; SameSite=Lax`;
+    }
+  }
+}
+
+export class ApiError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+  }
 }
 
 export async function apiFetch<T = unknown>(
@@ -23,7 +78,7 @@ export async function apiFetch<T = unknown>(
   const res = await fetch(path, { ...options, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error((data as { error?: string }).error || `请求失败 (${res.status})`);
+    throw new ApiError((data as { error?: string }).error || `请求失败 (${res.status})`, res.status);
   }
   return data as T;
 }

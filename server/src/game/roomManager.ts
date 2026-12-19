@@ -1,6 +1,14 @@
 import { AiDifficulty, CharacterId, RoomRules } from '@guobiao/shared';
 import { MahjongRoom, RoomBroadcaster } from './mahjongRoom';
 
+export interface RoomActionResult {
+  ok: boolean;
+  room?: MahjongRoom;
+  error?: string;
+  activeRoomCode?: string;
+  activeRoomId?: string;
+}
+
 export class RoomManager {
   private roomsById = new Map<string, MahjongRoom>();
   private roomsByCode = new Map<string, MahjongRoom>();
@@ -20,6 +28,16 @@ export class RoomManager {
     return String(Date.now()).slice(-6);
   }
 
+  /** Returns the user's active in-progress Mahjong room (playing / round_end), if any */
+  public getActiveGameForUser(userId: string): MahjongRoom | null {
+    const room = this.getRoomForUser(userId);
+    if (!room) return null;
+    if (room.status === 'playing' || room.status === 'round_end') {
+      return room;
+    }
+    return null;
+  }
+
   public createRoom(
     user: {
       id: string;
@@ -29,15 +47,26 @@ export class RoomManager {
       coins: number;
     },
     rules?: Partial<RoomRules>
-  ): { ok: boolean; room?: MahjongRoom; error?: string } {
-    // Leave previous room if any
+  ): RoomActionResult {
+    const active = this.getActiveGameForUser(user.id);
+    if (active) {
+      return {
+        ok: false,
+        activeRoomCode: active.roomCode,
+        activeRoomId: active.roomId,
+        error: `您有正在进行的麻将对局（房号 ${active.roomCode}），请先回到该局`,
+      };
+    }
+
+    // Leave previous waiting/finished room if any
     this.leaveCurrentRoom(user.id);
 
     const fullRules: RoomRules = {
       circles: rules?.circles === 4 ? 4 : 1,
       minFan: rules?.minFan ?? 8,
       baseBet: rules?.baseBet !== undefined ? rules.baseBet : user.coins <= 0 ? 0 : 10,
-      turnTimeoutSec: rules?.turnTimeoutSec && [15, 30, 60, 120, 300].includes(rules.turnTimeoutSec) ? rules.turnTimeoutSec : 60,
+      turnTimeoutSec:
+        rules?.turnTimeoutSec && [15, 30, 60, 120, 300].includes(rules.turnTimeoutSec) ? rules.turnTimeoutSec : 60,
       includeFlowers: rules?.includeFlowers !== undefined ? rules.includeFlowers : true,
     };
 
@@ -61,7 +90,17 @@ export class RoomManager {
       coins: number;
     },
     preferredDifficulty: AiDifficulty = 'intermediate'
-  ): { ok: boolean; room?: MahjongRoom; error?: string } {
+  ): RoomActionResult {
+    const active = this.getActiveGameForUser(user.id);
+    if (active) {
+      return {
+        ok: false,
+        activeRoomCode: active.roomCode,
+        activeRoomId: active.roomId,
+        error: `您有正在进行的麻将对局（房号 ${active.roomCode}），请先回到该局`,
+      };
+    }
+
     this.leaveCurrentRoom(user.id);
     const baseBet = user.coins <= 0 ? 0 : 10;
     const created = this.createRoom(user, {
@@ -74,7 +113,6 @@ export class RoomManager {
     if (!created.ok || !created.room) return created;
 
     const room = created.room;
-    // Fill remaining 3 seats with varied AI bots centered around preferredDifficulty
     const diffs: AiDifficulty[] = [
       preferredDifficulty,
       preferredDifficulty === 'beginner' ? 'beginner' : 'intermediate',
@@ -96,9 +134,20 @@ export class RoomManager {
       coins: number;
     },
     roomCode: string
-  ): { ok: boolean; room?: MahjongRoom; error?: string } {
+  ): RoomActionResult {
     const cleanCode = roomCode.trim();
     const room = this.roomsByCode.get(cleanCode);
+
+    const active = this.getActiveGameForUser(user.id);
+    if (active && (!room || active.roomId !== room.roomId)) {
+      return {
+        ok: false,
+        activeRoomCode: active.roomCode,
+        activeRoomId: active.roomId,
+        error: `您有正在进行的麻将对局（房号 ${active.roomCode}），请先回到该局`,
+      };
+    }
+
     if (!room) return { ok: false, error: '未找到该房号，请检查后重试' };
 
     const prevId = this.userToRoomId.get(user.id);
@@ -130,8 +179,9 @@ export class RoomManager {
     this.userToRoomId.delete(userId);
     if (room) {
       room.leavePlayer(userId);
+      // Force-dissolve room immediately when ALL human players have exited!
       if (room.getHumanCount() === 0 || (room.status !== 'playing' && room.getConnectedHumanCount() === 0)) {
-        this.deleteRoom(room.roomId, '房间已空');
+        this.deleteRoom(room.roomId, '所有真人玩家已退出，房间强制解散');
       }
     }
   }
@@ -163,6 +213,9 @@ export class RoomManager {
       room.removeSeatOccupant(room.hostSeat, seatIdx);
     } else {
       room.leavePlayer(userId);
+      if (room.getHumanCount() === 0) {
+        this.deleteRoom(room.roomId, '所有真人玩家已退出，房间强制解散');
+      }
     }
     return true;
   }
@@ -190,7 +243,9 @@ export class RoomManager {
     for (const room of this.roomsById.values()) {
       const noOnlineHumans = room.getConnectedHumanCount() === 0;
       const idleTooLong = now - room.lastActivityAt > 15 * 60 * 1000;
-      if (noOnlineHumans && (now - room.lastActivityAt > 2 * 60 * 1000 || room.status === 'finished')) {
+      if (room.getHumanCount() === 0) {
+        this.deleteRoom(room.roomId, '所有真人玩家已退出，房间强制解散');
+      } else if (noOnlineHumans && (now - room.lastActivityAt > 2 * 60 * 1000 || room.status === 'finished')) {
         this.deleteRoom(room.roomId, '房间无人在线，已自动清理');
       } else if (idleTooLong) {
         this.deleteRoom(room.roomId, '房间长时间无操作，已自动解散');

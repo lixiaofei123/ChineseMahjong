@@ -1,30 +1,65 @@
 import { CharacterId, TILE_LABELS, TileCode } from '@guobiao/shared';
 
-const CHAR_VOICE_PROFILE: Record<CharacterId, { pitch: number; rate: number }> = {
-  kaiji: { pitch: 1.05, rate: 1.08 },
-  endou: { pitch: 0.86, rate: 0.98 },
-  ohtsuki: { pitch: 0.78, rate: 1.02 },
-  tonegawa: { pitch: 0.82, rate: 0.95 },
-  ichijou: { pitch: 1.12, rate: 1.04 },
-  hyoudou: { pitch: 0.68, rate: 0.9 },
+const CHAR_VOICE_PROFILE: Record<CharacterId, { pitch: number; rate: number; playbackRate: number }> = {
+  kaiji: { pitch: 1.05, rate: 1.08, playbackRate: 1.03 },
+  endou: { pitch: 0.86, rate: 0.98, playbackRate: 0.94 },
+  ohtsuki: { pitch: 0.78, rate: 1.02, playbackRate: 0.92 },
+  tonegawa: { pitch: 0.82, rate: 0.95, playbackRate: 0.96 },
+  ichijou: { pitch: 1.12, rate: 1.04, playbackRate: 1.08 },
+  hyoudou: { pitch: 0.68, rate: 0.9, playbackRate: 0.88 },
 };
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private zhVoice: SpeechSynthesisVoice | null = null;
+  private bufferCache = new Map<string, AudioBuffer>();
+  private loadingCache = new Map<string, Promise<AudioBuffer | null>>();
+  private activeVoiceNode: AudioBufferSourceNode | null = null;
+  private activeHtmlAudio: HTMLAudioElement | null = null;
+  private unlocked = false;
   public enabled = true;
 
   constructor() {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      const pickVoice = () => {
-        const voices = window.speechSynthesis.getVoices();
-        this.zhVoice =
-          voices.find((v) => v.lang === 'zh-CN' && /Xiaoxiao|Yunxi|Tingting|Sinji|Google/i.test(v.name)) ||
-          voices.find((v) => v.lang.toLowerCase().startsWith('zh')) ||
-          null;
+    if (typeof window !== 'undefined') {
+      const unlockHandler = () => {
+        this.unlock();
       };
-      pickVoice();
-      window.speechSynthesis.onvoiceschanged = pickVoice;
+      window.addEventListener('pointerdown', unlockHandler, { passive: true });
+      window.addEventListener('touchstart', unlockHandler, { passive: true });
+      window.addEventListener('click', unlockHandler, { passive: true });
+
+      if ('speechSynthesis' in window) {
+        const pickVoice = () => {
+          const voices = window.speechSynthesis.getVoices();
+          this.zhVoice =
+            voices.find((v) => v.lang === 'zh-CN' && /Xiaoxiao|Yunxi|Tingting|Sinji|Google/i.test(v.name)) ||
+            voices.find((v) => v.lang.toLowerCase().startsWith('zh')) ||
+            null;
+        };
+        pickVoice();
+        window.speechSynthesis.onvoiceschanged = pickVoice;
+      }
+    }
+  }
+
+  /** Unlock Web Audio on iOS Safari & Chrome Mobile on first user gesture */
+  public unlock(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    if (!this.unlocked) {
+      try {
+        const silentBuf = ctx.createBuffer(1, 1, 22050);
+        const src = ctx.createBufferSource();
+        src.buffer = silentBuf;
+        src.connect(ctx.destination);
+        src.start(0);
+        this.unlocked = true;
+      } catch {
+        // Ignore
+      }
     }
   }
 
@@ -42,7 +77,118 @@ class SoundEngine {
     return this.ctx;
   }
 
-  /** Crisp Chinese voice callout using Web Speech Synthesis */
+  private async loadVoiceBuffer(clipKey: string): Promise<AudioBuffer | null> {
+    const cached = this.bufferCache.get(clipKey);
+    if (cached) return cached;
+
+    const existing = this.loadingCache.get(clipKey);
+    if (existing) return existing;
+
+    const ctx = this.ensureCtx();
+    if (!ctx) return null;
+
+    const promise = (async () => {
+      try {
+        const res = await fetch(`/audio/zh/${clipKey}.mp3`, { cache: 'force-cache' });
+        if (!res.ok) return null;
+        const arr = await res.arrayBuffer();
+        const decoded = await ctx.decodeAudioData(arr);
+        this.bufferCache.set(clipKey, decoded);
+        return decoded;
+      } catch {
+        return null;
+      } finally {
+        this.loadingCache.delete(clipKey);
+      }
+    })();
+
+    this.loadingCache.set(clipKey, promise);
+    return promise;
+  }
+
+  private playVoiceClip(clipKey: string, characterId: CharacterId = 'kaiji', fallbackText?: string): void {
+    if (!this.enabled || typeof window === 'undefined') return;
+    const profile = CHAR_VOICE_PROFILE[characterId] || { pitch: 1.0, rate: 1.05, playbackRate: 1.0 };
+
+    const stopCurrent = () => {
+      if (this.activeVoiceNode) {
+        try {
+          this.activeVoiceNode.stop();
+        } catch {
+          // Ignore
+        }
+        this.activeVoiceNode = null;
+      }
+      if (this.activeHtmlAudio) {
+        try {
+          this.activeHtmlAudio.pause();
+          this.activeHtmlAudio.currentTime = 0;
+        } catch {
+          // Ignore
+        }
+        this.activeHtmlAudio = null;
+      }
+    };
+
+    const ctx = this.ensureCtx();
+    if (ctx) {
+      this.loadVoiceBuffer(clipKey).then((buf) => {
+        if (!this.enabled) return;
+        if (buf && this.ctx) {
+          if (this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+          stopCurrent();
+          try {
+            const src = this.ctx.createBufferSource();
+            src.buffer = buf;
+            src.playbackRate.value = profile.playbackRate;
+            const gain = this.ctx.createGain();
+            gain.gain.value = 1.35;
+            src.connect(gain);
+            gain.connect(this.ctx.destination);
+            src.onended = () => {
+              if (this.activeVoiceNode === src) this.activeVoiceNode = null;
+            };
+            this.activeVoiceNode = src;
+            src.start(0);
+            return;
+          } catch {
+            // Fall through to HTMLAudioElement
+          }
+        }
+        this.playHtmlAudioFallback(clipKey, profile.playbackRate, fallbackText, characterId);
+      });
+    } else {
+      this.playHtmlAudioFallback(clipKey, profile.playbackRate, fallbackText, characterId);
+    }
+  }
+
+  private playHtmlAudioFallback(
+    clipKey: string,
+    playbackRate: number,
+    fallbackText?: string,
+    characterId: CharacterId = 'kaiji'
+  ): void {
+    if (!this.enabled || typeof window === 'undefined') return;
+    try {
+      if (this.activeHtmlAudio) {
+        this.activeHtmlAudio.pause();
+        this.activeHtmlAudio.currentTime = 0;
+      }
+      const audio = new Audio(`/audio/zh/${clipKey}.mp3`);
+      audio.playbackRate = playbackRate;
+      audio.volume = 1.0;
+      this.activeHtmlAudio = audio;
+      audio.play().catch(() => {
+        if (fallbackText) this.speak(fallbackText, characterId, true);
+      });
+    } catch {
+      if (fallbackText) this.speak(fallbackText, characterId, true);
+    }
+  }
+
+  /** Fallback Web Speech Synthesis (used only if pre-recorded mp3 fails) */
   public speak(text: string, characterId: CharacterId = 'kaiji', interrupt = true): void {
     if (!this.enabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
@@ -50,7 +196,7 @@ class SoundEngine {
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = 'zh-CN';
       if (this.zhVoice) utter.voice = this.zhVoice;
-      const profile = CHAR_VOICE_PROFILE[characterId] || { pitch: 1.0, rate: 1.05 };
+      const profile = CHAR_VOICE_PROFILE[characterId] || { pitch: 1.0, rate: 1.05, playbackRate: 1.0 };
       utter.pitch = profile.pitch;
       utter.rate = profile.rate;
       utter.volume = 1.0;
@@ -64,7 +210,6 @@ class SoundEngine {
   public playTileClick(): void {
     const ctx = this.ensureCtx();
     if (!ctx) return;
-    // Short filtered noise burst + crisp resonant knock
     const bufferSize = Math.floor(ctx.sampleRate * 0.04);
     const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
     const data = buffer.getChannelData(0);
@@ -85,11 +230,12 @@ class SoundEngine {
     noise.start();
   }
 
-  /** Announce discarded tile name clearly (e.g. "三万", "红中", "发财") + clack */
+  /** Announce discarded tile name clearly via real Chinese voice .mp3 + tile clack */
   public announceDiscard(tile: TileCode, characterId: CharacterId = 'kaiji'): void {
     this.playTileClick();
     const label = TILE_LABELS[tile] || tile;
-    this.speak(label, characterId, true);
+    const clipKey = tile.startsWith('H') ? 'flower' : tile;
+    this.playVoiceClip(clipKey, characterId, label);
   }
 
   /** Gentle chime when it becomes the player's turn */
@@ -113,15 +259,50 @@ class SoundEngine {
     osc.stop(ctx.currentTime + delay + duration);
   }
 
-  public playAction(kind: 'chi' | 'pong' | 'kong' | 'flower', label?: string, characterId: CharacterId = 'kaiji'): void {
+  public playAction(
+    kind: 'chi' | 'pong' | 'kong' | 'flower' | 'ting',
+    label?: string,
+    characterId: CharacterId = 'kaiji'
+  ): void {
     this.playTileClick();
-    const spoken =
-      label ||
-      (kind === 'chi' ? '吃' : kind === 'pong' ? '碰' : kind === 'kong' ? '杠' : '补花');
-    this.speak(spoken, characterId, true);
-    if (kind === 'kong') {
+    let clipKey = 'chi';
+    if (kind === 'chi') clipKey = 'chi';
+    else if (kind === 'pong') clipKey = 'pong';
+    else if (kind === 'flower') clipKey = 'flower';
+    else if (kind === 'ting') {
+      clipKey = 'ting';
+      this.playTone(440, 0.18, 'triangle', 0.12, 0);
+      this.playTone(659.25, 0.24, 'triangle', 0.12, 0.07);
+    } else if (kind === 'kong') {
+      if (label?.includes('暗杠')) clipKey = 'kong_concealed';
+      else if (label?.includes('补杠')) clipKey = 'kong_added';
+      else if (label?.includes('明杠')) clipKey = 'kong_exposed';
+      else clipKey = 'kong';
       this.playTone(150, 0.22, 'sawtooth', 0.12, 0.02);
     }
+    const fallback =
+      label ||
+      (kind === 'chi' ? '吃' : kind === 'pong' ? '碰' : kind === 'kong' ? '杠' : kind === 'ting' ? '听牌' : '补花');
+    this.playVoiceClip(clipKey, characterId, fallback);
+  }
+
+  private resolveHuClipKey(spokenText?: string): string {
+    const text = spokenText || '';
+    if (text.includes('国士无双')) return 'sp_guoshi';
+    if (text.includes('十三幺')) return 'sp_thirteen_orphans';
+    if (text.includes('大四喜')) return 'sp_big_four_winds';
+    if (text.includes('大三元')) return 'sp_big_three_dragons';
+    if (text.includes('九莲宝灯')) return 'sp_nine_gates';
+    if (text.includes('绿一色')) return 'sp_all_green';
+    if (text.includes('字一色')) return 'sp_all_honors';
+    if (text.includes('清一色')) return 'sp_full_flush';
+    if (text.includes('碰碰和')) return 'sp_all_pungs';
+    if (text.includes('海底捞月')) return 'sp_haidi';
+    if (text.includes('妙手回春')) return 'sp_miaoshou';
+    if (text.includes('杠上开花')) return 'sp_gangkai';
+    if (text.includes('抢杠')) return 'robbing_kong';
+    if (text.includes('自摸')) return 'zimo';
+    return 'hu';
   }
 
   public playHu(isSpecial = false, spokenText?: string, characterId: CharacterId = 'kaiji'): void {
@@ -129,7 +310,8 @@ class SoundEngine {
     notes.forEach((f, idx) => {
       this.playTone(f, 0.24, 'triangle', 0.1, idx * 0.06);
     });
-    this.speak(spokenText || (isSpecial ? '绝命逆转，和牌！' : '和牌！'), characterId, true);
+    const clipKey = this.resolveHuClipKey(spokenText);
+    this.playVoiceClip(clipKey, characterId, spokenText || '和牌');
   }
 }
 

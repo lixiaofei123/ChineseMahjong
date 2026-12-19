@@ -11,7 +11,7 @@ import {
   TileCode,
   UserProfile,
 } from '@guobiao/shared';
-import { apiFetch, gameSocket, getToken, setToken } from './api';
+import { ApiError, apiFetch, gameSocket, getToken, setToken } from './api';
 import { soundEngine } from './audio/soundEngine';
 import { AnnouncementBar, AnnouncementModal } from './components/AnnouncementBar';
 import { OrientationGuard } from './components/OrientationGuard';
@@ -32,6 +32,7 @@ export const App: React.FC = () => {
   const [booting, setBooting] = useState(true);
   const [screen, setScreen] = useState<Screen>('lobby');
   const [room, setRoom] = useState<RoomStateSnapshot | null>(null);
+  const [activeGamePrompt, setActiveGamePrompt] = useState<{ roomCode: string; roomId: string; message?: string } | null>(null);
   const [espoirRoom, setEspoirRoom] = useState<EspoirRoomSnapshot | null>(null);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [annModalMode, setAnnModalMode] = useState<'popup' | 'center' | null>(null);
@@ -82,8 +83,10 @@ export const App: React.FC = () => {
         gameSocket.connect(token);
         loadAnnouncements(true);
       })
-      .catch(() => {
-        setToken(null);
+      .catch((err) => {
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          setToken(null);
+        }
       })
       .finally(() => setBooting(false));
   }, []);
@@ -94,6 +97,7 @@ export const App: React.FC = () => {
       if (event === 'room:state') {
         const snap = payload as RoomStateSnapshot;
         setRoom(snap);
+        setActiveGamePrompt(null);
         if (snap.settlement) {
           refreshProfile();
         }
@@ -107,8 +111,24 @@ export const App: React.FC = () => {
       } else if (event === 'espoir:left') {
         setEspoirRoom(null);
         refreshProfile();
+      } else if (event === 'room:minimized') {
+        const info = payload as { roomCode: string; roomId: string };
+        setRoom(null);
+        setActiveVfx(null);
+        showToast(`已暂回大厅（房号 ${info.roomCode} 托管进行中）`);
+      } else if (event === 'room:active_game_notice' || event === 'room:active_game_conflict') {
+        const info = payload as { roomCode: string; roomId: string; message?: string };
+        setActiveGamePrompt({
+          roomCode: info.roomCode,
+          roomId: info.roomId,
+          message: info.message || `您有正在进行的麻将对局（房号 ${info.roomCode}），是否进入回到该场游戏？`,
+        });
+      } else if (event === 'room:active_game_cleared') {
+        setActiveGamePrompt(null);
       } else if (event === 'room:left' || event === 'room:dissolved' || event === 'room:kicked') {
         setRoom(null);
+        setActiveGamePrompt(null);
+        setActiveVfx(null);
         refreshProfile();
         const reason = (payload as { reason?: string })?.reason;
         if (reason) showToast(reason);
@@ -121,10 +141,10 @@ export const App: React.FC = () => {
           soundEngine.playHu(true, `${vfx.label}，${vfx.fanTotal || ''}番！`, vfx.characterId);
         } else if (vfx.type === 'hu') {
           soundEngine.playHu(false, `${vfx.label || '和牌'}！${vfx.fanTotal ? `${vfx.fanTotal}番` : ''}`, vfx.characterId);
-        } else if (vfx.type === 'chi' || vfx.type === 'pong' || vfx.type === 'kong' || vfx.type === 'flower') {
+        } else if (vfx.type === 'chi' || vfx.type === 'pong' || vfx.type === 'kong' || vfx.type === 'flower' || vfx.type === 'ting') {
           soundEngine.playAction(vfx.type, vfx.label, vfx.characterId);
         }
-        const duration = vfx.type === 'special_cutin' ? 2900 : vfx.type === 'discard' ? 1150 : 1250;
+        const duration = vfx.type === 'special_cutin' ? 2900 : vfx.type === 'discard' ? 1150 : vfx.type === 'ting' ? 1500 : 1250;
         window.setTimeout(() => {
           setActiveVfx((cur) => (cur?.id === vfx.id ? null : cur));
         }, duration);
@@ -209,6 +229,47 @@ export const App: React.FC = () => {
 
       {user && <AnnouncementBar announcements={announcements} compact={Boolean(room && room.status === 'playing')} />}
 
+      {activeGamePrompt && !room && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 92,
+            background: 'rgba(5,6,12,0.82)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <div className="kaiji-panel" style={{ width: 390, maxWidth: '92vw', padding: 22, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ fontSize: 18, fontWeight: 900, color: '#fde047' }}>有正在进行的游戏</div>
+            <div style={{ fontSize: 13, color: '#e2e8f0', lineHeight: 1.65 }}>
+              {activeGamePrompt.message || `您有正在进行的麻将对局（房号 ${activeGamePrompt.roomCode}），是否立即进入回到该场游戏？`}
+            </div>
+            <div style={{ fontSize: 11, color: '#94a3b8' }}>
+              当前对局未结束前，无法快速开始、创建或加入其他麻将房间。
+            </div>
+            <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
+              <button
+                onClick={() => gameSocket.send('room:rejoin_active')}
+                className="kaiji-btn-primary"
+                style={{ flex: 1, padding: '10px 0', fontSize: 14 }}
+              >
+                进入游戏（房号 {activeGamePrompt.roomCode}）
+              </button>
+              <button
+                onClick={() => setActiveGamePrompt(null)}
+                className="kaiji-btn-secondary"
+                style={{ padding: '10px 16px', fontSize: 13 }}
+              >
+                暂不进入
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {!user ? (
         <LoginPage onLoggedIn={handleLoggedIn} lowPower={lowPower} />
       ) : room ? (
@@ -237,6 +298,7 @@ export const App: React.FC = () => {
               setSoundOn(!soundOn);
             }}
             onDiscard={(tile: TileCode) => gameSocket.send('game:discard', { tile })}
+            onDeclareTing={(tile: TileCode) => gameSocket.send('game:declare_ting', { tile })}
             onSelfAction={(actionType, tile) => gameSocket.send('game:self_action', { actionType, tile })}
             onClaim={(actionType: ClaimActionType, tiles?: TileCode[]) =>
               gameSocket.send('game:claim', { actionType, tiles })
@@ -244,6 +306,7 @@ export const App: React.FC = () => {
             onReadyNext={() => gameSocket.send('game:ready_next')}
             onToggleAutoManage={(enabled: boolean) => gameSocket.send('game:auto_manage', { enabled })}
             onSendChat={(text: string) => gameSocket.send('game:chat', { text })}
+            onMinimize={() => gameSocket.send('room:minimize')}
             onLeave={() => gameSocket.send('room:leave')}
           />
         )
@@ -271,6 +334,8 @@ export const App: React.FC = () => {
           room={espoirRoom}
           onCreateRoom={() => gameSocket.send('espoir:create')}
           onJoinRoom={(roomCode) => gameSocket.send('espoir:join', { roomCode })}
+          onAddBot={() => gameSocket.send('espoir:add_bot')}
+          onRemoveBot={() => gameSocket.send('espoir:remove_bot')}
           onStartGame={() => gameSocket.send('espoir:start')}
           onPlaceCard={(card: RpsCard) => gameSocket.send('espoir:place_card', { card })}
           onCheck={() => gameSocket.send('espoir:check')}

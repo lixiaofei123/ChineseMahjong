@@ -101,18 +101,27 @@ export class GameWsServer {
       conn.isAlive = true;
     });
 
-    // If user already in a room, reconnect seamlessly and send snapshot
+    // If user has an active game in progress, notify client so they can choose to re-enter (and block new rooms)
     const existingRoom = this.roomManager.getRoomForUser(payload.userId);
     if (existingRoom) {
-      const profile = buildUserProfile(payload.userId);
-      if (profile) {
-        existingRoom.joinPlayer({
-          id: profile.id,
-          nickname: profile.nickname,
-          characterId: profile.equippedCharacter,
-          avatarFrame: profile.equippedAvatarFrame,
-          coins: profile.coins,
+      if (existingRoom.status === 'playing' || existingRoom.status === 'round_end') {
+        this.sendRaw(ws, 'room:active_game_notice', {
+          roomCode: existingRoom.roomCode,
+          roomId: existingRoom.roomId,
+          handNumber: existingRoom.handNumber,
+          totalHands: existingRoom.totalHands,
         });
+      } else {
+        const profile = buildUserProfile(payload.userId);
+        if (profile) {
+          existingRoom.joinPlayer({
+            id: profile.id,
+            nickname: profile.nickname,
+            characterId: profile.equippedCharacter,
+            avatarFrame: profile.equippedAvatarFrame,
+            coins: profile.coins,
+          });
+        }
       }
     }
 
@@ -157,19 +166,75 @@ export class GameWsServer {
     switch (event) {
       case 'room:create': {
         const res = this.roomManager.createRoom(playerInfo, payload.rules as Partial<RoomRules> | undefined);
-        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        if (!res.ok) {
+          if (res.activeRoomCode) {
+            this.sendRaw(conn.ws, 'room:active_game_conflict', {
+              roomCode: res.activeRoomCode,
+              roomId: res.activeRoomId,
+              message: '您有正在进行的麻将游戏，是否进入回到该场对局？',
+            });
+          } else {
+            this.sendRaw(conn.ws, 'error', { message: res.error });
+          }
+        }
         break;
       }
       case 'room:quick_match': {
         const diff = (payload.difficulty as AiDifficulty) || 'intermediate';
         const res = this.roomManager.quickMatch(playerInfo, diff);
-        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        if (!res.ok) {
+          if (res.activeRoomCode) {
+            this.sendRaw(conn.ws, 'room:active_game_conflict', {
+              roomCode: res.activeRoomCode,
+              roomId: res.activeRoomId,
+              message: '您有正在进行的麻将游戏，是否进入回到该场对局？',
+            });
+          } else {
+            this.sendRaw(conn.ws, 'error', { message: res.error });
+          }
+        }
         break;
       }
       case 'room:join': {
         const code = String(payload.roomCode || '');
         const res = this.roomManager.joinByCode(playerInfo, code);
-        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        if (!res.ok) {
+          if (res.activeRoomCode) {
+            this.sendRaw(conn.ws, 'room:active_game_conflict', {
+              roomCode: res.activeRoomCode,
+              roomId: res.activeRoomId,
+              message: '您有正在进行的麻将游戏，是否进入回到该场对局？',
+            });
+          } else {
+            this.sendRaw(conn.ws, 'error', { message: res.error });
+          }
+        }
+        break;
+      }
+      case 'room:rejoin_active': {
+        const active = this.roomManager.getActiveGameForUser(userId);
+        if (!active) {
+          this.sendRaw(conn.ws, 'error', { message: '原对局已结束或已解散' });
+          this.sendRaw(conn.ws, 'room:active_game_cleared', { ok: true });
+          break;
+        }
+        active.setAutoManage(userId, false);
+        active.joinPlayer(playerInfo);
+        break;
+      }
+      case 'room:minimize': {
+        const active = this.roomManager.getActiveGameForUser(userId);
+        if (active) {
+          active.setAutoManage(userId, true);
+          this.sendRaw(conn.ws, 'room:minimized', {
+            roomCode: active.roomCode,
+            roomId: active.roomId,
+            handNumber: active.handNumber,
+            totalHands: active.totalHands,
+          });
+        } else {
+          this.sendRaw(conn.ws, 'room:left', { ok: true });
+        }
         break;
       }
       case 'room:leave': {
@@ -218,6 +283,14 @@ export class GameWsServer {
         if (!room) return;
         const seat = room.findSeatByUserId(userId);
         const res = room.performDiscard(seat, payload.tile as TileCode);
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'game:declare_ting': {
+        const room = this.roomManager.getRoomForUser(userId);
+        if (!room) return;
+        const seat = room.findSeatByUserId(userId);
+        const res = room.declareTing(seat, payload.tile as TileCode);
         if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
         break;
       }
@@ -295,6 +368,20 @@ export class GameWsServer {
           },
           String(payload.roomCode || '')
         );
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'espoir:add_bot': {
+        const er = this.espoirManager.getRoomForUser(userId);
+        if (!er) return;
+        const res = er.addBot(userId);
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'espoir:remove_bot': {
+        const er = this.espoirManager.getRoomForUser(userId);
+        if (!er) return;
+        const res = er.removeBot(userId);
         if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
         break;
       }

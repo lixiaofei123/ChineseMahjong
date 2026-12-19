@@ -20,7 +20,7 @@ export const TableVfxOverlay: React.FC<TableVfxOverlayProps> = ({ activeVfx, low
     const w = (canvas.width = window.innerWidth);
     const h = (canvas.height = window.innerHeight);
     const charDef = CHARACTER_MAP[activeVfx.characterId] || CHARACTER_MAP.kaiji;
-    const isBig = activeVfx.type === 'special_cutin' || activeVfx.type === 'hu' || activeVfx.type === 'kong';
+    const isBig = activeVfx.type === 'special_cutin' || activeVfx.type === 'hu' || activeVfx.type === 'kong' || activeVfx.type === 'ting';
     const count = isBig ? 64 : 22;
 
     interface BurstParticle {

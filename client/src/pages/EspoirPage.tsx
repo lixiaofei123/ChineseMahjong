@@ -6,13 +6,15 @@ import {
   UserProfile,
 } from '@guobiao/shared';
 import { soundEngine } from '../audio/soundEngine';
-import { ArrowLeft, CheckCircle2, Coins, Copy, Play, ShieldAlert, Star } from 'lucide-react';
+import { ArrowLeft, Bot, CheckCircle2, Coins, Copy, Play, ShieldAlert, Star, X } from 'lucide-react';
 
 interface EspoirPageProps {
   user: UserProfile;
   room: EspoirRoomSnapshot | null;
   onCreateRoom: () => void;
   onJoinRoom: (roomCode: string) => void;
+  onAddBot: () => void;
+  onRemoveBot: () => void;
   onStartGame: () => void;
   onPlaceCard: (card: RpsCard) => void;
   onCheck: () => void;
@@ -31,6 +33,8 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
   room,
   onCreateRoom,
   onJoinRoom,
+  onAddBot,
+  onRemoveBot,
   onStartGame,
   onPlaceCard,
   onCheck,
@@ -205,11 +209,29 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
                               {p.nickname} {idx === room.hostSeat ? '(房主)' : ''}
                             </div>
                             <div style={{ fontSize: 11, color: '#fbbf24' }}>{p.coins.toLocaleString()} 金币</div>
+                            {isHost && p.isBot && (
+                              <button
+                                onClick={onRemoveBot}
+                                className="kaiji-btn-secondary"
+                                style={{ padding: '3px 8px', fontSize: 11, display: 'flex', alignItems: 'center', gap: 3, color: '#fca5a5' }}
+                              >
+                                <X size={12} /> 移除 AI
+                              </button>
+                            )}
                           </>
                         ) : (
                           <>
-                            <div style={{ fontSize: 28, color: '#64748b', fontWeight: 900 }}>?</div>
-                            <div style={{ fontSize: 12, color: '#94a3b8' }}>等待对手登船…</div>
+                            <div style={{ fontSize: 26, color: '#64748b', fontWeight: 900 }}>?</div>
+                            <div style={{ fontSize: 11, color: '#94a3b8' }}>等待对手登船…</div>
+                            {isHost && (
+                              <button
+                                onClick={onAddBot}
+                                className="kaiji-btn-primary"
+                                style={{ padding: '5px 12px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4, marginTop: 2 }}
+                              >
+                                <Bot size={14} /> 加入 AI 对手
+                              </button>
+                            )}
                           </>
                         )}
                       </div>

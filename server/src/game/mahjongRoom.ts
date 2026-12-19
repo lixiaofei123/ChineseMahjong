@@ -19,6 +19,7 @@ import {
   Wind,
   createFullDeck,
   evaluateMcrHand,
+  findWaitingTiles,
   getRank,
   getSuit,
   isFlower,
@@ -42,6 +43,7 @@ export interface SeatInternal {
   ready: boolean;
   connected: boolean;
   isAutoManaged: boolean;
+  isTing: boolean;
   wind: Wind;
   hand: TileCode[];
   melds: Meld[];
@@ -126,6 +128,7 @@ export class MahjongRoom {
       ready: false,
       connected: false,
       isAutoManaged: false,
+      isTing: false,
       wind: seatIndex as Wind,
       hand: [],
       melds: [],
@@ -302,12 +305,17 @@ export class MahjongRoom {
       return true;
     }
 
-    // Mid-game leave -> mark disconnected + immediately enable AI takeover so the table doesn't stall
+    // Mid-game explicit exit -> convert seat to AI bot so human count decrements cleanly
+    seat.userId = null;
+    seat.isBot = true;
+    seat.aiDifficulty = 'intermediate';
     seat.connected = false;
     seat.isAutoManaged = true;
     this.migrateHostIfNeeded(idx);
-    this.syncAll();
-    this.scheduleCurrentTurnActionIfBotOrAuto();
+    if (this.getHumanCount() > 0) {
+      this.syncAll();
+      this.scheduleCurrentTurnActionIfBotOrAuto();
+    }
     return true;
   }
 
@@ -391,6 +399,7 @@ export class MahjongRoom {
       s.discards = [];
       s.flowers = [];
       s.lastDrawn = null;
+      s.isTing = false;
       s.ready = false;
       // Refresh real player coins from DB
       if (s.userId) {
@@ -504,8 +513,8 @@ export class MahjongRoom {
       });
     }
 
-    // 2. Concealed Kong (暗杠): 4 identical tiles in hand and wall > 0
-    if (this.wall.length > 0) {
+    // 2. Concealed Kong (暗杠): 4 identical tiles in hand and wall > 0 (disabled if Ting locked)
+    if (this.wall.length > 0 && !seat.isTing) {
       const freq = new Map<TileCode, number>();
       for (const t of seat.hand) freq.set(t, (freq.get(t) || 0) + 1);
       for (const [t, c] of freq.entries()) {
@@ -525,6 +534,48 @@ export class MahjongRoom {
     return actions;
   }
 
+  private getTingDiscardTiles(seatIndex: number): TileCode[] {
+    if (this.status !== 'playing' || this.currentTurnSeat !== seatIndex) return [];
+    if (this.pendingClaimsBySeat.size > 0 || this.pendingRobbingKong) return [];
+    const seat = this.seats[seatIndex];
+    if (seat.isTing || seat.hand.length + seat.melds.length * 3 !== 14) return [];
+
+    const unique = Array.from(new Set(seat.hand));
+    const result: TileCode[] = [];
+    for (const candidate of unique) {
+      const idx = seat.hand.indexOf(candidate);
+      const afterHand = [...seat.hand.slice(0, idx), ...seat.hand.slice(idx + 1)];
+      const waits = findWaitingTiles(afterHand, seat.melds);
+      if (waits.length > 0) {
+        result.push(candidate);
+      }
+    }
+    return result;
+  }
+
+  public declareTing(seatIndex: number, tile: TileCode): { ok: boolean; error?: string } {
+    if (this.status !== 'playing' || this.currentTurnSeat !== seatIndex) {
+      return { ok: false, error: '当前不是你的回合' };
+    }
+    const seat = this.seats[seatIndex];
+    if (seat.isTing) return { ok: false, error: '你已经处于听牌状态' };
+    const validTings = this.getTingDiscardTiles(seatIndex);
+    if (!validTings.includes(tile)) {
+      return { ok: false, error: '打出该牌后无法听牌' };
+    }
+    seat.isTing = true;
+    this.emitVfx({
+      id: uuidv4(),
+      type: 'ting',
+      seatIndex,
+      nickname: seat.nickname,
+      characterId: seat.characterId,
+      tile,
+      label: '听牌',
+    });
+    return this.performDiscard(seatIndex, tile, true);
+  }
+
   private beginTurn(seatIndex: number): void {
     this.clearTurnTimers();
     this.currentTurnSeat = seatIndex;
@@ -533,6 +584,19 @@ export class MahjongRoom {
     this.syncAll();
 
     const seat = this.seats[seatIndex];
+    if (!seat.isBot && !seat.isAutoManaged && seat.isTing) {
+      const selfActs = this.getSelfActions(seatIndex);
+      const canSelfHu = selfActs.some((a) => a.type === 'hu');
+      if (!canSelfHu && seat.lastDrawn && seat.hand.includes(seat.lastDrawn)) {
+        const autoTile = seat.lastDrawn;
+        this.botTimer = setTimeout(() => {
+          if (this.status === 'playing' && this.currentTurnSeat === seatIndex && seat.isTing) {
+            this.performDiscard(seatIndex, autoTile, true);
+          }
+        }, 1300);
+        return;
+      }
+    }
     if (seat.isBot || seat.isAutoManaged) {
       this.botTimer = setTimeout(() => this.executeBotTurn(seatIndex), seat.isBot ? 3800 : 1800);
     } else {
@@ -581,6 +645,19 @@ export class MahjongRoom {
     if (kong && (seat.aiDifficulty !== 'beginner' || Math.random() < 0.7)) {
       this.performSelfAction(seatIndex, kong.type, kong.tile);
       return;
+    }
+
+    // 2.5. AI Ting logic: if already isTing, must discard lastDrawn; else auto-declare Ting if valid Tenpai!
+    if (seat.isTing && seat.lastDrawn && seat.hand.includes(seat.lastDrawn)) {
+      this.performDiscard(seatIndex, seat.lastDrawn, true);
+      return;
+    }
+    if (!seat.isTing) {
+      const tingCandidates = this.getTingDiscardTiles(seatIndex);
+      if (tingCandidates.length > 0) {
+        this.declareTing(seatIndex, tingCandidates[0]);
+        return;
+      }
     }
 
     // 3. Choose discard via AI engine
@@ -718,7 +795,7 @@ export class MahjongRoom {
     }
   }
 
-  public performDiscard(seatIndex: number, tile: TileCode): { ok: boolean; error?: string } {
+  public performDiscard(seatIndex: number, tile: TileCode, allowTingDiscard = false): { ok: boolean; error?: string } {
     if (this.status !== 'playing' || this.currentTurnSeat !== seatIndex) {
       return { ok: false, error: '当前不是你的出牌回合' };
     }
@@ -726,6 +803,9 @@ export class MahjongRoom {
       return { ok: false, error: '正在等待其他玩家响应吃碰杠胡' };
     }
     const seat = this.seats[seatIndex];
+    if (seat.isTing && !allowTingDiscard && seat.lastDrawn && tile !== seat.lastDrawn) {
+      return { ok: false, error: '已听牌锁定，不能换牌，只能打出刚摸到的牌或和牌' };
+    }
     const idx = seat.hand.indexOf(tile);
     if (idx === -1) return { ok: false, error: '手牌中没有这张牌' };
 
@@ -814,6 +894,13 @@ export class MahjongRoom {
         });
       }
 
+      if (seat.isTing) {
+        if (opts.length > 0) {
+          opts.push({ type: 'pass' });
+          map.set(i, opts);
+        }
+        continue;
+      }
       const copiesInHand = seat.hand.filter((t) => t === tile).length;
       // 2. Exposed Kong (明杠)
       if (copiesInHand >= 3 && this.wall.length > 0) {
@@ -1105,7 +1192,13 @@ export class MahjongRoom {
       this.rules.minFan
     );
 
-    const totalFan = Math.max(evalRes.totalFan, this.rules.minFan);
+    const finalFans = [...evalRes.fans];
+    let tingBonus = 0;
+    if (winner.isTing) {
+      finalFans.push({ id: 'declared_ting', name: '报听', points: 1, count: 1 });
+      tingBonus = 1;
+    }
+    const totalFan = Math.max(evalRes.totalFan, this.rules.minFan) + tingBonus;
     const basePoints = 8; // 国标基础分 8 分
     const scoreDeltas = [0, 0, 0, 0];
 
@@ -1191,7 +1284,7 @@ export class MahjongRoom {
       winnerSeat,
       winType,
       totalFan,
-      fans: evalRes.fans,
+      fans: finalFans,
       coinDeltas,
       scoreDeltas,
     });
@@ -1238,7 +1331,7 @@ export class MahjongRoom {
       winnerHand: sortTiles(winner.hand),
       winnerMelds: winner.melds,
       winnerFlowers: winner.flowers,
-      fans: evalRes.fans,
+      fans: finalFans,
       totalFan,
       specialCutIn: evalRes.specialCutIn,
       coinDeltas,
@@ -1397,6 +1490,7 @@ export class MahjongRoom {
         wind: s.wind,
         connected: s.connected,
         isAutoManaged: s.isAutoManaged,
+        isTing: s.isTing,
         handCount: s.hand.length,
         hand: isSelf ? [...s.hand] : undefined,
         melds: s.melds.map((m) => ({
@@ -1428,6 +1522,7 @@ export class MahjongRoom {
       mySeat: viewerSeat,
       pendingClaims: this.pendingClaimsBySeat.get(viewerSeat) || [],
       selfActions: this.getSelfActions(viewerSeat),
+      tingDiscardTiles: this.getTingDiscardTiles(viewerSeat),
       settlement: this.settlement,
     };
   }

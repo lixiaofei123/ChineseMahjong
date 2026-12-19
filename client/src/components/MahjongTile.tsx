@@ -6,8 +6,11 @@ interface MahjongTileProps {
   faceDown?: boolean;
   backStyle?: string;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+  responsiveHand?: boolean;
   selected?: boolean;
   highlight?: boolean;
+  recommended?: boolean;
+  dimmed?: boolean;
   onClick?: () => void;
   onTouchStart?: (e: React.TouchEvent) => void;
   onTouchEnd?: (e: React.TouchEvent) => void;
@@ -153,7 +156,6 @@ function renderBambooSuit(rank: number) {
 
   switch (rank) {
     case 1:
-      // Traditional stylized Emerald & Vermilion Sparrow (幺鸡)
       return (
         <g>
           <ellipse cx="22" cy="31" rx="8.5" ry="11" fill={g} />
@@ -253,8 +255,11 @@ export const MahjongTile: React.FC<MahjongTileProps> = ({
   faceDown = false,
   backStyle = 'back_jade_classic',
   size = 'md',
+  responsiveHand = false,
   selected = false,
   highlight = false,
+  recommended = false,
+  dimmed = false,
   onClick,
   onTouchStart,
   onTouchEnd,
@@ -351,7 +356,6 @@ export const MahjongTile: React.FC<MahjongTileProps> = ({
           </text>
         );
       }
-      // Ornate traditional White Dragon (白板) frame
       return (
         <g>
           <rect x="8" y="9" width="28" height="36" rx="3" fill="none" stroke="#1e3a8a" strokeWidth="2.6" />
@@ -359,7 +363,6 @@ export const MahjongTile: React.FC<MahjongTileProps> = ({
         </g>
       );
     }
-    // Flower H1..H8
     const isSeason = rank <= 4;
     return (
       <g>
@@ -382,25 +385,71 @@ export const MahjongTile: React.FC<MahjongTileProps> = ({
     );
   };
 
+  const filterStyle = selected
+    ? 'drop-shadow(0 0 12px rgba(251, 191, 36, 0.98))'
+    : highlight
+      ? 'drop-shadow(0 0 9px rgba(225, 29, 72, 0.95))'
+      : recommended
+        ? 'drop-shadow(0 0 8px rgba(56, 189, 248, 0.92))'
+        : 'drop-shadow(0 3px 4px rgba(0, 0, 0, 0.6))';
+
+  const strokeColor = selected ? '#fbbf24' : highlight ? '#e11d48' : recommended ? '#38bdf8' : '#d6cbb5';
+
   return (
     <div
       onClick={onClick}
       onTouchStart={onTouchStart}
       onTouchEnd={onTouchEnd}
       style={{
+        position: 'relative',
         display: 'inline-block',
         flexShrink: 0,
         cursor: onClick ? 'pointer' : 'default',
-        transform: selected ? 'translateY(-14px) scale(1.06)' : 'translateY(0)',
+        transform: selected ? 'translateY(-14px) scale(1.05)' : 'translateY(0)',
         transition: 'transform 0.14s cubic-bezier(0.22, 1, 0.36, 1)',
-        filter: selected
-          ? 'drop-shadow(0 0 12px rgba(251, 191, 36, 0.95))'
-          : highlight
-            ? 'drop-shadow(0 0 9px rgba(225, 29, 72, 0.95))'
-            : 'drop-shadow(0 3px 4px rgba(0, 0, 0, 0.6))',
+        opacity: dimmed ? 0.68 : 1,
+        filter: filterStyle,
       }}
     >
-      <svg width={w} height={h} viewBox="0 0 44 62" style={{ display: 'block' }}>
+      {/* Recommended discard subtle glowing indicator */}
+      {recommended && !selected && (
+        <div
+          style={{
+            position: 'absolute',
+            top: -8,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            background: 'linear-gradient(135deg, #0284c7, #06b6d4)',
+            color: '#fff',
+            fontSize: 8,
+            fontWeight: 900,
+            lineHeight: 1,
+            padding: '2px 4px',
+            borderRadius: 4,
+            border: '1px solid #bae6fd',
+            boxShadow: '0 0 8px rgba(56,189,248,0.9)',
+            pointerEvents: 'none',
+            zIndex: 4,
+          }}
+        >
+          荐
+        </div>
+      )}
+      <svg
+        width={responsiveHand ? undefined : w}
+        height={responsiveHand ? undefined : h}
+        viewBox="0 0 44 62"
+        style={
+          responsiveHand
+            ? {
+                display: 'block',
+                width: 'clamp(26px, calc((100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - 180px) / 14.8), 46px)',
+                height: 'auto',
+                aspectRatio: '44 / 62',
+              }
+            : { display: 'block' }
+        }
+      >
         <defs>
           <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#ffffff" />
@@ -408,10 +457,8 @@ export const MahjongTile: React.FC<MahjongTileProps> = ({
             <stop offset="100%" stopColor="#ece2cc" />
           </linearGradient>
         </defs>
-        {/* 3D Jade/Gold/Crimson tile base thickness */}
         <rect x="1" y="6" width="42" height="55" rx="6" fill={bBot} />
         <rect x="1" y="4" width="42" height="54" rx="6" fill={bTop} />
-        {/* Sculpted ivory front face */}
         <rect
           x="1.5"
           y="1.5"
@@ -419,10 +466,9 @@ export const MahjongTile: React.FC<MahjongTileProps> = ({
           height="52"
           rx="5.5"
           fill={`url(#${gradId})`}
-          stroke={selected ? '#fbbf24' : highlight ? '#e11d48' : '#d6cbb5'}
-          strokeWidth={selected || highlight ? '2.2' : '1.2'}
+          stroke={strokeColor}
+          strokeWidth={selected || highlight || recommended ? '2.2' : '1.2'}
         />
-        {/* Crisp inner bevel specular rim */}
         <rect x="3.5" y="3.5" width="37" height="48" rx="4" fill="none" stroke="#ffffff" strokeOpacity="0.85" strokeWidth="1" />
         {renderFace()}
       </svg>

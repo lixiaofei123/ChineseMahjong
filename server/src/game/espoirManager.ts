@@ -1,5 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
 import {
+  CHARACTERS,
   CharacterId,
   EspoirPlayerPublicState,
   EspoirRoomSnapshot,
@@ -19,6 +20,7 @@ interface EspoirSeatInternal {
   userId: string;
   nickname: string;
   characterId: CharacterId;
+  isBot: boolean;
   coins: number;
   stars: number;
   connected: boolean;
@@ -54,16 +56,33 @@ export class EspoirRoom {
   public lastRoundResult: EspoirRoundResult | null = null;
   public settlement: EspoirSettlement | null = null;
   private revealTimer: NodeJS.Timeout | null = null;
+  private botTimer: NodeJS.Timeout | null = null;
+  private botCheckTimer: NodeJS.Timeout | null = null;
 
   constructor(
     public readonly roomCode: string,
     private broadcaster: EspoirBroadcaster
   ) {}
 
+  private clearBotTimers(): void {
+    if (this.botTimer) {
+      clearTimeout(this.botTimer);
+      this.botTimer = null;
+    }
+    if (this.botCheckTimer) {
+      clearTimeout(this.botCheckTimer);
+      this.botCheckTimer = null;
+    }
+  }
+
   public findSeat(userId: string): number {
     if (this.seats[0]?.userId === userId) return 0;
     if (this.seats[1]?.userId === userId) return 1;
     return -1;
+  }
+
+  public hasHuman(): boolean {
+    return Boolean((this.seats[0] && !this.seats[0].isBot) || (this.seats[1] && !this.seats[1].isBot));
   }
 
   public join(user: {
@@ -100,6 +119,7 @@ export class EspoirRoom {
       userId: user.id,
       nickname: user.nickname,
       characterId: user.characterId,
+      isBot: false,
       coins: user.coins,
       stars: INITIAL_STARS,
       connected: true,
@@ -113,6 +133,48 @@ export class EspoirRoom {
     return { ok: true };
   }
 
+  public addBot(requesterId: string): { ok: boolean; error?: string } {
+    const reqIdx = this.findSeat(requesterId);
+    if (reqIdx !== this.hostSeat) return { ok: false, error: '只有房主可以添加 AI 对手' };
+    if (this.status !== 'waiting') return { ok: false, error: '对决已开始，无法添加 AI' };
+
+    const slot: 0 | 1 | null = !this.seats[0] ? 0 : !this.seats[1] ? 1 : null;
+    if (slot === null) return { ok: false, error: '房间已满，无需添加 AI' };
+
+    const hostChar = this.seats[this.hostSeat]?.characterId;
+    const candidateChars = CHARACTERS.filter((c) => c.id !== hostChar);
+    const chosen = candidateChars[Math.floor(Math.random() * candidateChars.length)] || CHARACTERS[1];
+
+    this.seats[slot] = {
+      seatIndex: slot,
+      userId: `espoir-bot-${uuidv4().slice(0, 8)}`,
+      nickname: `${chosen.name} (AI)`,
+      characterId: chosen.id,
+      isBot: true,
+      coins: 20000,
+      stars: INITIAL_STARS,
+      connected: true,
+      publicCounts: { rock: 4, scissors: 4, paper: 4 },
+      placedCard: null,
+      checked: false,
+      lastRevealedCard: null,
+    };
+    this.syncAll();
+    return { ok: true };
+  }
+
+  public removeBot(requesterId: string): { ok: boolean; error?: string } {
+    const reqIdx = this.findSeat(requesterId);
+    if (reqIdx !== this.hostSeat) return { ok: false, error: '只有房主可以移除 AI 对手' };
+    if (this.status !== 'waiting') return { ok: false, error: '对决已开始，无法移除 AI' };
+
+    const other: 0 | 1 = this.hostSeat === 0 ? 1 : 0;
+    if (!this.seats[other]?.isBot) return { ok: false, error: '当前对手不是 AI' };
+    this.seats[other] = null;
+    this.syncAll();
+    return { ok: true };
+  }
+
   public startGame(requesterId: string): { ok: boolean; error?: string } {
     const seatIdx = this.findSeat(requesterId);
     if (seatIdx !== this.hostSeat) return { ok: false, error: '只有房主可以开始对决' };
@@ -121,39 +183,67 @@ export class EspoirRoom {
     }
     const p0 = this.seats[0];
     const p1 = this.seats[1];
-    if (!p0 || !p1) return { ok: false, error: '希望之船需要 2 名玩家到齐才能开局' };
+    if (!p0 || !p1) return { ok: false, error: '希望之船需要 2 名玩家到齐才能开局（可添加 AI 对手）' };
 
-    // Verify latest DB coins >= 3000 for BOTH players
-    const r0 = queryOne<{ coins: number }>('SELECT coins FROM users WHERE id = ?', [p0.userId]);
-    const r1 = queryOne<{ coins: number }>('SELECT coins FROM users WHERE id = ?', [p1.userId]);
-    if (!r0 || r0.coins < ENTRY_FEE_COINS) {
-      return { ok: false, error: `${p0.nickname} 金币不足 ${ENTRY_FEE_COINS}，无法开局` };
-    }
-    if (!r1 || r1.coins < ENTRY_FEE_COINS) {
-      return { ok: false, error: `${p1.nickname} 金币不足 ${ENTRY_FEE_COINS}，无法开局` };
+    // Verify latest DB coins >= 3000 for all human players
+    for (const p of [p0, p1]) {
+      if (!p.isBot) {
+        const row = queryOne<{ coins: number }>('SELECT coins FROM users WHERE id = ?', [p.userId]);
+        if (!row || row.coins < ENTRY_FEE_COINS) {
+          return { ok: false, error: `${p.nickname} 金币不足 ${ENTRY_FEE_COINS}，无法开局` };
+        }
+        p.coins = row.coins;
+      } else {
+        p.coins = Math.max(20000, p.coins);
+      }
     }
 
     // Deduct 3,000 coins from each player -> exchange for 3 stars
-    p0.coins = r0.coins - ENTRY_FEE_COINS;
-    p1.coins = r1.coins - ENTRY_FEE_COINS;
-    runSql('UPDATE users SET coins = ? WHERE id = ?', [p0.coins, p0.userId], false);
-    runSql('UPDATE users SET coins = ? WHERE id = ?', [p1.coins, p1.userId], false);
-    saveDb();
-
     for (const p of [p0, p1]) {
+      p.coins -= ENTRY_FEE_COINS;
+      if (!p.isBot) {
+        runSql('UPDATE users SET coins = ? WHERE id = ?', [p.coins, p.userId], false);
+      }
       p.stars = INITIAL_STARS;
       p.publicCounts = { rock: 4, scissors: 4, paper: 4 };
       p.placedCard = null;
       p.checked = false;
       p.lastRevealedCard = null;
     }
+    saveDb();
 
+    this.clearBotTimers();
     this.status = 'playing';
     this.roundNumber = 1;
     this.lastRoundResult = null;
     this.settlement = null;
     this.syncAll();
+    this.scheduleBotMoveIfNeeded();
     return { ok: true };
+  }
+
+  private scheduleBotMoveIfNeeded(): void {
+    this.clearBotTimers();
+    if (this.status !== 'playing') return;
+    const bot = this.seats.find((s) => s && s.isBot && !s.checked);
+    if (!bot) return;
+
+    const available: RpsCard[] = [];
+    (['rock', 'scissors', 'paper'] as RpsCard[]).forEach((c) => {
+      for (let i = 0; i < bot.publicCounts[c]; i++) available.push(c);
+    });
+    if (available.length === 0) return;
+
+    const chosen = available[Math.floor(Math.random() * available.length)];
+    const thinkMs = 800 + Math.floor(Math.random() * 800);
+    this.botTimer = setTimeout(() => {
+      if (this.status !== 'playing' || bot.checked) return;
+      this.placeCard(bot.userId, chosen);
+      this.botCheckTimer = setTimeout(() => {
+        if (this.status !== 'playing' || bot.checked) return;
+        this.checkLock(bot.userId);
+      }, 650);
+    }, thinkMs);
   }
 
   public placeCard(userId: string, card: RpsCard): { ok: boolean; error?: string } {
@@ -190,6 +280,7 @@ export class EspoirRoom {
   }
 
   private revealBoth(): void {
+    this.clearBotTimers();
     const p0 = this.seats[0]!;
     const p1 = this.seats[1]!;
     const c0 = p0.placedCard!;
@@ -227,7 +318,7 @@ export class EspoirRoom {
     if (this.revealTimer) clearTimeout(this.revealTimer);
     this.revealTimer = setTimeout(() => {
       this.advanceAfterReveal();
-    }, 2600);
+    }, 2400);
   }
 
   private advanceAfterReveal(): void {
@@ -257,6 +348,7 @@ export class EspoirRoom {
     this.roundNumber += 1;
     this.status = 'playing';
     this.syncAll();
+    this.scheduleBotMoveIfNeeded();
   }
 
   /**
@@ -272,13 +364,14 @@ export class EspoirRoom {
       this.seats[idx as 0 | 1] = null;
       if (this.hostSeat === idx) {
         const other = idx === 0 ? 1 : 0;
-        if (this.seats[other]) this.hostSeat = other as 0 | 1;
+        if (this.seats[other] && !this.seats[other]!.isBot) this.hostSeat = other as 0 | 1;
       }
       this.syncAll();
       return true;
     }
 
     // Mid-game exit/disconnect -> instant forfeit!
+    this.clearBotTimers();
     if (this.revealTimer) {
       clearTimeout(this.revealTimer);
       this.revealTimer = null;
@@ -290,7 +383,6 @@ export class EspoirRoom {
     const stayer = this.seats[stayerIdx]!;
 
     leaver.connected = false;
-    // Transfer ALL remaining stars of the fleeing player to the staying player!
     stayer.stars += leaver.stars;
     leaver.stars = 0;
 
@@ -302,22 +394,28 @@ export class EspoirRoom {
     reason: 'stars_depleted' | 'cards_exhausted' | 'forfeit',
     forfeitSeat?: 0 | 1
   ): void {
+    this.clearBotTimers();
     const p0 = this.seats[0]!;
     const p1 = this.seats[1]!;
 
     const pay0 = p0.stars * STAR_CASHOUT_COINS;
     const pay1 = p1.stars * STAR_CASHOUT_COINS;
 
-    const r0 = queryOne<{ coins: number }>('SELECT coins FROM users WHERE id = ?', [p0.userId]);
-    const r1 = queryOne<{ coins: number }>('SELECT coins FROM users WHERE id = ?', [p1.userId]);
+    const finalCoins: [number, number] = [p0.coins + pay0, p1.coins + pay1];
 
-    const finalCoins0 = (r0 ? r0.coins : p0.coins) + pay0;
-    const finalCoins1 = (r1 ? r1.coins : p1.coins) + pay1;
-    p0.coins = finalCoins0;
-    p1.coins = finalCoins1;
-
-    runSql('UPDATE users SET coins = ? WHERE id = ?', [finalCoins0, p0.userId], false);
-    runSql('UPDATE users SET coins = ? WHERE id = ?', [finalCoins1, p1.userId], false);
+    [p0, p1].forEach((p, idx) => {
+      const pay = idx === 0 ? pay0 : pay1;
+      if (!p.isBot) {
+        const row = queryOne<{ coins: number }>('SELECT coins FROM users WHERE id = ?', [p.userId]);
+        const updated = (row ? row.coins : p.coins) + pay;
+        p.coins = updated;
+        finalCoins[idx as 0 | 1] = updated;
+        runSql('UPDATE users SET coins = ? WHERE id = ?', [updated, p.userId], false);
+      } else {
+        p.coins += pay;
+        finalCoins[idx as 0 | 1] = p.coins;
+      }
+    });
     saveDb();
 
     const winnerSeat: 0 | 1 | null =
@@ -330,7 +428,7 @@ export class EspoirRoom {
       forfeitSeat,
       finalStars: [p0.stars, p1.stars],
       coinPayouts: [pay0, pay1],
-      finalCoins: [finalCoins0, finalCoins1],
+      finalCoins,
       totalRounds: this.roundNumber,
     };
 
@@ -338,14 +436,13 @@ export class EspoirRoom {
   }
 
   public isEmpty(): boolean {
-    return !this.seats[0] && !this.seats[1];
+    return !this.hasHuman();
   }
 
   public getSnapshotForSeat(viewerSeat: number): EspoirRoomSnapshot {
     const p0 = this.seats[0];
     const p1 = this.seats[1];
 
-    // Top-center LED scoreboard: strictly sum of publicCounts (ONLY updated after both reveal!)
     const totalRemainingBoard: RpsCounts = {
       rock: (p0?.publicCounts.rock || 0) + (p1?.publicCounts.rock || 0),
       scissors: (p0?.publicCounts.scissors || 0) + (p1?.publicCounts.scissors || 0),
@@ -355,9 +452,6 @@ export class EspoirRoom {
     const mapSeat = (s: EspoirSeatInternal | null): EspoirPlayerPublicState | null => {
       if (!s) return null;
       const isSelf = s.seatIndex === viewerSeat;
-      // STRICT RULE:
-      // - Self: immediately subtract placedCard while playing (and restore when swapped!)
-      // - Opponent: strictly publicCounts (only updated after both reveal!)
       const displayedCounts: RpsCounts = { ...s.publicCounts };
       if (isSelf && this.status === 'playing' && s.placedCard) {
         displayedCounts[s.placedCard] = Math.max(0, displayedCounts[s.placedCard] - 1);
@@ -368,6 +462,7 @@ export class EspoirRoom {
         userId: s.userId,
         nickname: s.nickname,
         characterId: s.characterId,
+        isBot: s.isBot,
         coins: s.coins,
         stars: s.stars,
         connected: s.connected,
@@ -395,13 +490,14 @@ export class EspoirRoom {
 
   public syncAll(): void {
     for (const s of this.seats) {
-      if (s && s.connected) {
+      if (s && !s.isBot && s.connected) {
         this.broadcaster.sendToUser(s.userId, 'espoir:state', this.getSnapshotForSeat(s.seatIndex));
       }
     }
   }
 
   public destroy(): void {
+    this.clearBotTimers();
     if (this.revealTimer) clearTimeout(this.revealTimer);
   }
 }
