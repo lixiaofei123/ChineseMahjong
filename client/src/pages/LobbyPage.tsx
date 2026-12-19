@@ -9,6 +9,7 @@ import {
 } from '@guobiao/shared';
 import { LiveKaijiScene } from '../components/LiveKaijiScene';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { useIsTablet } from '../hooks/useIsTablet';
 import {
   Award,
   BookOpen,
@@ -83,6 +84,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
   const [joinOpen, setJoinOpen] = useState(false);
   const [roomCode, setRoomCode] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const isTablet = useIsTablet();
   const [checkinMsg, setCheckinMsg] = useState('');
   const [confirmState, setConfirmState] = useState<{
     title: string;
@@ -270,7 +272,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
             paddingRight: '3%',
           }}
         >
-          <div style={{ width: '100%', maxWidth: 440, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ width: '100%', maxWidth: isTablet ? 560 : 440, display: 'flex', flexDirection: 'column', gap: isTablet ? 18 : 12, transform: isTablet ? 'scale(1.08)' : undefined, transformOrigin: 'right center' }}>
             {/* 1. 快速开局 — Slanted Crimson-Gold Hero Card with Mahjong Tile & Lightning SVG */}
             <button
               onClick={onQuickMatch}
