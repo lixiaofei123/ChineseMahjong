@@ -228,16 +228,26 @@ playerRouter.get('/shop', (req: AuthedRequest, res) => {
   const ownedChars = new Set(profile?.unlockedCharacters || []);
   const ownedCos = new Set(profile?.unlockedCosmetics || []);
 
+  const calcDiscounted = (orig: number, discRaw: number | undefined) => {
+    const disc = Math.max(0, Math.min(100, Math.floor(discRaw ?? 100)));
+    return {
+      originalPrice: orig,
+      discount: disc,
+      price: Math.floor((orig * disc) / 100),
+    };
+  };
+
   res.json({
-    characters: CHARACTERS.map((c) => ({
-      ...c,
-      price: cfg.characterPrices[c.id] ?? c.price,
-      owned: ownedChars.has(c.id),
-    })),
-    cosmetics: COSMETICS.map((cos) => ({
-      ...cos,
-      owned: ownedCos.has(cos.id),
-    })),
+    characters: CHARACTERS.map((c) => {
+      const orig = cfg.characterPrices[c.id] ?? c.price;
+      const pricing = calcDiscounted(orig, cfg.characterDiscounts?.[c.id]);
+      return { ...c, ...pricing, owned: ownedChars.has(c.id) };
+    }),
+    cosmetics: COSMETICS.map((cos) => {
+      const orig = cfg.cosmeticPrices?.[cos.id] ?? cos.price;
+      const pricing = calcDiscounted(orig, cfg.cosmeticDiscounts?.[cos.id]);
+      return { ...cos, ...pricing, owned: ownedCos.has(cos.id) };
+    }),
   });
 });
 
@@ -267,14 +277,18 @@ playerRouter.post('/shop/buy', (req: AuthedRequest, res) => {
       res.status(404).json({ error: '角色不存在' });
       return;
     }
-    price = cfg.characterPrices[def.id] ?? def.price;
+    const orig = cfg.characterPrices[def.id] ?? def.price;
+    const disc = Math.max(0, Math.min(100, Math.floor(cfg.characterDiscounts?.[def.id] ?? 100)));
+    price = Math.floor((orig * disc) / 100);
   } else {
     const cos = COSMETICS.find((c) => c.id === itemId);
     if (!cos) {
       res.status(404).json({ error: '装扮不存在' });
       return;
     }
-    price = cos.price;
+    const orig = cfg.cosmeticPrices?.[cos.id] ?? cos.price;
+    const disc = Math.max(0, Math.min(100, Math.floor(cfg.cosmeticDiscounts?.[cos.id] ?? 100)));
+    price = Math.floor((orig * disc) / 100);
   }
 
   const user = queryOne<{ coins: number }>('SELECT coins FROM users WHERE id = ?', [userId]);

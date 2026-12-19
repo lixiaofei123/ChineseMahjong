@@ -7,6 +7,7 @@ import {
   AnnouncementDisplayType,
   AnnouncementItem,
   CHARACTERS,
+  COSMETICS,
   CharacterId,
   STARTER_CHARACTER_IDS,
   STARTER_COSMETIC_IDS,
@@ -340,16 +341,32 @@ export function grantStarterUnlocks(userId: string, now = new Date().toISOString
 export function getSystemConfig(): SystemConfig {
   const rows = queryAll<{ key: string; value: string }>('SELECT key, value FROM system_config');
   const map = new Map(rows.map((r) => [r.key, r.value]));
-  const defaultPrices: Record<string, number> = {};
-  for (const c of CHARACTERS) defaultPrices[c.id] = c.price;
-
-  let characterPrices = defaultPrices as Record<CharacterId, number>;
-  try {
-    const parsed = JSON.parse(map.get('characterPrices') || '{}');
-    characterPrices = { ...defaultPrices, ...parsed } as Record<CharacterId, number>;
-  } catch {
-    // keep default
+  const defaultCharPrices: Record<string, number> = {};
+  const defaultCharDiscounts: Record<string, number> = {};
+  for (const c of CHARACTERS) {
+    defaultCharPrices[c.id] = c.price;
+    defaultCharDiscounts[c.id] = 100;
   }
+  const defaultCosPrices: Record<string, number> = {};
+  const defaultCosDiscounts: Record<string, number> = {};
+  for (const cos of COSMETICS) {
+    defaultCosPrices[cos.id] = cos.price;
+    defaultCosDiscounts[cos.id] = 100;
+  }
+
+  const parseRecord = (raw: string | undefined, defaults: Record<string, number>) => {
+    try {
+      const parsed = JSON.parse(raw || '{}');
+      return { ...defaults, ...parsed };
+    } catch {
+      return { ...defaults };
+    }
+  };
+
+  const characterPrices = parseRecord(map.get('characterPrices'), defaultCharPrices) as Record<CharacterId, number>;
+  const characterDiscounts = parseRecord(map.get('characterDiscounts'), defaultCharDiscounts) as Record<CharacterId, number>;
+  const cosmeticPrices = parseRecord(map.get('cosmeticPrices'), defaultCosPrices) as Record<string, number>;
+  const cosmeticDiscounts = parseRecord(map.get('cosmeticDiscounts'), defaultCosDiscounts) as Record<string, number>;
 
   return {
     initialCoins: Number(map.get('initialCoins') ?? 3000),
@@ -360,6 +377,9 @@ export function getSystemConfig(): SystemConfig {
     maintenanceMode: map.get('maintenanceMode') === 'true',
     maintenanceMessage: map.get('maintenanceMessage') || '系统维护中，请稍后再试。',
     characterPrices,
+    characterDiscounts,
+    cosmeticPrices,
+    cosmeticDiscounts,
     livekitUrl: (map.get('livekitUrl') || '').trim(),
     livekitApiKey: (map.get('livekitApiKey') || '').trim(),
     livekitApiSecret: (map.get('livekitApiSecret') || '').trim(),
@@ -375,7 +395,26 @@ export function updateSystemConfig(patch: Partial<SystemConfig>): SystemConfig {
   if (patch.allowRegistration !== undefined) entries.push(['allowRegistration', patch.allowRegistration ? 'true' : 'false']);
   if (patch.maintenanceMode !== undefined) entries.push(['maintenanceMode', patch.maintenanceMode ? 'true' : 'false']);
   if (patch.maintenanceMessage !== undefined) entries.push(['maintenanceMessage', String(patch.maintenanceMessage)]);
-  if (patch.characterPrices !== undefined) entries.push(['characterPrices', JSON.stringify(patch.characterPrices)]);
+  const clampDiscountMap = (m: Record<string, number>) => {
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(m)) {
+      const n = Math.floor(Number(v));
+      out[k] = Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 100;
+    }
+    return out;
+  };
+  const clampPriceMap = (m: Record<string, number>) => {
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(m)) {
+      const n = Math.floor(Number(v));
+      out[k] = Number.isFinite(n) ? Math.max(0, n) : 0;
+    }
+    return out;
+  };
+  if (patch.characterPrices !== undefined) entries.push(['characterPrices', JSON.stringify(clampPriceMap(patch.characterPrices))]);
+  if (patch.characterDiscounts !== undefined) entries.push(['characterDiscounts', JSON.stringify(clampDiscountMap(patch.characterDiscounts))]);
+  if (patch.cosmeticPrices !== undefined) entries.push(['cosmeticPrices', JSON.stringify(clampPriceMap(patch.cosmeticPrices))]);
+  if (patch.cosmeticDiscounts !== undefined) entries.push(['cosmeticDiscounts', JSON.stringify(clampDiscountMap(patch.cosmeticDiscounts))]);
   if (patch.livekitUrl !== undefined) entries.push(['livekitUrl', String(patch.livekitUrl).trim()]);
   if (patch.livekitApiKey !== undefined) entries.push(['livekitApiKey', String(patch.livekitApiKey).trim()]);
   if (patch.livekitApiSecret !== undefined) entries.push(['livekitApiSecret', String(patch.livekitApiSecret).trim()]);

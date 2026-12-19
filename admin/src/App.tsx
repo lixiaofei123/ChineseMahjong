@@ -3,6 +3,7 @@ import {
   AnnouncementDisplayType,
   AnnouncementItem,
   CHARACTERS,
+  COSMETICS,
   SystemConfig,
   WIND_NAMES,
 } from '@guobiao/shared';
@@ -10,7 +11,6 @@ import { adminFetch, getAdminToken, setAdminToken } from './api';
 import {
   Activity,
   ClipboardList,
-  Coins,
   LayoutDashboard,
   LogOut,
   Megaphone,
@@ -21,7 +21,7 @@ import {
   Users,
 } from 'lucide-react';
 
-type AdminTab = 'overview' | 'rooms' | 'users' | 'matches' | 'config' | 'system' | 'announcements' | 'audit';
+type AdminTab = 'overview' | 'rooms' | 'users' | 'matches' | 'system' | 'announcements' | 'audit';
 
 interface OverviewData {
   onlinePlayers: number;
@@ -145,7 +145,7 @@ export const App: React.FC = () => {
       } else if (t === 'matches') {
         const res = await adminFetch<{ matches: MatchRow[] }>('/api/admin/matches');
         setMatches(res.matches);
-      } else if (t === 'config' || t === 'system') {
+      } else if (t === 'system') {
         const res = await adminFetch<{ config: SystemConfig }>(`/api/admin/config?_t=${Date.now()}`);
         setConfig(res.config);
       } else if (t === 'announcements') {
@@ -261,7 +261,6 @@ export const App: React.FC = () => {
     ['rooms', '活跃房间监控', <Monitor size={16} />],
     ['users', '玩家账号管理', <Users size={16} />],
     ['matches', '对局与番型日志', <Activity size={16} />],
-    ['config', '经济与破产补助', <Coins size={16} />],
     ['system', '系统配置', <Settings size={16} />],
     ['announcements', '系统公告管理', <Megaphone size={16} />],
     ['audit', '操作审计日志', <ClipboardList size={16} />],
@@ -564,176 +563,35 @@ export const App: React.FC = () => {
           </div>
         )}
 
-        {/* 5. Economy & Bankruptcy Subsidy Config */}
-        {tab === 'config' && config && (
-          <div style={{ background: '#fff', borderRadius: 8, padding: 20, maxWidth: 680, boxShadow: '0 2px 8px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ fontSize: 13, color: '#64748b' }}>
-              说明：AI 难度由玩家在开房时按座位自选；本页仅管理金币经济、每日破产自动补助与角色价格。
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
-                <span>新账号初始金币</span>
-                <input
-                  type="number"
-                  value={config.initialCoins}
-                  onChange={(e) => setConfig({ ...config, initialCoins: Number(e.target.value) })}
-                  style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}
-                />
-              </label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
-                <span>每日签到奖励金币</span>
-                <input
-                  type="number"
-                  value={config.dailyCheckinReward}
-                  onChange={(e) => setConfig({ ...config, dailyCheckinReward: Number(e.target.value) })}
-                  style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}
-                />
-              </label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
-                <span>破产自动补助金额（金币为负时触发）</span>
-                <input
-                  type="number"
-                  value={config.dailyBankruptcyAmount}
-                  onChange={(e) => setConfig({ ...config, dailyBankruptcyAmount: Number(e.target.value) })}
-                  style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}
-                />
-              </label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
-                <span>每日破产补助最大次数</span>
-                <input
-                  type="number"
-                  value={config.dailyBankruptcyLimit}
-                  onChange={(e) => setConfig({ ...config, dailyBankruptcyLimit: Number(e.target.value) })}
-                  style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}
-                />
-              </label>
-            </div>
-
-            <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 12 }}>
-              <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 8 }}>角色金币售价配置（开司/远藤为初始免费）</div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
-                {CHARACTERS.map((c) => (
-                  <label key={c.id} style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-                    <span>{c.name}</span>
-                    <input
-                      type="number"
-                      disabled={c.isStarter}
-                      value={config.characterPrices[c.id] ?? c.price}
-                      onChange={(e) =>
-                        setConfig({
-                          ...config,
-                          characterPrices: { ...config.characterPrices, [c.id]: Number(e.target.value) },
-                        })
-                      }
-                      style={{ padding: 6, border: '1px solid #cbd5e1', borderRadius: 5 }}
-                    />
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            <button
-              onClick={async () => {
-                try {
-                  const res = await adminFetch<{ config: SystemConfig }>('/api/admin/config', {
-                    method: 'PUT',
-                    body: JSON.stringify({
-                      initialCoins: config.initialCoins,
-                      dailyCheckinReward: config.dailyCheckinReward,
-                      dailyBankruptcyAmount: config.dailyBankruptcyAmount,
-                      dailyBankruptcyLimit: config.dailyBankruptcyLimit,
-                      characterPrices: config.characterPrices,
-                    }),
-                  });
-                  setConfig(res.config);
-                  flash('经济与补助配置已保存并立即生效');
-                } catch (err) {
-                  flash(err instanceof Error ? err.message : '保存失败，请检查配置');
-                }
-              }}
-              style={{ padding: '10px 0', background: '#0f4c3a', color: '#fde047', fontWeight: 800, border: 'none', borderRadius: 6, cursor: 'pointer' }}
-            >
-              保存经济与补助配置
-            </button>
-          </div>
-        )}
-
-        {/* 5b. System Config (Access Control & LiveKit Voice Service — saved separately) */}
+        {/* 5. Unified System Config (5 independently saveable cards!) */}
         {tab === 'system' && config && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 18, maxWidth: 680 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 18, maxWidth: 780 }}>
             {/* Card 1: Registration & Login Control */}
-            <div style={{ background: '#fff', borderRadius: 8, padding: 22, boxShadow: '0 2px 8px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: 12 }}>
+            <div style={{ background: '#fff', borderRadius: 8, padding: 20, boxShadow: '0 2px 8px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: 10 }}>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: 16, color: '#0f172a' }}>注册与登录控制</h3>
-                  <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
-                    与下方语音服务配置相互独立，单独保存并立即生效。
-                  </div>
+                  <h3 style={{ margin: 0, fontSize: 15, color: '#0f172a' }}>注册与登录控制</h3>
+                  <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>单独保存，立即生效。</div>
                 </div>
-                <span
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 800,
-                    padding: '4px 10px',
-                    borderRadius: 999,
-                    whiteSpace: 'nowrap',
-                    background: config.maintenanceMode ? '#fee2e2' : '#dcfce7',
-                    color: config.maintenanceMode ? '#991b1b' : '#166534',
-                  }}
-                >
-                  {config.maintenanceMode ? '维护中 · 已禁止普通玩家登录' : '正常运行 · 允许玩家登录'}
+                <span style={{ fontSize: 11, fontWeight: 800, padding: '3px 9px', borderRadius: 999, background: config.maintenanceMode ? '#fee2e2' : '#dcfce7', color: config.maintenanceMode ? '#991b1b' : '#166534' }}>
+                  {config.maintenanceMode ? '维护中 · 禁止普通玩家登录' : '正常运行 · 允许玩家登录'}
                 </span>
               </div>
-
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
-                <input
-                  data-testid="sys-allow-registration"
-                  type="checkbox"
-                  checked={config.allowRegistration}
-                  onChange={(e) => setConfig({ ...config, allowRegistration: e.target.checked })}
-                />
-                <span>允许新用户注册（取消勾选后将关闭注册入口并拦截注册接口）</span>
+                <input type="checkbox" checked={config.allowRegistration} onChange={(e) => setConfig({ ...config, allowRegistration: e.target.checked })} />
+                <span>允许新用户注册</span>
               </label>
-
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
-                <input
-                  data-testid="sys-allow-login"
-                  type="checkbox"
-                  checked={!config.maintenanceMode}
-                  onChange={(e) => setConfig({ ...config, maintenanceMode: !e.target.checked })}
-                />
-                <span>允许普通玩家登录（取消勾选后将开启全服停服维护模式并展示维护公告）</span>
+                <input type="checkbox" checked={!config.maintenanceMode} onChange={(e) => setConfig({ ...config, maintenanceMode: !e.target.checked })} />
+                <span>允许普通玩家登录（取消勾选即开启维护模式并展示下方公告）</span>
               </label>
-
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700 }}>
-                <span>维护公告内容（禁止普通玩家登录时在登录页展示）</span>
-                <input
-                  data-testid="sys-maintenance-message"
-                  value={config.maintenanceMessage}
-                  onChange={(e) => setConfig({ ...config, maintenanceMessage: e.target.value })}
-                  placeholder="维护公告内容"
-                  style={{ padding: 9, border: '1px solid #cbd5e1', borderRadius: 6, fontSize: 13 }}
-                />
-              </label>
-
+              <input value={config.maintenanceMessage} onChange={(e) => setConfig({ ...config, maintenanceMessage: e.target.value })} placeholder="维护公告内容" style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6, fontSize: 13 }} />
               {accessFeedback && (
-                <div
-                  style={{
-                    padding: '9px 12px',
-                    borderRadius: 6,
-                    fontSize: 13,
-                    fontWeight: 700,
-                    background: accessFeedback.ok ? '#dcfce7' : '#fee2e2',
-                    color: accessFeedback.ok ? '#166534' : '#991b1b',
-                    border: `1px solid ${accessFeedback.ok ? '#86efac' : '#fca5a5'}`,
-                  }}
-                >
+                <div style={{ padding: '8px 12px', borderRadius: 6, fontSize: 12, fontWeight: 700, background: accessFeedback.ok ? '#dcfce7' : '#fee2e2', color: accessFeedback.ok ? '#166534' : '#991b1b' }}>
                   {accessFeedback.text}
                 </div>
               )}
-
               <button
-                data-testid="sys-access-save-btn"
                 disabled={accessSaving}
                 onClick={async () => {
                   setAccessSaving(true);
@@ -741,187 +599,252 @@ export const App: React.FC = () => {
                   try {
                     const res = await adminFetch<{ config: SystemConfig }>('/api/admin/config', {
                       method: 'PUT',
-                      body: JSON.stringify({
-                        allowRegistration: config.allowRegistration,
-                        maintenanceMode: config.maintenanceMode,
-                        maintenanceMessage: config.maintenanceMessage,
-                      }),
+                      body: JSON.stringify({ allowRegistration: config.allowRegistration, maintenanceMode: config.maintenanceMode, maintenanceMessage: config.maintenanceMessage }),
                     });
                     setConfig(res.config);
-                    setAccessFeedback({ ok: true, text: '注册与登录设置已保存并立即生效！' });
-                    flash('注册与登录设置已保存');
+                    setAccessFeedback({ ok: true, text: '注册与登录设置已保存并生效！' });
                   } catch (err) {
-                    const msg = err instanceof Error ? err.message : '保存失败，请重试';
-                    setAccessFeedback({ ok: false, text: msg });
-                    flash(msg);
+                    setAccessFeedback({ ok: false, text: err instanceof Error ? err.message : '保存失败' });
                   } finally {
                     setAccessSaving(false);
                   }
                 }}
-                style={{
-                  padding: '10px 0',
-                  background: '#0f4c3a',
-                  color: '#fde047',
-                  fontWeight: 800,
-                  border: 'none',
-                  borderRadius: 6,
-                  cursor: accessSaving ? 'not-allowed' : 'pointer',
-                  opacity: accessSaving ? 0.7 : 1,
-                }}
+                style={{ padding: '9px 0', background: '#0f4c3a', color: '#fde047', fontWeight: 800, border: 'none', borderRadius: 6, cursor: 'pointer' }}
               >
                 {accessSaving ? '正在保存…' : '保存注册与登录设置'}
               </button>
             </div>
 
-            {/* Card 2: LiveKit Voice Service */}
-            <div style={{ background: '#fff', borderRadius: 8, padding: 22, boxShadow: '0 2px 8px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: 12 }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: 16, color: '#0f172a' }}>房间语音服务配置（开源 LiveKit SFU）</h3>
-                <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
-                  填写完整并验证保存后，麻将牌桌右上角才会显示发起语音按钮；留空保存则自动隐藏。
-                </div>
+            {/* Card 2: Economy & Bankruptcy Subsidy */}
+            <div style={{ background: '#fff', borderRadius: 8, padding: 20, boxShadow: '0 2px 8px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: 10 }}>
+                <h3 style={{ margin: 0, fontSize: 15, color: '#0f172a' }}>经济与破产补助</h3>
+                <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>单独保存金币经济与每日破产补助参数。</div>
               </div>
-              <span
-                style={{
-                  fontSize: 11,
-                  fontWeight: 800,
-                  padding: '4px 10px',
-                  borderRadius: 999,
-                  whiteSpace: 'nowrap',
-                  background: config.livekitUrl && config.livekitApiKey && config.livekitApiSecret ? '#dcfce7' : '#f1f5f9',
-                  color: config.livekitUrl && config.livekitApiKey && config.livekitApiSecret ? '#166534' : '#64748b',
-                }}
-              >
-                {config.livekitUrl && config.livekitApiKey && config.livekitApiSecret ? '已配置 · 牌桌显示语音按钮' : '未配置 · 牌桌隐藏语音按钮'}
-              </span>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700, gridColumn: '1 / -1' }}>
-                <span>LiveKit 公网 WebSocket 地址（例如 wss://livekit.lixf.ink）</span>
-                <input
-                  data-testid="livekit-url-input"
-                  value={config.livekitUrl || ''}
-                  onChange={(e) => setConfig({ ...config, livekitUrl: e.target.value })}
-                  placeholder="wss://livekit.lixf.ink"
-                  style={{ padding: 9, border: '1px solid #cbd5e1', borderRadius: 6, fontSize: 13 }}
-                />
-              </label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700 }}>
-                <span>LiveKit API Key</span>
-                <input
-                  data-testid="livekit-key-input"
-                  value={config.livekitApiKey || ''}
-                  onChange={(e) => setConfig({ ...config, livekitApiKey: e.target.value })}
-                  placeholder="mahjong_lk_key"
-                  style={{ padding: 9, border: '1px solid #cbd5e1', borderRadius: 6, fontSize: 13 }}
-                />
-              </label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700 }}>
-                <span>LiveKit API Secret</span>
-                <input
-                  data-testid="livekit-secret-input"
-                  type="password"
-                  value={config.livekitApiSecret || ''}
-                  onChange={(e) => setConfig({ ...config, livekitApiSecret: e.target.value })}
-                  placeholder="与服务器 /var/lib/livekit/livekit.yaml 中一致"
-                  style={{ padding: 9, border: '1px solid #cbd5e1', borderRadius: 6, fontSize: 13 }}
-                />
-              </label>
-            </div>
-
-            {sysFeedback && (
-              <div
-                style={{
-                  padding: '9px 12px',
-                  borderRadius: 6,
-                  fontSize: 13,
-                  fontWeight: 700,
-                  background: sysFeedback.ok ? '#dcfce7' : '#fee2e2',
-                  color: sysFeedback.ok ? '#166534' : '#991b1b',
-                  border: `1px solid ${sysFeedback.ok ? '#86efac' : '#fca5a5'}`,
-                }}
-              >
-                {sysFeedback.text}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700 }}>
+                  <span>新账号初始金币</span>
+                  <input type="number" value={config.initialCoins} onChange={(e) => setConfig({ ...config, initialCoins: Number(e.target.value) })} style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }} />
+                </label>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700 }}>
+                  <span>每日签到奖励金币</span>
+                  <input type="number" value={config.dailyCheckinReward} onChange={(e) => setConfig({ ...config, dailyCheckinReward: Number(e.target.value) })} style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }} />
+                </label>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700 }}>
+                  <span>破产自动补助金额（金币为负时触发）</span>
+                  <input type="number" value={config.dailyBankruptcyAmount} onChange={(e) => setConfig({ ...config, dailyBankruptcyAmount: Number(e.target.value) })} style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }} />
+                </label>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700 }}>
+                  <span>每日破产补助最大次数</span>
+                  <input type="number" value={config.dailyBankruptcyLimit} onChange={(e) => setConfig({ ...config, dailyBankruptcyLimit: Number(e.target.value) })} style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }} />
+                </label>
               </div>
-            )}
-
-            <div style={{ display: 'flex', gap: 10 }}>
               <button
-                data-testid="livekit-save-btn"
-                disabled={sysSaving}
                 onClick={async () => {
-                  setSysSaving(true);
-                  setSysFeedback(null);
                   try {
                     const res = await adminFetch<{ config: SystemConfig }>('/api/admin/config', {
                       method: 'PUT',
                       body: JSON.stringify({
-                        livekitUrl: (config.livekitUrl || '').trim(),
-                        livekitApiKey: (config.livekitApiKey || '').trim(),
-                        livekitApiSecret: (config.livekitApiSecret || '').trim(),
+                        initialCoins: config.initialCoins,
+                        dailyCheckinReward: config.dailyCheckinReward,
+                        dailyBankruptcyAmount: config.dailyBankruptcyAmount,
+                        dailyBankruptcyLimit: config.dailyBankruptcyLimit,
                       }),
                     });
                     setConfig(res.config);
-                    setSysFeedback({ ok: true, text: '配置验证通过，已持久化保存并立即生效！' });
-                    flash('系统配置验证通过并已保存');
+                    flash('经济与破产补助配置已保存');
                   } catch (err) {
-                    const msg = err instanceof Error ? err.message : '保存失败，请检查配置';
-                    setSysFeedback({ ok: false, text: msg });
-                    flash(msg);
-                  } finally {
-                    setSysSaving(false);
+                    flash(err instanceof Error ? err.message : '保存失败');
                   }
                 }}
-                style={{
-                  flex: 1,
-                  padding: '10px 0',
-                  background: '#0f4c3a',
-                  color: '#fde047',
-                  fontWeight: 800,
-                  border: 'none',
-                  borderRadius: 6,
-                  cursor: sysSaving ? 'not-allowed' : 'pointer',
-                  opacity: sysSaving ? 0.7 : 1,
-                }}
+                style={{ padding: '9px 0', background: '#0f4c3a', color: '#fde047', fontWeight: 800, border: 'none', borderRadius: 6, cursor: 'pointer' }}
               >
-                {sysSaving ? '正在验证并保存…' : '验证并保存配置'}
+                保存经济与破产补助
               </button>
+            </div>
+
+            {/* Card 3: Character Prices & Discounts */}
+            <div style={{ background: '#fff', borderRadius: 8, padding: 20, boxShadow: '0 2px 8px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: 10 }}>
+                <h3 style={{ margin: 0, fontSize: 15, color: '#0f172a' }}>角色金币售价与折扣配置</h3>
+                <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>折扣范围 0～100（100 = 不打折，80 = 8折，0 = 限时免费）。单独保存。</div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                {CHARACTERS.map((c) => {
+                  const orig = config.characterPrices[c.id] ?? c.price;
+                  const disc = config.characterDiscounts?.[c.id] ?? 100;
+                  const finalP = Math.floor((orig * Math.max(0, Math.min(100, disc))) / 100);
+                  return (
+                    <div key={c.id} style={{ border: '1px solid #e2e8f0', borderRadius: 6, padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, fontWeight: 800 }}>
+                        <span>{c.name} {c.isStarter ? '(初始免费)' : ''}</span>
+                        <span style={{ color: disc < 100 && orig > 0 ? '#16a34a' : '#64748b', fontSize: 11 }}>
+                          实付：{finalP.toLocaleString()}
+                        </span>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                        <label style={{ fontSize: 11, color: '#475569', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                          <span>原价</span>
+                          <input type="number" min={0} disabled={c.isStarter} value={orig} onChange={(e) => setConfig({ ...config, characterPrices: { ...config.characterPrices, [c.id]: Number(e.target.value) } })} style={{ padding: 5, border: '1px solid #cbd5e1', borderRadius: 4 }} />
+                        </label>
+                        <label style={{ fontSize: 11, color: '#475569', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                          <span>折扣 (0~100)</span>
+                          <input type="number" min={0} max={100} disabled={c.isStarter} value={disc} onChange={(e) => setConfig({ ...config, characterDiscounts: { ...(config.characterDiscounts || {}), [c.id]: Number(e.target.value) } })} style={{ padding: 5, border: '1px solid #cbd5e1', borderRadius: 4 }} />
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
               <button
-                disabled={sysSaving}
                 onClick={async () => {
-                  setSysSaving(true);
-                  setSysFeedback(null);
                   try {
                     const res = await adminFetch<{ config: SystemConfig }>('/api/admin/config', {
                       method: 'PUT',
-                      body: JSON.stringify({ livekitUrl: '', livekitApiKey: '', livekitApiSecret: '' }),
+                      body: JSON.stringify({ characterPrices: config.characterPrices, characterDiscounts: config.characterDiscounts }),
                     });
                     setConfig(res.config);
-                    setSysFeedback({ ok: true, text: '已清空语音配置，牌桌语音按钮已隐藏。' });
-                    flash('已清空语音配置');
+                    flash('角色售价与折扣已保存');
                   } catch (err) {
-                    const msg = err instanceof Error ? err.message : '清空失败';
-                    setSysFeedback({ ok: false, text: msg });
-                  } finally {
-                    setSysSaving(false);
+                    flash(err instanceof Error ? err.message : '保存失败');
                   }
                 }}
-                style={{
-                  padding: '10px 18px',
-                  background: '#f1f5f9',
-                  color: '#475569',
-                  fontWeight: 700,
-                  border: '1px solid #cbd5e1',
-                  borderRadius: 6,
-                  cursor: sysSaving ? 'not-allowed' : 'pointer',
-                }}
+                style={{ padding: '9px 0', background: '#0f4c3a', color: '#fde047', fontWeight: 800, border: 'none', borderRadius: 6, cursor: 'pointer' }}
               >
-                清空配置
+                保存角色售价与折扣
               </button>
             </div>
-          </div>
+
+            {/* Card 4: Cosmetics Prices & Discounts */}
+            <div style={{ background: '#fff', borderRadius: 8, padding: 20, boxShadow: '0 2px 8px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: 10 }}>
+                <h3 style={{ margin: 0, fontSize: 15, color: '#0f172a' }}>商城装扮售价与折扣配置（桌布 / 牌背 / 头像框）</h3>
+                <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>折扣范围 0～100（100 = 不打折）。单独保存，客户端将同时显示原价与折后价。</div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                {COSMETICS.map((cos) => {
+                  const orig = config.cosmeticPrices?.[cos.id] ?? cos.price;
+                  const disc = config.cosmeticDiscounts?.[cos.id] ?? 100;
+                  const finalP = Math.floor((orig * Math.max(0, Math.min(100, disc))) / 100);
+                  const typeLabel = cos.type === 'table_mat' ? '桌布' : cos.type === 'tile_back' ? '牌背' : '头像框';
+                  return (
+                    <div key={cos.id} style={{ border: '1px solid #e2e8f0', borderRadius: 6, padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, fontWeight: 800 }}>
+                        <span>[{typeLabel}] {cos.name} {cos.isStarter ? '(初始)' : ''}</span>
+                        <span style={{ color: disc < 100 && orig > 0 ? '#16a34a' : '#64748b', fontSize: 11 }}>
+                          实付：{finalP.toLocaleString()}
+                        </span>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                        <label style={{ fontSize: 11, color: '#475569', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                          <span>原价</span>
+                          <input type="number" min={0} disabled={cos.isStarter} value={orig} onChange={(e) => setConfig({ ...config, cosmeticPrices: { ...(config.cosmeticPrices || {}), [cos.id]: Number(e.target.value) } })} style={{ padding: 5, border: '1px solid #cbd5e1', borderRadius: 4 }} />
+                        </label>
+                        <label style={{ fontSize: 11, color: '#475569', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                          <span>折扣 (0~100)</span>
+                          <input type="number" min={0} max={100} disabled={cos.isStarter} value={disc} onChange={(e) => setConfig({ ...config, cosmeticDiscounts: { ...(config.cosmeticDiscounts || {}), [cos.id]: Number(e.target.value) } })} style={{ padding: 5, border: '1px solid #cbd5e1', borderRadius: 4 }} />
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <button
+                onClick={async () => {
+                  try {
+                    const res = await adminFetch<{ config: SystemConfig }>('/api/admin/config', {
+                      method: 'PUT',
+                      body: JSON.stringify({ cosmeticPrices: config.cosmeticPrices, cosmeticDiscounts: config.cosmeticDiscounts }),
+                    });
+                    setConfig(res.config);
+                    flash('装扮售价与折扣已保存');
+                  } catch (err) {
+                    flash(err instanceof Error ? err.message : '保存失败');
+                  }
+                }}
+                style={{ padding: '9px 0', background: '#0f4c3a', color: '#fde047', fontWeight: 800, border: 'none', borderRadius: 6, cursor: 'pointer' }}
+              >
+                保存装扮售价与折扣
+              </button>
+            </div>
+
+            {/* Card 5: LiveKit Voice Service */}
+            <div style={{ background: '#fff', borderRadius: 8, padding: 20, boxShadow: '0 2px 8px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: 10 }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: 15, color: '#0f172a' }}>房间语音服务配置（开源 LiveKit SFU）</h3>
+                  <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>填写完整并验证保存后，麻将与希望之船均会显示发起语音按钮。</div>
+                </div>
+                <span style={{ fontSize: 11, fontWeight: 800, padding: '3px 9px', borderRadius: 999, background: config.livekitUrl && config.livekitApiKey && config.livekitApiSecret ? '#dcfce7' : '#f1f5f9', color: config.livekitUrl && config.livekitApiKey && config.livekitApiSecret ? '#166534' : '#64748b' }}>
+                  {config.livekitUrl && config.livekitApiKey && config.livekitApiSecret ? '已配置 · 显示语音按钮' : '未配置 · 隐藏语音按钮'}
+                </span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700, gridColumn: '1 / -1' }}>
+                  <span>LiveKit 公网 WebSocket 地址</span>
+                  <input value={config.livekitUrl || ''} onChange={(e) => setConfig({ ...config, livekitUrl: e.target.value })} placeholder="wss://livekit.lixf.ink" style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }} />
+                </label>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700 }}>
+                  <span>LiveKit API Key</span>
+                  <input value={config.livekitApiKey || ''} onChange={(e) => setConfig({ ...config, livekitApiKey: e.target.value })} placeholder="mahjong_lk_key" style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }} />
+                </label>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700 }}>
+                  <span>LiveKit API Secret</span>
+                  <input type="password" value={config.livekitApiSecret || ''} onChange={(e) => setConfig({ ...config, livekitApiSecret: e.target.value })} placeholder="与服务器 livekit.yaml 一致" style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }} />
+                </label>
+              </div>
+              {sysFeedback && (
+                <div style={{ padding: '8px 12px', borderRadius: 6, fontSize: 12, fontWeight: 700, background: sysFeedback.ok ? '#dcfce7' : '#fee2e2', color: sysFeedback.ok ? '#166534' : '#991b1b' }}>
+                  {sysFeedback.text}
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button
+                  disabled={sysSaving}
+                  onClick={async () => {
+                    setSysSaving(true);
+                    setSysFeedback(null);
+                    try {
+                      const res = await adminFetch<{ config: SystemConfig }>('/api/admin/config', {
+                        method: 'PUT',
+                        body: JSON.stringify({ livekitUrl: (config.livekitUrl || '').trim(), livekitApiKey: (config.livekitApiKey || '').trim(), livekitApiSecret: (config.livekitApiSecret || '').trim() }),
+                      });
+                      setConfig(res.config);
+                      setSysFeedback({ ok: true, text: '配置验证通过，已持久化保存并立即生效！' });
+                    } catch (err) {
+                      setSysFeedback({ ok: false, text: err instanceof Error ? err.message : '保存失败' });
+                    } finally {
+                      setSysSaving(false);
+                    }
+                  }}
+                  style={{ flex: 1, padding: '9px 0', background: '#0f4c3a', color: '#fde047', fontWeight: 800, border: 'none', borderRadius: 6, cursor: 'pointer' }}
+                >
+                  {sysSaving ? '正在验证并保存…' : '验证并保存配置'}
+                </button>
+                <button
+                  disabled={sysSaving}
+                  onClick={async () => {
+                    setSysSaving(true);
+                    setSysFeedback(null);
+                    try {
+                      const res = await adminFetch<{ config: SystemConfig }>('/api/admin/config', {
+                        method: 'PUT',
+                        body: JSON.stringify({ livekitUrl: '', livekitApiKey: '', livekitApiSecret: '' }),
+                      });
+                      setConfig(res.config);
+                      setSysFeedback({ ok: true, text: '已清空语音配置，牌桌语音按钮已隐藏。' });
+                    } catch (err) {
+                      setSysFeedback({ ok: false, text: err instanceof Error ? err.message : '清空失败' });
+                    } finally {
+                      setSysSaving(false);
+                    }
+                  }}
+                  style={{ padding: '9px 18px', background: '#f1f5f9', color: '#475569', fontWeight: 700, border: '1px solid #cbd5e1', borderRadius: 6, cursor: 'pointer' }}
+                >
+                  清空配置
+                </button>
+              </div>
+            </div>
           </div>
         )}
 

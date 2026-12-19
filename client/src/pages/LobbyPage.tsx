@@ -252,89 +252,195 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
           </div>
         )}
 
-        {/* Center Main Mode Cards on Right Half */}
+        {/* Center Main Mode Cards on Right Half — Slanted Kaiji Cards with Bespoke Right-Side SVG Illustrations */}
         <div
           style={{
             display: 'flex',
             justifyContent: 'flex-end',
             alignItems: 'center',
             flex: 1,
-            paddingRight: '2%',
+            paddingRight: '3%',
           }}
         >
-          <div style={{ width: '100%', maxWidth: 420, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ width: '100%', maxWidth: 440, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {/* 1. 快速开局 — Slanted Crimson-Gold Hero Card with Mahjong Tile & Lightning SVG */}
             <button
               onClick={onQuickMatch}
-              className="kaiji-btn-primary"
               style={{
-                padding: '20px 22px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
+                position: 'relative',
+                overflow: 'hidden',
+                padding: '18px 22px',
+                border: '2px solid #fef08a',
+                borderRadius: 10,
+                transform: 'skewX(-8deg)',
+                background: 'linear-gradient(125deg, #7f1d1d 0%, #e11d48 52%, #d97706 100%)',
+                boxShadow: '0 8px 26px rgba(225,29,72,0.55), inset 0 1px 0 rgba(255,255,255,0.35)',
+                color: '#fff',
+                cursor: 'pointer',
                 textAlign: 'left',
               }}
             >
-              <div>
-                <div style={{ fontSize: 26, fontWeight: 900, letterSpacing: 2 }}>快速开局</div>
-                <div style={{ fontSize: 12, color: '#fef3c7', marginTop: 4 }}>
+              <svg
+                viewBox="0 0 120 80"
+                style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%) skewX(8deg)', height: '92%', opacity: 0.9, pointerEvents: 'none' }}
+              >
+                <rect x="44" y="10" width="44" height="58" rx="6" fill="#fffdf7" stroke="#fbbf24" strokeWidth="2.5" transform="rotate(10 66 39)" />
+                <text x="66" y="49" textAnchor="middle" fontSize="26" fontWeight="900" fill="#dc2626" transform="rotate(10 66 39)">中</text>
+                <polygon points="34,4 16,42 32,42 22,74 52,32 35,32" fill="#fef08a" stroke="#b45309" strokeWidth="1.5" />
+              </svg>
+              <div style={{ position: 'relative', zIndex: 2, transform: 'skewX(8deg)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 25, fontWeight: 900, letterSpacing: 2, textShadow: '0 2px 8px rgba(0,0,0,0.6)' }}>
+                  <Zap size={24} color="#fef08a" />
+                  <span>快速开局</span>
+                </div>
+                <div style={{ fontSize: 12, color: '#fef3c7', marginTop: 3, fontWeight: 700 }}>
                   智能 AI 秒速凑局 · 立即体验国标 81 番
                 </div>
               </div>
-              <Zap size={36} color="#fef08a" />
             </button>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              {/* 2. 创建房间 — Slanted Emerald Card with 4-Seat Table SVG */}
               <button
                 onClick={onCreateRoom}
-                className="kaiji-btn-secondary"
-                style={{ padding: '16px 14px', textAlign: 'left' }}
+                style={{
+                  position: 'relative',
+                  overflow: 'hidden',
+                  padding: '14px 15px',
+                  border: '1.5px solid #4ade80',
+                  borderRadius: 9,
+                  transform: 'skewX(-8deg)',
+                  background: 'linear-gradient(135deg, #064e3b 0%, #0f766e 68%, #115e59 100%)',
+                  boxShadow: '0 6px 18px rgba(16,185,129,0.32)',
+                  color: '#fff',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 18, fontWeight: 900, color: '#fde047' }}>
-                  <PlusSquare size={20} />
-                  <span>创建房间</span>
+                <svg viewBox="0 0 80 64" style={{ position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%) skewX(8deg)', height: '84%', opacity: 0.36, pointerEvents: 'none' }}>
+                  <rect x="18" y="10" width="44" height="44" rx="6" fill="#065f46" stroke="#fde047" strokeWidth="2.5" />
+                  <circle cx="40" cy="32" r="10" fill="none" stroke="#fef08a" strokeWidth="2" />
+                  <rect x="34" y="2" width="12" height="6" rx="2" fill="#fde047" />
+                  <rect x="34" y="56" width="12" height="6" rx="2" fill="#fde047" />
+                  <rect x="6" y="26" width="6" height="12" rx="2" fill="#fde047" />
+                  <rect x="68" y="26" width="6" height="12" rx="2" fill="#fde047" />
+                </svg>
+                <div style={{ position: 'relative', zIndex: 2, transform: 'skewX(8deg)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 17, fontWeight: 900, color: '#fde047' }}>
+                    <PlusSquare size={18} />
+                    <span>创建房间</span>
+                  </div>
+                  <div style={{ fontSize: 11, color: '#d1fae5', marginTop: 3 }}>自选 AI 难度与底分</div>
                 </div>
-                <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 4 }}>自选 AI 难度与底分</div>
               </button>
 
+              {/* 3. 加入房间 — Slanted Sapphire Card with Twin Dice & Ticket SVG */}
               <button
                 onClick={() => setJoinOpen(true)}
-                className="kaiji-btn-secondary"
-                style={{ padding: '14px 14px', textAlign: 'left' }}
+                style={{
+                  position: 'relative',
+                  overflow: 'hidden',
+                  padding: '14px 15px',
+                  border: '1.5px solid #38bdf8',
+                  borderRadius: 9,
+                  transform: 'skewX(-8deg)',
+                  background: 'linear-gradient(135deg, #0f172a 0%, #1d4ed8 68%, #0284c7 100%)',
+                  boxShadow: '0 6px 18px rgba(56,189,248,0.32)',
+                  color: '#fff',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 18, fontWeight: 900, color: '#fde047' }}>
-                  <Users size={20} />
-                  <span>加入房间</span>
+                <svg viewBox="0 0 80 64" style={{ position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%) skewX(8deg)', height: '84%', opacity: 0.4, pointerEvents: 'none' }}>
+                  <rect x="26" y="14" width="28" height="28" rx="5" fill="#fffdf7" stroke="#38bdf8" strokeWidth="2" transform="rotate(-12 40 28)" />
+                  <circle cx="34" cy="22" r="2.6" fill="#0f172a" />
+                  <circle cx="46" cy="34" r="2.6" fill="#0f172a" />
+                  <circle cx="40" cy="28" r="2.6" fill="#dc2626" />
+                  <rect x="44" y="28" width="24" height="24" rx="5" fill="#fef08a" stroke="#b45309" strokeWidth="2" transform="rotate(14 56 40)" />
+                  <circle cx="52" cy="36" r="2.2" fill="#0f172a" />
+                  <circle cx="60" cy="44" r="2.2" fill="#0f172a" />
+                </svg>
+                <div style={{ position: 'relative', zIndex: 2, transform: 'skewX(8deg)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 17, fontWeight: 900, color: '#fde047' }}>
+                    <Users size={18} />
+                    <span>加入房间</span>
+                  </div>
+                  <div style={{ fontSize: 11, color: '#e0f2fe', marginTop: 3 }}>输入 6 位房号入座</div>
                 </div>
-                <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 4 }}>输入 6 位房号入座</div>
               </button>
             </div>
 
-            {/* Special Games Row: 深渊沼泽 & 希望之船 side by side */}
+            {/* Special Games Row: 深渊沼泽 & 希望之船 */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              {/* 4. 深渊沼泽 — Pachinko Funnel & Gleaming Steel Balls SVG */}
               <button
                 onClick={() => onNavigate('pachinko')}
-                className="kaiji-btn-primary"
                 style={{
-                  padding: '13px 14px',
+                  position: 'relative',
+                  overflow: 'hidden',
+                  padding: '13px 15px',
+                  border: '1.5px solid #f59e0b',
+                  borderRadius: 9,
+                  transform: 'skewX(-8deg)',
+                  background: 'linear-gradient(135deg, #450a0a 0%, #991b1b 55%, #b45309 100%)',
+                  boxShadow: '0 6px 18px rgba(245,158,11,0.35)',
+                  color: '#fff',
+                  cursor: 'pointer',
                   textAlign: 'left',
-                  background: 'linear-gradient(135deg, #450a0a 0%, #991b1b 52%, #b45309 100%)',
                 }}
               >
-                <div style={{ fontSize: 17, fontWeight: 900, color: '#fde047' }}>深渊沼泽</div>
-                <div style={{ fontSize: 11, color: '#fef3c7', marginTop: 3 }}>柏青哥 · 1.2倍赔率</div>
+                <svg viewBox="0 0 84 64" style={{ position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%) skewX(8deg)', height: '88%', opacity: 0.52, pointerEvents: 'none' }}>
+                  <ellipse cx="52" cy="48" rx="22" ry="7" fill="none" stroke="#fbbf24" strokeWidth="2.5" />
+                  <ellipse cx="52" cy="39" rx="14" ry="5" fill="none" stroke="#fde047" strokeWidth="1.8" />
+                  <circle cx="44" cy="14" r="6" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="1.2" />
+                  <circle cx="60" cy="20" r="6.5" fill="#fef08a" stroke="#d97706" strokeWidth="1.2" />
+                  <circle cx="52" cy="32" r="7" fill="#f8fafc" stroke="#64748b" strokeWidth="1.2" />
+                  <circle cx="34" cy="28" r="5" fill="#cbd5e1" />
+                </svg>
+                <div style={{ position: 'relative', zIndex: 2, transform: 'skewX(8deg)' }}>
+                  <div style={{ fontSize: 17, fontWeight: 900, color: '#fde047' }}>深渊沼泽</div>
+                  <div style={{ fontSize: 11, color: '#fef3c7', marginTop: 2 }}>柏青哥 · 1.2倍赔率</div>
+                </div>
               </button>
 
+              {/* 5. 希望之船 — Espoir Cruise Ship Silhouette & Golden Waves SVG */}
               <button
                 onClick={() => onNavigate('espoir')}
-                className="kaiji-btn-primary"
                 style={{
-                  padding: '13px 14px',
+                  position: 'relative',
+                  overflow: 'hidden',
+                  padding: '13px 15px',
+                  border: '1.5px solid #fbbf24',
+                  borderRadius: 9,
+                  transform: 'skewX(-8deg)',
+                  background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 58%, #0369a1 100%)',
+                  boxShadow: '0 6px 18px rgba(59,130,246,0.38)',
+                  color: '#fff',
+                  cursor: 'pointer',
                   textAlign: 'left',
-                  background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 52%, #b45309 100%)',
                 }}
               >
-                <div style={{ fontSize: 17, fontWeight: 900, color: '#fde047' }}>希望之船</div>
-                <div style={{ fontSize: 11, color: '#e0f2fe', marginTop: 3 }}>双人限定猜拳 · 3星对决</div>
+                <svg viewBox="0 0 110 64" style={{ position: 'absolute', right: 2, top: '50%', transform: 'translateY(-50%) skewX(8deg)', height: '90%', opacity: 0.7, pointerEvents: 'none' }}>
+                  {/* Ship Funnel */}
+                  <rect x="64" y="10" width="11" height="12" rx="1.5" fill="#e11d48" stroke="#fef08a" strokeWidth="1" />
+                  {/* Upper Decks */}
+                  <rect x="44" y="20" width="44" height="10" rx="2" fill="#e2e8f0" />
+                  <rect x="34" y="28" width="60" height="8" rx="1.5" fill="#cbd5e1" />
+                  {/* Deck Lights */}
+                  <circle cx="50" cy="25" r="1.5" fill="#f59e0b" />
+                  <circle cx="58" cy="25" r="1.5" fill="#f59e0b" />
+                  <circle cx="66" cy="25" r="1.5" fill="#f59e0b" />
+                  <circle cx="74" cy="25" r="1.5" fill="#f59e0b" />
+                  {/* Hull */}
+                  <polygon points="18,36 102,36 92,49 28,49" fill="#1e293b" stroke="#fbbf24" strokeWidth="1.5" />
+                  {/* Golden Waves */}
+                  <path d="M12,53 Q28,47 44,53 T76,53 T106,53" fill="none" stroke="#fde047" strokeWidth="2.2" />
+                  <path d="M20,58 Q36,54 52,58 T84,58" fill="none" stroke="#38bdf8" strokeWidth="1.5" />
+                </svg>
+                <div style={{ position: 'relative', zIndex: 2, transform: 'skewX(8deg)' }}>
+                  <div style={{ fontSize: 17, fontWeight: 900, color: '#fde047' }}>希望之船</div>
+                  <div style={{ fontSize: 11, color: '#e0f2fe', marginTop: 2 }}>双人限定猜拳 · 3星对决</div>
+                </div>
               </button>
             </div>
           </div>

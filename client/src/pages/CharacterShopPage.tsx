@@ -11,8 +11,8 @@ interface CharacterShopPageProps {
   onBack: () => void;
 }
 
-type ShopChar = CharacterDef & { owned: boolean };
-type ShopCos = CosmeticDef & { owned: boolean };
+type ShopChar = CharacterDef & { owned: boolean; originalPrice?: number; discount?: number };
+type ShopCos = CosmeticDef & { owned: boolean; originalPrice?: number; discount?: number };
 
 export const CharacterShopPage: React.FC<CharacterShopPageProps> = ({
   user,
@@ -167,7 +167,7 @@ export const CharacterShopPage: React.FC<CharacterShopPageProps> = ({
                       <div style={{ minWidth: 0, flex: 1 }}>
                         <div style={{ fontWeight: 900, fontSize: 13, color: '#fff' }}>{c.name}</div>
                         <div style={{ fontSize: 11, marginTop: 2, color: c.owned ? '#4ade80' : '#fde047', fontWeight: 800 }}>
-                          {isEquipped ? '★ 出战中' : c.owned ? '已拥有' : `🔒 ${c.price.toLocaleString()} 金币`}
+                          {isEquipped ? '★ 出战中' : c.owned ? '已拥有' : c.discount !== undefined && c.discount < 100 && (c.originalPrice ?? c.price) > 0 ? (<span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}><span style={{ textDecoration: 'line-through', color: '#94a3b8', fontSize: 10 }}>{(c.originalPrice ?? c.price).toLocaleString()}</span><span style={{ color: '#4ade80' }}>{c.price.toLocaleString()}金币</span><span style={{ background: '#e11d48', color: '#fff', padding: '0 3px', borderRadius: 3, fontSize: 9 }}>{c.discount === 0 ? '免费' : `${c.discount / 10}折`}</span></span>) : `🔒 ${c.price.toLocaleString()} 金币`}
                         </div>
                       </div>
                     </div>
@@ -191,7 +191,7 @@ export const CharacterShopPage: React.FC<CharacterShopPageProps> = ({
                   style={{ padding: '10px 0', fontSize: 15, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
                 >
                   <Lock size={15} />
-                  <span>消耗 {selectedChar.price.toLocaleString()} 金币解锁</span>
+                  <span>{selectedChar.discount !== undefined && selectedChar.discount < 100 && (selectedChar.originalPrice ?? selectedChar.price) > 0 ? (<>原价 <s style={{ opacity: 0.7 }}>{(selectedChar.originalPrice ?? selectedChar.price).toLocaleString()}</s> → 折后 {selectedChar.price.toLocaleString()} 金币解锁（{selectedChar.discount === 0 ? '限时免费' : `${selectedChar.discount / 10}折`}）</>) : `消耗 ${selectedChar.price.toLocaleString()} 金币解锁`}</span>
                 </button>
               )}
             </div>
@@ -241,7 +241,7 @@ export const CharacterShopPage: React.FC<CharacterShopPageProps> = ({
                         className="kaiji-btn-primary"
                         style={{ padding: '7px 0', fontSize: 13 }}
                       >
-                        {cos.price.toLocaleString()} 金币购买
+                        {cos.discount !== undefined && cos.discount < 100 && (cos.originalPrice ?? cos.price) > 0 ? (<span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, justifyContent: 'center' }}><s style={{ opacity: 0.7, fontSize: 11 }}>{(cos.originalPrice ?? cos.price).toLocaleString()}</s><span>{cos.price.toLocaleString()} 金币</span><span style={{ background: '#fef08a', color: '#111827', padding: '0 4px', borderRadius: 3, fontSize: 10, fontWeight: 900 }}>{cos.discount === 0 ? '免费' : `${cos.discount / 10}折`}</span></span>) : `${cos.price.toLocaleString()} 金币购买`}
                       </button>
                     )}
                   </div>

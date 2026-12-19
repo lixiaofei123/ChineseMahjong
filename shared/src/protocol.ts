@@ -178,6 +178,9 @@ export interface SystemConfig {
   maintenanceMode: boolean;
   maintenanceMessage: string;
   characterPrices: Record<CharacterId, number>;
+  characterDiscounts: Record<CharacterId, number>;
+  cosmeticPrices: Record<string, number>;
+  cosmeticDiscounts: Record<string, number>;
   livekitUrl: string;
   livekitApiKey: string;
   livekitApiSecret: string;
