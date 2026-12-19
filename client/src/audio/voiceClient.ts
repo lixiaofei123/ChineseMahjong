@@ -197,6 +197,14 @@ class VoiceChatClient {
     });
 
     try {
+      try {
+        const nav = navigator as unknown as { audioSession?: { type: string } };
+        if (nav.audioSession && nav.audioSession.type !== 'auto') {
+          nav.audioSession.type = 'auto';
+        }
+      } catch {
+        // Ignore unsupported audioSession
+      }
       await room.connect(url, token);
       this.connected = true;
       this.speakerEnabled = true;

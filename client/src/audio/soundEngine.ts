@@ -119,14 +119,6 @@ class SoundEngine {
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AC) return null;
-    try {
-      const nav = navigator as unknown as { audioSession?: { type: string } };
-      if (nav.audioSession && nav.audioSession.type !== 'playback') {
-        nav.audioSession.type = 'playback';
-      }
-    } catch {
-      // Ignore unsupported audioSession
-    }
     const next = new AC();
     const mg = next.createGain();
     mg.gain.value = this.getEffectiveLinearGain();
