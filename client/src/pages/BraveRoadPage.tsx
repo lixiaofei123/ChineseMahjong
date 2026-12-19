@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { UserProfile } from '@guobiao/shared';
-import { ArrowLeft, Coins, Zap } from 'lucide-react';
+import { ArrowLeft, Coins, Play, ShieldAlert, Wind, Zap } from 'lucide-react';
 import { apiFetch, ApiError } from '../api';
 import { soundEngine } from '../audio/soundEngine';
 import { ConfirmModal } from '../components/ConfirmModal';
@@ -29,6 +29,7 @@ interface TierDef {
   maxSpeed: number;
   windCount: number;
   accent: string;
+  borderGlow: string;
   badgeBg: string;
 }
 
@@ -36,7 +37,7 @@ const TIERS: TierDef[] = [
   {
     key: 'low',
     name: '初级钢梁',
-    badge: '10 倍赔率 · 入门',
+    badge: '入门 · 10 倍赔率',
     fee: 50,
     prize: 500,
     steps: 10,
@@ -46,6 +47,7 @@ const TIERS: TierDef[] = [
     maxSpeed: 1.30,
     windCount: 1,
     accent: '#34d399',
+    borderGlow: 'rgba(52,211,153,0.45)',
     badgeBg: 'rgba(16,185,129,0.22)',
   },
   {
@@ -61,6 +63,7 @@ const TIERS: TierDef[] = [
     maxSpeed: 1.62,
     windCount: 2,
     accent: '#38bdf8',
+    borderGlow: 'rgba(56,189,248,0.5)',
     badgeBg: 'rgba(56,189,248,0.22)',
   },
   {
@@ -76,13 +79,14 @@ const TIERS: TierDef[] = [
     maxSpeed: 1.98,
     windCount: 3,
     accent: '#fb7185',
-    badgeBg: 'rgba(244,63,94,0.24)',
+    borderGlow: 'rgba(244,63,94,0.55)',
+    badgeBg: 'rgba(244,63,94,0.25)',
   },
 ];
 
 const STEP_PX = 160;
+const STEP_DURATION_MS = 340;
 
-// Lightweight WebAudio SFX respecting soundEngine master volume
 function useBraveSfx() {
   const ctxRef = useRef<AudioContext | null>(null);
 
@@ -140,8 +144,8 @@ function useBraveSfx() {
 
   return {
     step: () => {
-      playTone(170, 0.11, 'triangle', 0.24, 95);
-      playTone(540, 0.1, 'sine', 0.12, 760);
+      playTone(150, 0.12, 'triangle', 0.24, 88);
+      playTone(540, 0.09, 'sine', 0.11, 740);
     },
     shock: () => {
       playNoise(0.45, 0.3, 1800);
@@ -183,29 +187,40 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pointerElRef = useRef<HTMLDivElement | null>(null);
 
-  // React UI state
+  const [selectedTierIdx, setSelectedTierIdx] = useState(0);
   const [tierIdx, setTierIdx] = useState(0);
   const [phase, setPhase] = useState<GamePhase>('menu');
   const [step, setStep] = useState(0);
   const [mistakes, setMistakes] = useState(0);
+  const [windCleared, setWindCleared] = useState(0);
   const [windHits, setWindHits] = useState(0);
   const [windIdle, setWindIdle] = useState(0);
   const [safeWidth, setSafeWidth] = useState(32);
   const [speedMult, setSpeedMult] = useState(1);
+  const [btnPressed, setBtnPressed] = useState(false);
   const [toast, setToast] = useState<{ text: string; color: string } | null>(null);
   const [flash, setFlash] = useState<'none' | 'shock' | 'wind'>('none');
   const [starting, setStarting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [resultModal, setResultModal] = useState<{ win: boolean; title: string; desc: string } | null>(null);
+  const [resultModal, setResultModal] = useState<{
+    win: boolean;
+    banner: string;
+    quote: string;
+    reason: string;
+    deltaCoins: number;
+  } | null>(null);
   const [abandonOpen, setAbandonOpen] = useState(false);
 
-  // Preloaded images
+  // Preload all sprites including full walk-cycle frames
   const imagesRef = useRef<Record<string, HTMLImageElement>>({});
   useEffect(() => {
     const list: Record<string, string> = {
       bg: '/assets/brave/bg_skyline.jpg',
-      walk: '/assets/brave/kaiji_walk.png',
-      cry: '/assets/brave/kaiji_cry.png',
+      stand: '/assets/brave/kaiji_stand.png',
+      walkA: '/assets/brave/kaiji_walk.png',
+      walkB: '/assets/brave/kaiji_walk_b.png',
+      cryA: '/assets/brave/kaiji_cry.png',
+      cryB: '/assets/brave/kaiji_cry_b.png',
       wind: '/assets/brave/kaiji_wind.png',
       shock: '/assets/brave/kaiji_shock.png',
       fall: '/assets/brave/kaiji_fall.png',
@@ -220,7 +235,6 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
     imagesRef.current = loaded;
   }, []);
 
-  // Mutable animation & game loop state
   const gRef = useRef({
     sessionId: '',
     tierIdx: 0,
@@ -228,7 +242,9 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
     step: 0,
     mistakes: 0,
     worldX: -46,
-    targetWorldX: -46,
+    stepFromX: -46,
+    stepToX: -46,
+    stepAnimProgress: 1, // 0..1 linear stride animation (NO jumping!)
     pointer: 0.5,
     pointerDir: 1,
     safeWidth: 32,
@@ -239,7 +255,6 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
     windEnteredSafe: false,
     windHitThisSweep: false,
     phaseTimer: 0,
-    stepHop: 0,
     fallProgress: 0,
     cameraShake: 0,
     time: 0,
@@ -304,15 +319,19 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
         if (res.user) onUserUpdated(res.user);
         setResultModal({
           win: true,
-          title: '🏆 通关成功 · 绝境生还！',
-          desc: `你操控开司成功穿越 ${t.steps} 步高空通电钢梁并踏上终点大楼楼顶，赢得 10 倍奖金 +${t.prize.toLocaleString()} 金币！`,
+          banner: '绝境生还 · 通关!',
+          quote: '「活下来了……我真的走过这根 74 米高空的钢梁了！」',
+          reason: `成功穿越 ${t.steps} 步通电钢梁并踏上终点大楼楼顶`,
+          deltaCoins: t.prize,
         });
       })
       .catch((err) => {
         setResultModal({
           win: true,
-          title: '🏆 通关完成',
-          desc: err instanceof ApiError ? err.message : '结算同步完成，请返回大厅核对余额。',
+          banner: '绝境生还 · 通关!',
+          quote: '「活下来了……我真的走过这根钢梁了！」',
+          reason: err instanceof ApiError ? err.message : '结算同步完成，请核对余额',
+          deltaCoins: t.prize,
         });
       });
   }, [onUserUpdated]);
@@ -321,7 +340,7 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
     if (starting) return;
     const t = TIERS[idx];
     if (user.coins < t.fee) {
-      setErrorMsg(`金币不足！该档位需要 ${t.fee.toLocaleString()} 金币入场。`);
+      setErrorMsg(`金币不足！${t.name}需要 ${t.fee.toLocaleString()} 金币入场。`);
       return;
     }
     setStarting(true);
@@ -340,7 +359,9 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
       g.step = 0;
       g.mistakes = 0;
       g.worldX = -46;
-      g.targetWorldX = -46;
+      g.stepFromX = -46;
+      g.stepToX = -46;
+      g.stepAnimProgress = 1;
       g.pointer = 0.12;
       g.pointerDir = 1;
       g.windSteps = scheduleWindSteps(t);
@@ -348,12 +369,13 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
       g.windIdle = 0;
       g.windEnteredSafe = false;
       g.windHitThisSweep = false;
-      g.stepHop = 0;
       g.fallProgress = 0;
 
       setTierIdx(idx);
+      setSelectedTierIdx(idx);
       setStep(0);
       setMistakes(0);
+      setWindCleared(0);
       setWindHits(0);
       setWindIdle(0);
       setResultModal(null);
@@ -366,8 +388,9 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
     }
   };
 
-  const triggerWindFall = useCallback((toastMsg: string, modalDesc: string) => {
+  const triggerWindFall = useCallback((toastMsg: string, reasonText: string) => {
     const g = gRef.current;
+    const t = TIERS[g.tierIdx];
     const sid = g.sessionId;
     g.sessionId = '';
     g.phase = 'falling';
@@ -381,8 +404,10 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
     window.setTimeout(() => {
       setResultModal({
         win: false,
-        title: '💀 挑战失败 · 坠入深渊',
-        desc: modalDesc,
+        banner: '狂风掀落 · 挑战失败',
+        quote: '「不……抓不住了！这阵风太猛了——！！」',
+        reason: reasonText,
+        deltaCoins: -t.fee,
       });
     }, 1150);
   }, [reportFailToServer, sfx, showToast, triggerFlash]);
@@ -397,7 +422,7 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
     if (g.windIdle >= 3) {
       triggerWindFall(
         '连续放空 3 次！被强风吹落！',
-        '强风模式下连续 3 次放空未点击，开司未能稳住重心被狂风掀下钢梁，本局入场费已损失。'
+        '高空强风突袭中连续 3 次放空未点击，重心彻底失控坠落'
       );
     } else {
       showToast(`⚠ 放空 ${g.windIdle}/3！第 3 次将被吹落！`, '#fda4af', 750);
@@ -419,33 +444,32 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
       if (isPointerInSafe()) {
         sfx.step();
         g.step += 1;
-        g.stepHop = 1.0;
+        g.stepFromX = g.worldX;
+        g.stepAnimProgress = 0;
         setStep(g.step);
 
         if (g.step >= t.steps) {
-          // Land on right building rooftop!
-          g.targetWorldX = t.steps * STEP_PX + 54;
+          g.stepToX = t.steps * STEP_PX + 54;
           const sid = g.sessionId;
           g.sessionId = '';
           g.phase = 'victory';
           setPhase('victory');
           sfx.win();
-          showToast(`通关成功！+${t.prize.toLocaleString()} 金币`, '#facc15', 1500);
+          showToast(`通关成功！+${t.prize.toLocaleString()} 金币`, '#facc15', 1400);
           window.setTimeout(() => reportCompleteToServer(sid, t), 950);
         } else {
-          g.targetWorldX = g.step * STEP_PX;
+          g.stepToX = g.step * STEP_PX;
           g.phase = 'stepping';
-          g.phaseTimer = 260;
+          g.phaseTimer = STEP_DURATION_MS;
           setPhase('stepping');
           syncDerivedDifficulty();
           if (g.step / t.steps >= 0.75) {
             showToast('咬牙挺住！终点大楼就在前方！', '#fde047', 650);
           } else {
-            showToast(`稳稳迈出第 ${g.step} 步`, '#6ee7b7', 460);
+            showToast(`稳步迈出第 ${g.step} 步`, '#6ee7b7', 460);
           }
         }
       } else {
-        // Electric shock mistake
         g.mistakes += 1;
         setMistakes(g.mistakes);
         g.cameraShake = 14;
@@ -464,13 +488,15 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
           window.setTimeout(() => {
             setResultModal({
               win: false,
-              title: '💀 挑战失败 · 坠入深渊',
-              desc: '累计 3 次触电失误，开司失去平衡从 74 米高空通电钢梁坠落，本局入场费已损失。',
+              banner: '失足坠落 · 挑战失败',
+              quote: '「可恶……脚底打滑了……我还没有输——！！」',
+              reason: '累计 3 次触电失误，失去平衡从 74 米高空钢梁坠落',
+              deltaCoins: -t.fee,
             });
           }, 1150);
         } else {
           g.phase = 'shocked';
-          g.phaseTimer = 920;
+          g.phaseTimer = 900;
           setPhase('shocked');
           showToast(`⚡ 高压触电！（失误 ${g.mistakes}/3）`, '#38bdf8', 850);
         }
@@ -492,6 +518,7 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
           g.windIdle = 0;
           setWindHits(0);
           setWindIdle(0);
+          setWindCleared((c) => c + 1);
           setPhase('walking');
           showToast('连续 3 次稳住！强风平息！', '#6ee7b7', 950);
         } else {
@@ -500,13 +527,12 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
       } else {
         triggerWindFall(
           '强风中点错位置！瞬间被吹落！',
-          '强风模式下点击偏离安全区，开司重心彻底失控被狂风吹下钢梁，本局入场费已损失。'
+          '高空强风中点击偏离安全区，瞬间失去重心被吹下钢梁'
         );
       }
     }
   }, [reportCompleteToServer, reportFailToServer, sfx, showToast, syncDerivedDifficulty, triggerFlash, triggerWindFall]);
 
-  // Keyboard support (Spacebar)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Space') {
@@ -520,10 +546,12 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleAction]);
 
-  // Main Canvas Animation Loop
+  // Main Canvas Animation Loop — Smooth grounded walking stride, zero hopping!
   useEffect(() => {
     let rafId = 0;
     let lastTs = performance.now();
+
+    const easeInOutQuad = (x: number) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
 
     const drawFrame = (now: number) => {
       const dt = Math.min(0.05, (now - lastTs) / 1000);
@@ -533,11 +561,13 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
       const t = TIERS[g.tierIdx];
       g.time += dt;
 
-      // Smooth camera & worldX interpolation
-      g.worldX += (g.targetWorldX - g.worldX) * Math.min(1, dt * 8.5);
-      if (g.stepHop > 0) g.stepHop = Math.max(0, g.stepHop - dt * 4.0);
+      // Advance grounded step stride smoothly over STEP_DURATION_MS
+      if (g.stepAnimProgress < 1) {
+        g.stepAnimProgress = Math.min(1, g.stepAnimProgress + (dt * 1000) / STEP_DURATION_MS);
+        const eased = easeInOutQuad(g.stepAnimProgress);
+        g.worldX = g.stepFromX + (g.stepToX - g.stepFromX) * eased;
+      }
 
-      // Update pointer movement
       if (g.phase === 'walking' || g.phase === 'wind_qte') {
         const mult = g.phase === 'wind_qte' ? 1.2 : 1.0;
         g.pointer += g.pointerDir * g.speed * mult * dt;
@@ -553,7 +583,6 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
         }
       }
 
-      // Phase timers & Wind sweep detection
       if (g.phase === 'stepping') {
         g.phaseTimer -= dt * 1000;
         if (g.phaseTimer <= 0) {
@@ -608,7 +637,6 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
         g.fallProgress = Math.min(1, g.fallProgress + dt * 1.18);
       }
 
-      // Render 2D Side-Scrolling Scene
       const canvas = canvasRef.current;
       if (canvas) {
         const rect = canvas.getBoundingClientRect();
@@ -629,16 +657,15 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
             g.cameraShake *= 0.87;
           }
 
-          // 1. Parallax 74m Night Skyline Background (scrolling slowly left as Kaiji walks right)
+          // 1. Parallax 74m Night Skyline
           const bgImg = imagesRef.current.bg;
           if (bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
             const bgAspect = bgImg.naturalWidth / bgImg.naturalHeight;
             const drawH = ch;
             const drawW = Math.max(cw, drawH * bgAspect);
-            const scrollX = ((g.worldX * 0.16) % drawW + drawW) % drawW;
+            const scrollX = (((g.worldX * 0.16) % drawW) + drawW) % drawW;
             ctx.drawImage(bgImg, -scrollX, 0, drawW, drawH);
             ctx.drawImage(bgImg, drawW - scrollX - 1, 0, drawW, drawH);
-            // Subtle atmospheric dark wash so foreground beam & Kaiji pop
             ctx.fillStyle = 'rgba(5, 9, 20, 0.24)';
             ctx.fillRect(0, 0, cw, ch);
           } else {
@@ -649,7 +676,6 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
             ctx.fillRect(0, 0, cw, ch);
           }
 
-          // 2. World -> Screen coordinate mapping (Camera locked on Kaiji at horizontal center!)
           const centerX = cw * 0.5;
           const beamY = ch * 0.64;
           const totalLen = t.steps * STEP_PX;
@@ -658,28 +684,23 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
           const beamStartX = toScreenX(0);
           const beamEndX = toScreenX(totalLen);
 
-          // 3. Horizontal Electrified Steel I-Beam (connects left building edge at 0 to right building edge at totalLen)
+          // 2. Horizontal Electrified I-Beam
           const visStart = Math.max(-40, beamStartX);
           const visEnd = Math.min(cw + 40, beamEndX);
           if (visEnd > visStart) {
             const beamH = isTablet ? 24 : 18;
-            // Top flange
             ctx.fillStyle = '#94a3b8';
             ctx.fillRect(visStart, beamY - 2, visEnd - visStart, 5);
-            // Steel web
             ctx.fillStyle = '#1e293b';
             ctx.fillRect(visStart, beamY + 3, visEnd - visStart, beamH - 8);
-            // Bottom flange
             ctx.fillStyle = '#64748b';
             ctx.fillRect(visStart, beamY + beamH - 5, visEnd - visStart, 5);
 
-            // Rivets / Step markers scrolling left as Kaiji walks right!
             for (let s = 0; s <= t.steps; s++) {
               const sx = toScreenX(s * STEP_PX);
               if (sx < -20 || sx > cw + 20) continue;
               ctx.fillStyle = s <= g.step ? '#facc15' : 'rgba(148, 163, 184, 0.45)';
               ctx.fillRect(sx - 2, beamY + 6, 4, 6);
-              // Secondary steel bolt between steps
               const midX = sx + STEP_PX * 0.5;
               if (s < t.steps && midX >= -20 && midX <= cw + 20) {
                 ctx.fillStyle = 'rgba(100, 116, 139, 0.55)';
@@ -689,7 +710,6 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
               }
             }
 
-            // Electrified rail glow + crackling lightning arcs
             ctx.save();
             ctx.strokeStyle = g.phase === 'shocked' ? '#fef08a' : 'rgba(56, 189, 248, 0.9)';
             ctx.lineWidth = g.phase === 'shocked' ? 3.5 : 2;
@@ -700,9 +720,8 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
             ctx.lineTo(visEnd, beamY - 2);
             ctx.stroke();
 
-            // Crawling electric sparks on the beam
             for (let k = 0; k < 2; k++) {
-              const sparkWorld = ((g.time * (190 + k * 70) + k * 420) % Math.max(200, totalLen));
+              const sparkWorld = (g.time * (190 + k * 70) + k * 420) % Math.max(200, totalLen);
               const sx = toScreenX(sparkWorld);
               if (sx > -30 && sx < cw + 30) {
                 ctx.strokeStyle = k === 0 ? '#fde047' : '#7dd3fc';
@@ -718,18 +737,15 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
             ctx.restore();
           }
 
-          // 4. Left Start Building Rooftop (worldX <= 0; scrolls off to the left as Kaiji walks onto the beam!)
+          // 3. Left Start Building Rooftop
           if (beamStartX > -20) {
             const bRight = beamStartX + 4;
             ctx.fillStyle = '#111827';
             ctx.fillRect(0, beamY - 4, bRight, ch - beamY + 20);
-            // Rooftop parapet slab
             ctx.fillStyle = '#334155';
             ctx.fillRect(0, beamY - 10, bRight + 4, 10);
-            // Yellow/black caution edge
             ctx.fillStyle = '#facc15';
             ctx.fillRect(bRight - 18, beamY - 10, 18, 6);
-            // Building vertical concrete edge + windows
             ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
             ctx.lineWidth = 2;
             ctx.beginPath();
@@ -743,7 +759,6 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
                 ctx.fillRect(wx, wy, 36, 18);
               }
             }
-            // Start rooftop marker
             ctx.fillStyle = '#94a3b8';
             ctx.font = '800 12px sans-serif';
             ctx.textAlign = 'right';
@@ -751,24 +766,21 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
             ctx.textAlign = 'left';
           }
 
-          // 5. Right Destination Building Rooftop (worldX >= totalLen; gradually scrolls in from right near finish!)
+          // 4. Right Destination Building Rooftop
           if (beamEndX < cw + 20) {
             const bLeft = beamEndX - 4;
             const bW = Math.max(260, cw - bLeft + 40);
-            // Main building wall
             ctx.fillStyle = '#111827';
             ctx.fillRect(bLeft, beamY - 140, bW, ch - beamY + 160);
             ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
             ctx.lineWidth = 2;
             ctx.strokeRect(bLeft, beamY - 140, bW, ch - beamY + 160);
 
-            // Rooftop floor ledge aligned with steel beam
             ctx.fillStyle = '#475569';
             ctx.fillRect(bLeft - 4, beamY - 10, bW, 10);
             ctx.fillStyle = '#10b981';
             ctx.fillRect(bLeft - 2, beamY - 10, 22, 6);
 
-            // Warm glowing Starside Hotel glass entrance door
             const doorX = bLeft + 46;
             const doorW = 54;
             const doorH = 92;
@@ -787,7 +799,7 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
             ctx.fillText('终点大楼 · 安全区', bLeft + 16, beamY - doorH - 22);
           }
 
-          // 6. Manga "沙沙..." / "ざわ..." tension atmosphere
+          // 5. Tension "沙沙..."
           const progress = g.step / t.steps;
           if (progress >= 0.35 || g.mistakes >= 1 || g.phase === 'wind_qte') {
             ctx.save();
@@ -800,25 +812,31 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
             ctx.restore();
           }
 
-          // 7. Chibi Kaiji Sprite — ALWAYS horizontally centered at centerX!
+          // 6. Chibi Kaiji — Smooth Grounded Walk Cycle (Stand -> Stride Left/Right -> Stand, NO Hopping!)
           const isCrying = progress >= 0.65 || g.mistakes >= 2;
           const inWind = g.phase === 'wind_warn' || g.phase === 'wind_qte';
           const isShocked = g.phase === 'shocked';
           const isFalling = g.phase === 'falling';
           const isVictory = g.phase === 'victory';
+          const isMidStride = g.stepAnimProgress > 0.12 && g.stepAnimProgress < 0.86;
+          const isOddStep = g.step % 2 === 1;
 
           const showSkeleton = isShocked && Math.floor(g.time * 22) % 2 === 0;
-          const spriteKey = isVictory
-            ? 'win'
-            : isFalling
-            ? 'fall'
-            : showSkeleton
-            ? 'shock'
-            : inWind
-            ? 'wind'
-            : isCrying
-            ? 'cry'
-            : 'walk';
+          let spriteKey = 'stand';
+          if (isVictory) {
+            spriteKey = 'win';
+          } else if (isFalling) {
+            spriteKey = 'fall';
+          } else if (showSkeleton) {
+            spriteKey = 'shock';
+          } else if (inWind) {
+            spriteKey = 'wind';
+          } else if (isMidStride) {
+            if (isCrying) spriteKey = isOddStep ? 'cryA' : 'cryB';
+            else spriteKey = isOddStep ? 'walkA' : 'walkB';
+          } else {
+            spriteKey = isCrying ? 'cryA' : 'stand';
+          }
 
           const spriteImg = imagesRef.current[spriteKey];
           const spriteH = isTablet ? 196 : 146;
@@ -826,15 +844,19 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
             ? spriteH * (spriteImg.naturalWidth / spriteImg.naturalHeight)
             : spriteH;
 
-          let sway = Math.sin(g.time * (isCrying ? 4.8 : 2.6)) * (isCrying ? 0.075 : 0.032);
+          // Subtle natural walking lean & balance sway (feet stay planted on beam!)
+          let sway = Math.sin(g.time * (isCrying ? 4.4 : 2.3)) * (isCrying ? 0.055 : 0.024);
+          if (isMidStride) {
+            sway = 0.06 * Math.sin(g.stepAnimProgress * Math.PI); // slight forward lean when stepping
+          }
           if (inWind) {
             sway = Math.sin(g.time * 11) * (0.14 + g.windIdle * 0.11) - (0.06 + g.windIdle * 0.08);
           }
           if (isShocked) sway = Math.sin(g.time * 42) * 0.14;
 
-          let yOff = -Math.sin(g.stepHop * Math.PI) * 18;
-          if (isVictory) yOff = -Math.abs(Math.sin(g.time * 7)) * 12;
-          if (isShocked) yOff = 6;
+          // Grounded subtle weight shift (±2.5px max during stride, ZERO jumping!)
+          let yOff = isMidStride ? -Math.sin(g.stepAnimProgress * Math.PI) * 2.5 : 0;
+          if (isShocked) yOff = 5;
           if (isFalling) {
             yOff = g.fallProgress * 280;
             sway = -g.fallProgress * 2.2;
@@ -844,7 +866,7 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
           ctx.translate(centerX, beamY - 2 + yOff);
 
           if (!isFalling) {
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
             ctx.beginPath();
             ctx.ellipse(0, 2, isTablet ? 34 : 26, 6, 0, 0, Math.PI * 2);
             ctx.fill();
@@ -869,7 +891,7 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
 
           ctx.restore();
 
-          // 8. Strong Wind Streaks across the entire 2D viewport
+          // 7. Strong Wind Streaks
           if (inWind) {
             ctx.save();
             ctx.strokeStyle = 'rgba(186, 230, 253, 0.65)';
@@ -903,6 +925,7 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
   }, [isTablet, registerWindIdle, sfx, triggerFlash]);
 
   const currentTier = TIERS[tierIdx];
+  const selectedTier = TIERS[selectedTierIdx];
   const progressPct = Math.round((step / currentTier.steps) * 100);
   const inWind = phase === 'wind_warn' || phase === 'wind_qte';
   const effectiveZone = inWind ? Math.max(12, safeWidth * 1.05) : safeWidth;
@@ -964,589 +987,1021 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({ user, onUserUpdate
         }}
       />
 
-      {/* Top HUD Bar — Matching Existing Site Style */}
-      <div
-        style={{
-          position: 'relative',
-          zIndex: 6,
-          padding: isTablet ? '14px 24px 8px' : '10px 14px 6px',
-          display: 'flex',
-          alignItems: 'flex-start',
-          justifyContent: 'space-between',
-          gap: 10,
-          background: 'linear-gradient(180deg, rgba(5,8,16,0.9) 0%, rgba(5,8,16,0) 100%)',
-        }}
-      >
-        {/* Left: Return Button */}
-        <button
-          onClick={handleBackClick}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6,
-            padding: isTablet ? '9px 16px' : '7px 12px',
-            borderRadius: 10,
-            background: 'rgba(15, 28, 34, 0.88)',
-            border: '1px solid rgba(52, 211, 153, 0.45)',
-            color: '#e2e8f0',
-            fontSize: isTablet ? 14 : 12,
-            fontWeight: 700,
-            cursor: 'pointer',
-            flexShrink: 0,
-          }}
-        >
-          <ArrowLeft size={15} />
-          <span>返回大厅</span>
-        </button>
-
-        {/* Center: Progress Card with Chibi Kaiji Marker */}
-        <div
-          style={{
-            flex: 1,
-            maxWidth: isTablet ? 460 : 340,
-            background: 'rgba(13, 16, 26, 0.88)',
-            border: '1px solid rgba(212, 166, 74, 0.55)',
-            borderRadius: 12,
-            padding: isTablet ? '9px 16px' : '6px 12px',
-            boxShadow: '0 6px 20px rgba(0,0,0,0.45)',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-            <span style={{ fontSize: 11, color: '#94a3b8', fontWeight: 700 }}>起点</span>
-            <span style={{ fontSize: isTablet ? 13 : 12, fontWeight: 900, color: '#fef08a' }}>
-              第 {step} / {currentTier.steps} 步（{progressPct}%）
-            </span>
-            <span style={{ fontSize: 11, color: '#fbbf24', fontWeight: 700 }}>终点</span>
-          </div>
+      {/* ==================== IN-GAME HUD ==================== */}
+      {phase !== 'menu' && (
+        <>
           <div
             style={{
               position: 'relative',
-              height: 8,
-              borderRadius: 99,
-              background: 'rgba(30, 41, 59, 0.92)',
-              border: '1px solid rgba(250, 204, 21, 0.35)',
+              zIndex: 6,
+              padding: isTablet ? '14px 24px 8px' : '10px 14px 6px',
+              display: 'flex',
+              alignItems: 'flex-start',
+              justifyContent: 'space-between',
+              gap: 10,
+              background: 'linear-gradient(180deg, rgba(5,8,16,0.9) 0%, rgba(5,8,16,0) 100%)',
             }}
           >
+            <button
+              onClick={handleBackClick}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: isTablet ? '9px 16px' : '7px 12px',
+                borderRadius: 10,
+                background: 'rgba(15, 28, 34, 0.88)',
+                border: '1px solid rgba(52, 211, 153, 0.45)',
+                color: '#e2e8f0',
+                fontSize: isTablet ? 14 : 12,
+                fontWeight: 700,
+                cursor: 'pointer',
+                flexShrink: 0,
+              }}
+            >
+              <ArrowLeft size={15} />
+              <span>返回大厅</span>
+            </button>
+
+            {/* Center Progress Card */}
             <div
               style={{
-                height: '100%',
-                width: `${progressPct}%`,
-                borderRadius: 99,
-                background: 'linear-gradient(90deg, #f59e0b, #facc15)',
-                transition: 'width 0.28s cubic-bezier(0.22, 1, 0.36, 1)',
+                flex: 1,
+                maxWidth: isTablet ? 460 : 340,
+                background: 'rgba(13, 16, 26, 0.88)',
+                border: '1px solid rgba(212, 166, 74, 0.55)',
+                borderRadius: 12,
+                padding: isTablet ? '9px 16px' : '6px 12px',
+                boxShadow: '0 6px 20px rgba(0,0,0,0.45)',
               }}
-            />
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                <span style={{ fontSize: 11, color: '#94a3b8', fontWeight: 700 }}>起点</span>
+                <span style={{ fontSize: isTablet ? 13 : 12, fontWeight: 900, color: '#fef08a' }}>
+                  第 {step} / {currentTier.steps} 步（{progressPct}%）
+                </span>
+                <span style={{ fontSize: 11, color: '#fbbf24', fontWeight: 700 }}>终点</span>
+              </div>
+              <div
+                style={{
+                  position: 'relative',
+                  height: 8,
+                  borderRadius: 99,
+                  background: 'rgba(30, 41, 59, 0.92)',
+                  border: '1px solid rgba(250, 204, 21, 0.35)',
+                }}
+              >
+                <div
+                  style={{
+                    height: '100%',
+                    width: `${progressPct}%`,
+                    borderRadius: 99,
+                    background: 'linear-gradient(90deg, #f59e0b, #facc15)',
+                    transition: 'width 0.3s cubic-bezier(0.22, 1, 0.36, 1)',
+                  }}
+                />
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: '50%',
+                    left: `${progressPct}%`,
+                    width: 24,
+                    height: 24,
+                    borderRadius: '50%',
+                    transform: 'translate(-50%, -50%)',
+                    border: '1.5px solid #facc15',
+                    background: '#0f172a',
+                    overflow: 'hidden',
+                    boxShadow: '0 0 8px rgba(250,204,21,0.75)',
+                    transition: 'left 0.3s cubic-bezier(0.22, 1, 0.36, 1)',
+                  }}
+                >
+                  <img
+                    src="/assets/brave/kaiji_stand.png"
+                    alt="开司"
+                    style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: '50% 10%' }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Right Stats */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexShrink: 0 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: isTablet ? '8px 13px' : '6px 10px',
+                  borderRadius: 10,
+                  background: 'rgba(13, 16, 26, 0.88)',
+                  border: '1px solid rgba(212, 166, 74, 0.5)',
+                  color: '#fde047',
+                  fontSize: isTablet ? 14 : 12,
+                  fontWeight: 800,
+                }}
+              >
+                <Coins size={14} color="#fbbf24" />
+                <span>{user.coins.toLocaleString()}</span>
+              </div>
+
+              <div
+                style={{
+                  padding: isTablet ? '8px 13px' : '6px 10px',
+                  borderRadius: 10,
+                  background: 'rgba(13, 16, 26, 0.88)',
+                  border: '1px solid rgba(212, 166, 74, 0.5)',
+                  color: '#fef3c7',
+                  fontSize: isTablet ? 13 : 11.5,
+                  fontWeight: 800,
+                }}
+              >
+                奖金 {currentTier.prize.toLocaleString()}
+              </div>
+
+              <div
+                title="最多允许 2 次触电失误，第 3 次直接坠落"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 3,
+                  padding: isTablet ? '6px 10px' : '5px 8px',
+                  borderRadius: 10,
+                  background: 'rgba(13, 16, 26, 0.88)',
+                  border: '1px solid rgba(56, 189, 248, 0.45)',
+                }}
+              >
+                {[1, 2, 3].map((i) => {
+                  const alive = i <= 3 - mistakes;
+                  return (
+                    <Zap
+                      key={i}
+                      size={isTablet ? 17 : 15}
+                      color={alive ? '#38bdf8' : '#475569'}
+                      fill={alive ? '#38bdf8' : 'none'}
+                      style={{ opacity: alive ? 1 : 0.35, transition: 'all 0.2s ease' }}
+                    />
+                  );
+                })}
+              </div>
+
+              <VolumeControlButton compact={!isTablet} />
+            </div>
+          </div>
+
+          {/* Strong Wind Alert Banner */}
+          {inWind && (
             <div
               style={{
                 position: 'absolute',
-                top: '50%',
-                left: `${progressPct}%`,
-                width: 24,
-                height: 24,
-                borderRadius: '50%',
-                transform: 'translate(-50%, -50%)',
-                border: '1.5px solid #facc15',
-                background: '#0f172a',
-                overflow: 'hidden',
-                boxShadow: '0 0 8px rgba(250,204,21,0.75)',
-                transition: 'left 0.28s cubic-bezier(0.22, 1, 0.36, 1)',
+                top: isTablet ? 92 : 76,
+                left: '50%',
+                transform: 'translateX(-50%)',
+                zIndex: 7,
+                background: 'linear-gradient(90deg, rgba(159,18,57,0.95), rgba(225,29,72,0.96), rgba(159,18,57,0.95))',
+                border: '1.5px solid #fde047',
+                borderRadius: 12,
+                padding: '7px 16px',
+                boxShadow: '0 0 24px rgba(244,63,94,0.7)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 12,
+                whiteSpace: 'nowrap',
               }}
             >
-              <img
-                src="/assets/brave/kaiji_walk.png"
-                alt="开司"
-                style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: '50% 10%' }}
+              <span style={{ fontSize: isTablet ? 14 : 12.5, fontWeight: 900, color: '#fef08a' }}>
+                {phase === 'wind_warn' ? '⚠ 高空强风来袭 · 准备连中 3 次！' : `⚠ 强风稳控 · 连中 3 次通过（${windHits}/3）`}
+              </span>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  background: 'rgba(16,185,129,0.28)',
+                  border: '1px solid rgba(110,231,183,0.55)',
+                  padding: '2px 8px',
+                  borderRadius: 7,
+                  fontSize: 11.5,
+                  fontWeight: 800,
+                }}
+              >
+                <span>稳住</span>
+                {[1, 2, 3].map((n) => (
+                  <span
+                    key={n}
+                    style={{
+                      width: 9,
+                      height: 9,
+                      borderRadius: '50%',
+                      background: n <= windHits ? '#34d399' : 'rgba(255,255,255,0.25)',
+                      border: '1px solid #fff',
+                    }}
+                  />
+                ))}
+              </div>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  background: 'rgba(0,0,0,0.38)',
+                  padding: '2px 8px',
+                  borderRadius: 7,
+                  fontSize: 11.5,
+                  fontWeight: 800,
+                }}
+              >
+                <span>放空</span>
+                {[1, 2, 3].map((n) => (
+                  <span
+                    key={n}
+                    style={{
+                      width: 9,
+                      height: 9,
+                      borderRadius: '50%',
+                      background: n <= windIdle ? '#f43f5e' : 'rgba(255,255,255,0.25)',
+                      border: '1px solid #fde047',
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Floating Toast */}
+          {toast && (
+            <div
+              style={{
+                position: 'absolute',
+                top: '33%',
+                left: '50%',
+                transform: 'translate(-50%, -50%)',
+                zIndex: 8,
+                pointerEvents: 'none',
+                fontSize: isTablet ? 24 : 19,
+                fontWeight: 900,
+                color: toast.color,
+                textShadow: '0 4px 16px rgba(0,0,0,0.95)',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {toast.text}
+            </div>
+          )}
+
+          {/* Bottom Timing Bar */}
+          <div
+            style={{
+              position: 'absolute',
+              left: '50%',
+              bottom: isTablet ? 30 : 18,
+              transform: 'translateX(-50%)',
+              width: isTablet ? 'min(540px, 58vw)' : 'min(420px, 56vw)',
+              zIndex: 6,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                fontSize: isTablet ? 12 : 10.5,
+                color: inWind ? '#fde047' : '#cbd5e1',
+                fontWeight: 700,
+                textShadow: '0 1px 4px rgba(0,0,0,0.9)',
+              }}
+            >
+              <span>
+                {inWind
+                  ? `点错直接吹落！连续放空 ${windIdle}/3（第 3 次吹落）`
+                  : '无风自由瞄准（无超时）· 点错触电'}
+              </span>
+              <span>
+                安全区 {Math.round(effectiveZone)}% · {speedMult}x
+              </span>
+            </div>
+
+            <div
+              style={{
+                position: 'relative',
+                height: isTablet ? 34 : 28,
+                borderRadius: 12,
+                background: 'linear-gradient(180deg, rgba(13,16,26,0.94) 0%, rgba(28,35,54,0.95) 100%)',
+                border: inWind ? '2px solid #f43f5e' : '1.5px solid rgba(212, 166, 74, 0.7)',
+                boxShadow: inWind
+                  ? '0 0 20px rgba(244,63,94,0.5), inset 0 3px 10px rgba(0,0,0,0.8)'
+                  : '0 6px 20px rgba(0,0,0,0.6), inset 0 3px 10px rgba(0,0,0,0.75)',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  bottom: 0,
+                  left: `${(100 - effectiveZone) / 2}%`,
+                  width: `${effectiveZone}%`,
+                  background: inWind
+                    ? 'linear-gradient(180deg, rgba(250,204,21,0.6) 0%, rgba(234,179,8,0.9) 100%)'
+                    : 'linear-gradient(180deg, rgba(16,185,129,0.55) 0%, rgba(5,150,105,0.88) 100%)',
+                  borderLeft: inWind ? '2px solid #fef08a' : '2px solid #6ee7b7',
+                  borderRight: inWind ? '2px solid #fef08a' : '2px solid #6ee7b7',
+                  boxShadow: inWind ? '0 0 16px rgba(250,204,21,0.7)' : '0 0 16px rgba(16,185,129,0.55)',
+                  transition: 'width 0.22s ease, left 0.22s ease',
+                }}
+              />
+              <div
+                ref={pointerElRef}
+                style={{
+                  position: 'absolute',
+                  top: -2,
+                  bottom: -2,
+                  left: '50%',
+                  width: 7,
+                  transform: 'translateX(-50%)',
+                  borderRadius: 4,
+                  background: '#ffffff',
+                  boxShadow: '0 0 12px #ffffff, 0 0 20px #38bdf8',
+                }}
               />
             </div>
           </div>
-        </div>
 
-        {/* Right: Coins, Prize, 3 Electric Tolerance Pips, Volume */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexShrink: 0 }}>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 5,
-              padding: isTablet ? '8px 13px' : '6px 10px',
-              borderRadius: 10,
-              background: 'rgba(13, 16, 26, 0.88)',
-              border: '1px solid rgba(212, 166, 74, 0.5)',
-              color: '#fde047',
-              fontSize: isTablet ? 14 : 12,
-              fontWeight: 800,
+          {/* Bottom-Right Crafted Arcade Metallic Emblem Circular Action Button */}
+          <button
+            onPointerDown={(e) => {
+              e.preventDefault();
+              if (!canClickAction) return;
+              setBtnPressed(true);
+              handleAction();
             }}
-          >
-            <Coins size={14} color="#fbbf24" />
-            <span>{user.coins.toLocaleString()}</span>
-          </div>
-
-          <div
-            style={{
-              padding: isTablet ? '8px 13px' : '6px 10px',
-              borderRadius: 10,
-              background: 'rgba(13, 16, 26, 0.88)',
-              border: '1px solid rgba(212, 166, 74, 0.5)',
-              color: '#fef3c7',
-              fontSize: isTablet ? 13 : 11.5,
-              fontWeight: 800,
-            }}
-          >
-            奖金 {currentTier.prize.toLocaleString()}
-          </div>
-
-          <div
-            title="最多允许 2 次触电失误，第 3 次直接坠落"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 3,
-              padding: isTablet ? '6px 10px' : '5px 8px',
-              borderRadius: 10,
-              background: 'rgba(13, 16, 26, 0.88)',
-              border: '1px solid rgba(56, 189, 248, 0.45)',
-            }}
-          >
-            {[1, 2, 3].map((i) => {
-              const alive = i <= 3 - mistakes;
-              return (
-                <Zap
-                  key={i}
-                  size={isTablet ? 17 : 15}
-                  color={alive ? '#38bdf8' : '#475569'}
-                  fill={alive ? '#38bdf8' : 'none'}
-                  style={{ opacity: alive ? 1 : 0.35, transition: 'all 0.2s ease' }}
-                />
-              );
-            })}
-          </div>
-
-          <VolumeControlButton compact={!isTablet} />
-        </div>
-      </div>
-
-      {/* Strong Wind Alert Banner */}
-      {inWind && (
-        <div
-          style={{
-            position: 'absolute',
-            top: isTablet ? 92 : 76,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            zIndex: 7,
-            background: 'linear-gradient(90deg, rgba(159,18,57,0.95), rgba(225,29,72,0.96), rgba(159,18,57,0.95))',
-            border: '1.5px solid #fde047',
-            borderRadius: 12,
-            padding: '7px 16px',
-            boxShadow: '0 0 24px rgba(244,63,94,0.7)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 12,
-            whiteSpace: 'nowrap',
-          }}
-        >
-          <span style={{ fontSize: isTablet ? 14 : 12.5, fontWeight: 900, color: '#fef08a' }}>
-            {phase === 'wind_warn' ? '⚠ 高空强风来袭 · 准备连中 3 次！' : `⚠ 强风稳控 · 连中 3 次通过（${windHits}/3）`}
-          </span>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 4,
-              background: 'rgba(16,185,129,0.28)',
-              border: '1px solid rgba(110,231,183,0.55)',
-              padding: '2px 8px',
-              borderRadius: 7,
-              fontSize: 11.5,
-              fontWeight: 800,
-            }}
-          >
-            <span>稳住</span>
-            {[1, 2, 3].map((n) => (
-              <span
-                key={n}
-                style={{
-                  width: 9,
-                  height: 9,
-                  borderRadius: '50%',
-                  background: n <= windHits ? '#34d399' : 'rgba(255,255,255,0.25)',
-                  border: '1px solid #fff',
-                }}
-              />
-            ))}
-          </div>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 4,
-              background: 'rgba(0,0,0,0.38)',
-              padding: '2px 8px',
-              borderRadius: 7,
-              fontSize: 11.5,
-              fontWeight: 800,
-            }}
-          >
-            <span>放空</span>
-            {[1, 2, 3].map((n) => (
-              <span
-                key={n}
-                style={{
-                  width: 9,
-                  height: 9,
-                  borderRadius: '50%',
-                  background: n <= windIdle ? '#f43f5e' : 'rgba(255,255,255,0.25)',
-                  border: '1px solid #fde047',
-                }}
-              />
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Center Floating Toast */}
-      {toast && (
-        <div
-          style={{
-            position: 'absolute',
-            top: '33%',
-            left: '50%',
-            transform: 'translate(-50%, -50%)',
-            zIndex: 8,
-            pointerEvents: 'none',
-            fontSize: isTablet ? 24 : 19,
-            fontWeight: 900,
-            color: toast.color,
-            textShadow: '0 4px 16px rgba(0,0,0,0.95)',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {toast.text}
-        </div>
-      )}
-
-      {/* Bottom Timing Gauge Bar (Bottom Center) */}
-      <div
-        style={{
-          position: 'absolute',
-          left: '50%',
-          bottom: isTablet ? 30 : 18,
-          transform: 'translateX(-50%)',
-          width: isTablet ? 'min(540px, 60vw)' : 'min(420px, 58vw)',
-          zIndex: 6,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 6,
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            fontSize: isTablet ? 12 : 10.5,
-            color: inWind ? '#fde047' : '#cbd5e1',
-            fontWeight: 700,
-            textShadow: '0 1px 4px rgba(0,0,0,0.9)',
-          }}
-        >
-          <span>
-            {inWind
-              ? `点错直接吹落！连续放空 ${windIdle}/3（第 3 次吹落）`
-              : '无风自由瞄准（无超时）· 点错触电'}
-          </span>
-          <span>
-            安全区 {Math.round(effectiveZone)}% · {speedMult}x
-          </span>
-        </div>
-
-        <div
-          style={{
-            position: 'relative',
-            height: isTablet ? 34 : 28,
-            borderRadius: 12,
-            background: 'linear-gradient(180deg, rgba(13,16,26,0.94) 0%, rgba(28,35,54,0.95) 100%)',
-            border: inWind ? '2px solid #f43f5e' : '1.5px solid rgba(212, 166, 74, 0.7)',
-            boxShadow: inWind
-              ? '0 0 20px rgba(244,63,94,0.5), inset 0 3px 10px rgba(0,0,0,0.8)'
-              : '0 6px 20px rgba(0,0,0,0.6), inset 0 3px 10px rgba(0,0,0,0.75)',
-            overflow: 'hidden',
-          }}
-        >
-          {/* Safe Zone */}
-          <div
+            onPointerUp={() => setBtnPressed(false)}
+            onPointerLeave={() => setBtnPressed(false)}
+            disabled={!canClickAction}
+            aria-label={inWind ? '稳住重心' : '踩步前进'}
             style={{
               position: 'absolute',
-              top: 0,
-              bottom: 0,
-              left: `${(100 - effectiveZone) / 2}%`,
-              width: `${effectiveZone}%`,
+              right: isTablet ? 32 : 18,
+              bottom: isTablet ? 22 : 14,
+              zIndex: 7,
+              width: isTablet ? 114 : 92,
+              height: isTablet ? 114 : 92,
+              padding: 5,
+              borderRadius: '50%',
+              border: 'none',
               background: inWind
-                ? 'linear-gradient(180deg, rgba(250,204,21,0.6) 0%, rgba(234,179,8,0.9) 100%)'
-                : 'linear-gradient(180deg, rgba(16,185,129,0.55) 0%, rgba(5,150,105,0.88) 100%)',
-              borderLeft: inWind ? '2px solid #fef08a' : '2px solid #6ee7b7',
-              borderRight: inWind ? '2px solid #fef08a' : '2px solid #6ee7b7',
-              boxShadow: inWind ? '0 0 16px rgba(250,204,21,0.7)' : '0 0 16px rgba(16,185,129,0.55)',
-              transition: 'width 0.22s ease, left 0.22s ease',
+                ? 'conic-gradient(from 40deg, #fef08a, #f43f5e, #fbbf24, #be123c, #fef08a)'
+                : 'conic-gradient(from 40deg, #fef08a, #b45309, #fde047, #78350f, #fef08a)',
+              boxShadow: inWind
+                ? '0 0 32px rgba(244,63,94,0.85), 0 10px 26px rgba(0,0,0,0.75)'
+                : '0 0 24px rgba(245,158,11,0.45), 0 10px 26px rgba(0,0,0,0.75)',
+              cursor: canClickAction ? 'pointer' : 'not-allowed',
+              opacity: canClickAction ? 1 : 0.48,
+              transform: btnPressed ? 'scale(0.92)' : 'scale(1)',
+              transition: 'transform 0.08s ease, opacity 0.15s ease',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
             }}
-          />
-          {/* Moving Pointer */}
-          <div
-            ref={pointerElRef}
-            style={{
-              position: 'absolute',
-              top: -2,
-              bottom: -2,
-              left: '50%',
-              width: 7,
-              transform: 'translateX(-50%)',
-              borderRadius: 4,
-              background: '#ffffff',
-              boxShadow: '0 0 12px #ffffff, 0 0 20px #38bdf8',
-            }}
-          />
-        </div>
-      </div>
+          >
+            {/* Inner Dark Groove + Sculpted Gloss Dome */}
+            <div
+              style={{
+                width: '100%',
+                height: '100%',
+                borderRadius: '50%',
+                border: '2px solid rgba(15, 10, 8, 0.85)',
+                background: inWind
+                  ? 'radial-gradient(circle at 35% 24%, #fb7185 0%, #e11d48 48%, #881337 100%)'
+                  : 'radial-gradient(circle at 35% 24%, #fb923c 0%, #dc2626 52%, #7f1d1d 100%)',
+                boxShadow: btnPressed
+                  ? 'inset 0 6px 14px rgba(0,0,0,0.65)'
+                  : 'inset 0 3px 10px rgba(255,255,255,0.38), inset 0 -6px 14px rgba(0,0,0,0.55)',
+                position: 'relative',
+                overflow: 'hidden',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              {/* Top Specular Glass Reflection */}
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 4,
+                  left: '16%',
+                  right: '16%',
+                  height: '36%',
+                  borderRadius: '50%',
+                  background: 'linear-gradient(180deg, rgba(255,255,255,0.42) 0%, rgba(255,255,255,0) 100%)',
+                  pointerEvents: 'none',
+                }}
+              />
+              {/* Custom SVG Action Emblem */}
+              {inWind ? (
+                <svg width={isTablet ? 44 : 36} height={isTablet ? 44 : 36} viewBox="0 0 48 48" fill="none" style={{ filter: 'drop-shadow(0 2px 6px rgba(0,0,0,0.55))' }}>
+                  <path d="M24 5L9 11.5V23.5C9 33 15.5 40.8 24 43.5C32.5 40.8 39 33 39 23.5V11.5L24 5Z" fill="rgba(254,240,138,0.22)" stroke="#fef08a" strokeWidth="2.8" strokeLinejoin="round" />
+                  <path d="M26 12L17 26H24L22 36L32 22H25L26 12Z" fill="#fef08a" />
+                </svg>
+              ) : (
+                <svg width={isTablet ? 46 : 38} height={isTablet ? 46 : 38} viewBox="0 0 48 48" fill="none" style={{ filter: 'drop-shadow(0 2px 6px rgba(0,0,0,0.55))' }}>
+                  {/* Stylized Forward Stepping Boot + Motion Chevrons */}
+                  <path d="M8 34H32C35.5 34 38 31.8 38 29C38 26.8 36.2 25.4 33.4 25L26.5 23.8L22.5 14.5H13.5L15 24.5L9.5 27.5C8.5 28.1 8 29.1 8 30.2V34Z" fill="#fef08a" stroke="#7c2d12" strokeWidth="1.6" strokeLinejoin="round" />
+                  <path d="M31 11L37 16L31 21" stroke="#fef08a" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M38 11L44 16L38 21" stroke="#fde047" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" opacity="0.85" />
+                </svg>
+              )}
+              <span
+                style={{
+                  fontSize: isTablet ? 12.5 : 10.5,
+                  fontWeight: 900,
+                  color: '#fef08a',
+                  letterSpacing: 1,
+                  marginTop: -2,
+                  textShadow: '0 1px 4px rgba(0,0,0,0.85)',
+                }}
+              >
+                {inWind ? `稳住 ${windHits}/3` : '踩步'}
+              </span>
+            </div>
+          </button>
+        </>
+      )}
 
-      {/* Bottom-Right Circular Thumb Action Button */}
-      <button
-        onPointerDown={(e) => {
-          e.preventDefault();
-          if (canClickAction) handleAction();
-        }}
-        disabled={!canClickAction}
-        style={{
-          position: 'absolute',
-          right: isTablet ? 34 : 20,
-          bottom: isTablet ? 24 : 14,
-          zIndex: 7,
-          width: isTablet ? 106 : 84,
-          height: isTablet ? 106 : 84,
-          borderRadius: '50%',
-          border: inWind ? '3px solid #fef08a' : '2.5px solid #fde047',
-          background: inWind
-            ? 'radial-gradient(circle at 32% 28%, #fb7185 0%, #e11d48 55%, #9f1239 100%)'
-            : 'radial-gradient(circle at 32% 28%, #fb923c 0%, #e11d48 58%, #9f1239 100%)',
-          boxShadow: inWind
-            ? '0 0 28px rgba(244,63,94,0.8), inset 0 2px 8px rgba(255,255,255,0.4)'
-            : '0 8px 26px rgba(225,29,72,0.6), inset 0 2px 8px rgba(255,255,255,0.35)',
-          color: '#fff',
-          cursor: canClickAction ? 'pointer' : 'not-allowed',
-          opacity: canClickAction ? 1 : 0.48,
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 2,
-          transition: 'transform 0.08s ease, opacity 0.15s ease',
-        }}
-      >
-        <span style={{ fontSize: isTablet ? 18 : 15, fontWeight: 900, letterSpacing: 1, lineHeight: 1.15 }}>
-          {inWind ? '稳住' : '踩步'}
-        </span>
-        <span style={{ fontSize: isTablet ? 14 : 12, fontWeight: 800, color: '#fef08a', lineHeight: 1.1 }}>
-          {inWind ? `重心 ${windHits}/3` : '前进'}
-        </span>
-      </button>
-
-      {/* Tier Selection Modal */}
+      {/* ==================== FULL-SCREEN CINEMATIC PREP / TIER SELECT SCREEN ==================== */}
       {phase === 'menu' && (
         <div
           style={{
             position: 'absolute',
             inset: 0,
             zIndex: 20,
-            background: 'rgba(5, 8, 16, 0.84)',
-            backdropFilter: 'blur(8px)',
+            background:
+              'radial-gradient(ellipse at 28% 12%, rgba(250,204,21,0.18), transparent 52%), linear-gradient(180deg, rgba(6,9,18,0.82) 0%, rgba(8,10,16,0.92) 100%)',
+            backdropFilter: 'blur(4px)',
             display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 16,
+            flexDirection: 'column',
+            padding: isTablet ? '18px 28px 22px' : '12px 18px 14px',
+            gap: isTablet ? 16 : 10,
           }}
         >
-          <div
-            style={{
-              width: 'min(680px, 96vw)',
-              background: 'linear-gradient(165deg, rgba(17,22,36,0.98) 0%, rgba(10,13,22,0.98) 100%)',
-              border: '1.5px solid rgba(212, 166, 74, 0.65)',
-              borderRadius: 16,
-              padding: isTablet ? '24px 26px' : '16px 18px',
-              boxShadow: '0 24px 60px rgba(0,0,0,0.82)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 12,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <div
-                  style={{
-                    width: 48,
-                    height: 48,
-                    borderRadius: 12,
-                    border: '1.5px solid rgba(250,204,21,0.65)',
-                    background: '#0f172a',
-                    overflow: 'hidden',
-                  }}
-                >
-                  <img
-                    src="/assets/brave/kaiji_walk.png"
-                    alt="开司"
-                    style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: '50% 10%' }}
-                  />
-                </div>
-                <div>
-                  <div style={{ fontSize: isTablet ? 21 : 18, fontWeight: 900, color: '#fde047' }}>
-                    勇敢者之路 · 74m 高空走钢梁
-                  </div>
-                  <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
-                    当前余额：🪙 {user.coins.toLocaleString()} · 固定角色：伊藤开司
-                  </div>
-                </div>
+          {/* Unified Top Nav Bar (matching RoomPrepPage / PachinkoPage) */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+            <button
+              onClick={onBack}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: isTablet ? '9px 16px' : '7px 14px',
+                borderRadius: 10,
+                background: 'rgba(15, 28, 34, 0.9)',
+                border: '1px solid rgba(52, 211, 153, 0.5)',
+                color: '#e2e8f0',
+                fontSize: isTablet ? 14 : 12.5,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              <ArrowLeft size={15} />
+              <span>返回大厅</span>
+            </button>
+
+            <div
+              style={{
+                padding: isTablet ? '8px 26px' : '6px 20px',
+                borderRadius: 12,
+                background: 'rgba(15, 18, 28, 0.92)',
+                border: '1px solid rgba(212, 166, 74, 0.65)',
+                boxShadow: '0 6px 22px rgba(0,0,0,0.5)',
+                textAlign: 'center',
+              }}
+            >
+              <div style={{ fontSize: isTablet ? 19 : 16, fontWeight: 900, color: '#fde047', letterSpacing: 1.5 }}>
+                勇敢者之路 · 74m 高空钢梁
               </div>
-              <button
-                onClick={onBack}
+              <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 1 }}>
+                星际酒店高空横渡 · 全档位 10 倍返还
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div
                 style={{
-                  padding: '6px 12px',
-                  borderRadius: 8,
-                  background: 'rgba(15, 28, 34, 0.9)',
-                  border: '1px solid rgba(52, 211, 153, 0.45)',
-                  color: '#e2e8f0',
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: isTablet ? '8px 14px' : '6px 12px',
+                  borderRadius: 10,
+                  background: 'rgba(15, 18, 28, 0.9)',
+                  border: '1px solid rgba(212, 166, 74, 0.55)',
+                  color: '#fde047',
+                  fontSize: isTablet ? 14 : 13,
+                  fontWeight: 800,
                 }}
               >
-                返回大厅
-              </button>
-            </div>
-
-            <div style={{ fontSize: 12, color: '#cbd5e1', lineHeight: 1.55 }}>
-              操控开司从左侧楼顶沿通电钢梁走到右侧楼顶，通关即获 <strong style={{ color: '#fde047' }}>10 倍金币</strong>。
-              无风时指针自由摆动（点错触电，累计 3 次坠落）；途中突袭 <strong style={{ color: '#fda4af' }}>高空强风</strong> 需连中 3 次稳住重心（点错任意 1 次或连续放空 3 次直接吹落）。中途退出视为放弃。
-            </div>
-
-            {errorMsg && (
-              <div style={{ fontSize: 12, color: '#fda4af', fontWeight: 700, background: 'rgba(244,63,94,0.16)', padding: '6px 10px', borderRadius: 8 }}>
-                {errorMsg}
+                <Coins size={15} color="#fbbf24" />
+                <span>{user.coins.toLocaleString()}</span>
               </div>
-            )}
+              <VolumeControlButton compact={!isTablet} />
+            </div>
+          </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
-              {TIERS.map((t, idx) => {
-                const canAfford = user.coins >= t.fee;
-                return (
-                  <button
-                    key={t.key}
-                    disabled={starting || !canAfford}
-                    onClick={() => startGame(idx)}
+          {/* Two-Column Cinematic Stage */}
+          <div
+            style={{
+              flex: 1,
+              minHeight: 0,
+              display: 'grid',
+              gridTemplateColumns: isTablet ? '36% 1fr' : '32% 1fr',
+              gap: isTablet ? 22 : 16,
+              alignItems: 'stretch',
+            }}
+          >
+            {/* Left Column: Full Kaiji Portrait + Slanted Banner + Quote */}
+            <div
+              style={{
+                position: 'relative',
+                borderRadius: 16,
+                background:
+                  'radial-gradient(circle at 50% 35%, rgba(250,204,21,0.16), rgba(11,15,26,0.88) 72%)',
+                border: '1px solid rgba(212, 166, 74, 0.45)',
+                overflow: 'hidden',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'flex-end',
+                alignItems: 'center',
+                padding: isTablet ? 16 : 10,
+              }}
+            >
+              <img
+                src="/assets/char_kaiji.png"
+                alt="伊藤开司"
+                style={{
+                  position: 'absolute',
+                  top: isTablet ? 14 : 6,
+                  height: isTablet ? '82%' : '80%',
+                  width: 'auto',
+                  objectFit: 'contain',
+                  filter: 'drop-shadow(0 12px 24px rgba(0,0,0,0.8))',
+                  pointerEvents: 'none',
+                }}
+              />
+              <div
+                style={{
+                  position: 'relative',
+                  zIndex: 2,
+                  width: '100%',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 6,
+                }}
+              >
+                <div
+                  style={{
+                    transform: 'skewX(-10deg)',
+                    background: 'linear-gradient(90deg, #be123c, #ea580c, #f59e0b)',
+                    border: '1.5px solid #fef08a',
+                    padding: isTablet ? '5px 18px' : '4px 14px',
+                    borderRadius: 6,
+                    boxShadow: '0 6px 18px rgba(225,29,72,0.5)',
+                  }}
+                >
+                  <span
                     style={{
-                      background: 'rgba(15, 23, 42, 0.9)',
-                      border: `1.5px solid ${canAfford ? 'rgba(212,166,74,0.45)' : 'rgba(100,116,139,0.25)'}`,
-                      borderRadius: 12,
-                      padding: isTablet ? '14px 12px' : '10px 10px',
-                      textAlign: 'left',
-                      cursor: canAfford && !starting ? 'pointer' : 'not-allowed',
-                      opacity: canAfford ? 1 : 0.48,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 5,
+                      display: 'inline-block',
+                      transform: 'skewX(10deg)',
+                      fontSize: isTablet ? 15 : 13,
+                      fontWeight: 900,
+                      color: '#fff',
+                      letterSpacing: 1,
                     }}
                   >
-                    <span
+                    伊藤开司 · 绝命挑战者
+                  </span>
+                </div>
+                <div
+                  style={{
+                    width: '100%',
+                    background: 'rgba(8, 11, 19, 0.86)',
+                    border: '1px solid rgba(212, 166, 74, 0.35)',
+                    borderRadius: 10,
+                    padding: isTablet ? '8px 12px' : '6px 10px',
+                    fontSize: isTablet ? 12 : 11,
+                    color: '#e2e8f0',
+                    textAlign: 'center',
+                    lineHeight: 1.45,
+                  }}
+                >
+                  「别往下看……只要一步步走完这根通电钢梁，就能赢得 10 倍逆转！」
+                </div>
+              </div>
+            </div>
+
+            {/* Right Column: Tier Selector Panel + Compact Rule Chips + CTA */}
+            <div
+              style={{
+                borderRadius: 16,
+                background: 'rgba(13, 17, 29, 0.9)',
+                border: '1px solid rgba(212, 166, 74, 0.5)',
+                padding: isTablet ? '20px 22px' : '12px 16px',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                gap: isTablet ? 14 : 9,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span style={{ fontSize: isTablet ? 17 : 14.5, fontWeight: 900, color: '#fde047' }}>
+                  选择挑战钢梁档位
+                </span>
+                <span style={{ fontSize: 11.5, color: '#94a3b8' }}>
+                  距离逐级 ×1.5 · 越贵安全区越窄
+                </span>
+              </div>
+
+              {/* 3 Tier Cards */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: isTablet ? 14 : 10, flex: 1 }}>
+                {TIERS.map((t, idx) => {
+                  const selected = selectedTierIdx === idx;
+                  const canAfford = user.coins >= t.fee;
+                  return (
+                    <button
+                      key={t.key}
+                      onClick={() => {
+                        setSelectedTierIdx(idx);
+                        setErrorMsg('');
+                      }}
                       style={{
-                        fontSize: 10.5,
-                        fontWeight: 800,
-                        padding: '2px 7px',
-                        borderRadius: 5,
-                        width: 'fit-content',
-                        background: t.badgeBg,
-                        color: t.accent,
+                        position: 'relative',
+                        borderRadius: 13,
+                        padding: isTablet ? '16px 14px' : '10px 10px',
+                        background: selected
+                          ? 'linear-gradient(160deg, rgba(30,41,59,0.98) 0%, rgba(15,23,42,0.98) 100%)'
+                          : 'rgba(15, 23, 42, 0.72)',
+                        border: selected
+                          ? `2px solid ${t.accent}`
+                          : '1.5px solid rgba(148,163,184,0.28)',
+                        boxShadow: selected ? `0 0 22px ${t.borderGlow}` : 'none',
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                        opacity: canAfford ? 1 : 0.55,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between',
+                        gap: 6,
+                        transition: 'all 0.16s ease',
                       }}
                     >
-                      {t.badge}
-                    </span>
-                    <div style={{ fontSize: isTablet ? 18 : 16, fontWeight: 900, color: '#fff' }}>
-                      入场 {t.fee.toLocaleString()} 金
-                    </div>
-                    <div style={{ fontSize: 12.5, fontWeight: 800, color: '#facc15' }}>
-                      通关奖 {t.prize.toLocaleString()} 金
-                    </div>
-                    <div style={{ fontSize: 11, color: '#94a3b8', lineHeight: 1.45 }}>
-                      距离：{t.steps} 步 · 安全区 {t.startZone}%→{t.endZone}%
-                    </div>
-                  </button>
-                );
-              })}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span
+                          style={{
+                            fontSize: 10.5,
+                            fontWeight: 800,
+                            padding: '2px 7px',
+                            borderRadius: 5,
+                            background: t.badgeBg,
+                            color: t.accent,
+                          }}
+                        >
+                          {t.badge}
+                        </span>
+                        <span style={{ fontSize: 11, fontWeight: 900, color: '#fde047' }}>10×</span>
+                      </div>
+
+                      <div>
+                        <div style={{ fontSize: isTablet ? 20 : 16, fontWeight: 900, color: '#fff' }}>
+                          {t.fee.toLocaleString()} 金币
+                        </div>
+                        <div style={{ fontSize: isTablet ? 13 : 11.5, fontWeight: 800, color: '#facc15', marginTop: 2 }}>
+                          通关奖 {t.prize.toLocaleString()}
+                        </div>
+                      </div>
+
+                      <div
+                        style={{
+                          fontSize: isTablet ? 11.5 : 10.5,
+                          color: '#cbd5e1',
+                          lineHeight: 1.5,
+                          borderTop: '1px solid rgba(148,163,184,0.18)',
+                          paddingTop: 6,
+                        }}
+                      >
+                        <div>总步数：<strong style={{ color: '#fff' }}>{t.steps} 步</strong></div>
+                        <div>安全区：{t.startZone}% → {t.endZone}%</div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Compact 3-pill Rule Strip */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '6px 9px',
+                    borderRadius: 9,
+                    background: 'rgba(16,185,129,0.12)',
+                    border: '1px solid rgba(52,211,153,0.3)',
+                    fontSize: 11,
+                    color: '#d1fae5',
+                  }}
+                >
+                  <Zap size={14} color="#34d399" style={{ flexShrink: 0 }} />
+                  <span>无风自由瞄准 · 3次触电坠落</span>
+                </div>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '6px 9px',
+                    borderRadius: 9,
+                    background: 'rgba(244,63,94,0.12)',
+                    border: '1px solid rgba(251,113,133,0.35)',
+                    fontSize: 11,
+                    color: '#ffe4e6',
+                  }}
+                >
+                  <Wind size={14} color="#fb7185" style={{ flexShrink: 0 }} />
+                  <span>强风连中3次 · 点错/放空3次吹落</span>
+                </div>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '6px 9px',
+                    borderRadius: 9,
+                    background: 'rgba(250,204,21,0.1)',
+                    border: '1px solid rgba(250,204,21,0.3)',
+                    fontSize: 11,
+                    color: '#fef3c7',
+                  }}
+                >
+                  <ShieldAlert size={14} color="#facc15" style={{ flexShrink: 0 }} />
+                  <span>中途退出/刷新按放弃处理</span>
+                </div>
+              </div>
+
+              {errorMsg && (
+                <div style={{ fontSize: 12, color: '#fda4af', fontWeight: 700, background: 'rgba(244,63,94,0.18)', padding: '6px 10px', borderRadius: 8 }}>
+                  {errorMsg}
+                </div>
+              )}
+
+              {/* Primary CTA Button (matching Start Match / CHECK / Shoot) */}
+              <button
+                disabled={starting || user.coins < selectedTier.fee}
+                onClick={() => startGame(selectedTierIdx)}
+                style={{
+                  width: '100%',
+                  height: isTablet ? 52 : 44,
+                  borderRadius: 12,
+                  border: '1.5px solid #fef08a',
+                  background: 'linear-gradient(90deg, #e11d48 0%, #ea580c 55%, #f59e0b 100%)',
+                  boxShadow: '0 8px 24px rgba(225,29,72,0.5)',
+                  color: '#fff',
+                  fontSize: isTablet ? 17 : 15,
+                  fontWeight: 900,
+                  letterSpacing: 1.5,
+                  cursor: starting || user.coins < selectedTier.fee ? 'not-allowed' : 'pointer',
+                  opacity: starting || user.coins < selectedTier.fee ? 0.5 : 1,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                }}
+              >
+                <Play size={18} fill="#fff" />
+                <span>
+                  {starting
+                    ? '正在踏上钢梁...'
+                    : `踏上${selectedTier.name}（入场 ${selectedTier.fee.toLocaleString()} 金 → 赢 ${selectedTier.prize.toLocaleString()} 金）`}
+                </span>
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Result Modal */}
+      {/* ==================== FULL-SCREEN CINEMATIC SETTLEMENT SCREEN (Matching Mahjong Settlement) ==================== */}
       {resultModal && (
         <div
           style={{
             position: 'absolute',
             inset: 0,
-            zIndex: 22,
-            background: 'rgba(5, 8, 16, 0.82)',
-            backdropFilter: 'blur(8px)',
+            zIndex: 25,
+            background: resultModal.win
+              ? 'radial-gradient(ellipse at 25% 45%, rgba(250,204,21,0.22), rgba(7,10,18,0.92) 70%)'
+              : 'radial-gradient(ellipse at 25% 45%, rgba(225,29,72,0.25), rgba(7,10,18,0.94) 70%)',
+            backdropFilter: 'blur(6px)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: 16,
+            padding: isTablet ? '24px 32px' : '14px 20px',
           }}
         >
           <div
             style={{
-              width: 'min(440px, 94vw)',
-              background: 'linear-gradient(165deg, #111827 0%, #090d16 100%)',
-              border: `1.5px solid ${resultModal.win ? '#facc15' : '#f43f5e'}`,
-              borderRadius: 16,
-              padding: '22px 24px',
-              boxShadow: '0 24px 60px rgba(0,0,0,0.85)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 14,
+              width: 'min(860px, 96vw)',
+              display: 'grid',
+              gridTemplateColumns: isTablet ? '34% 1fr' : '32% 1fr',
+              gap: isTablet ? 24 : 16,
+              alignItems: 'center',
             }}
           >
-            <div style={{ fontSize: 20, fontWeight: 900, color: resultModal.win ? '#fde047' : '#fda4af' }}>
-              {resultModal.title}
+            {/* Left: Kaiji Result Portrait + Slanted Crimson-Gold Banner + Quote */}
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+              <img
+                src={resultModal.win ? '/assets/brave/kaiji_win.png' : '/assets/brave/kaiji_fall.png'}
+                alt="开司结算"
+                style={{
+                  width: isTablet ? 230 : 168,
+                  height: isTablet ? 230 : 168,
+                  objectFit: 'contain',
+                  filter: resultModal.win
+                    ? 'drop-shadow(0 0 24px rgba(250,204,21,0.55))'
+                    : 'drop-shadow(0 0 24px rgba(244,63,94,0.55))',
+                }}
+              />
+              <div
+                style={{
+                  transform: 'skewX(-10deg)',
+                  background: resultModal.win
+                    ? 'linear-gradient(90deg, #d97706, #f59e0b, #fde047)'
+                    : 'linear-gradient(90deg, #9f1239, #e11d48, #f43f5e)',
+                  border: '2px solid #fef08a',
+                  padding: isTablet ? '7px 22px' : '5px 16px',
+                  borderRadius: 7,
+                  boxShadow: resultModal.win
+                    ? '0 8px 24px rgba(245,158,11,0.5)'
+                    : '0 8px 24px rgba(225,29,72,0.55)',
+                }}
+              >
+                <span
+                  style={{
+                    display: 'inline-block',
+                    transform: 'skewX(10deg)',
+                    fontSize: isTablet ? 19 : 15,
+                    fontWeight: 900,
+                    color: resultModal.win ? '#1c1917' : '#fff',
+                    letterSpacing: 1.5,
+                  }}
+                >
+                  {resultModal.banner}
+                </span>
+              </div>
+              <div
+                style={{
+                  fontSize: isTablet ? 12.5 : 11,
+                  color: '#cbd5e1',
+                  textAlign: 'center',
+                  lineHeight: 1.5,
+                  maxWidth: 240,
+                }}
+              >
+                {resultModal.quote}
+              </div>
             </div>
-            <div style={{ fontSize: 13, color: '#cbd5e1', lineHeight: 1.6 }}>{resultModal.desc}</div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-              <button
-                onClick={() => {
-                  setResultModal(null);
-                  gRef.current.phase = 'menu';
-                  setPhase('menu');
-                }}
+
+            {/* Right: Dark-Gold Structured Settlement Card */}
+            <div
+              style={{
+                background: 'linear-gradient(165deg, rgba(16,20,34,0.96) 0%, rgba(10,13,22,0.98) 100%)',
+                border: `1.5px solid ${resultModal.win ? 'rgba(250,204,21,0.7)' : 'rgba(244,63,94,0.65)'}`,
+                borderRadius: 16,
+                padding: isTablet ? '22px 26px' : '16px 20px',
+                boxShadow: '0 24px 60px rgba(0,0,0,0.8)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: isTablet ? 16 : 11,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ fontSize: isTablet ? 18 : 15.5, fontWeight: 900, color: '#fde047' }}>
+                  勇敢者之路结算 · {currentTier.name}
+                </div>
+                <button
+                  onClick={() => {
+                    setResultModal(null);
+                    gRef.current.phase = 'menu';
+                    setPhase('menu');
+                  }}
+                  style={{
+                    background: 'rgba(30,41,59,0.75)',
+                    border: '1px solid rgba(148,163,184,0.35)',
+                    borderRadius: 8,
+                    padding: '4px 10px',
+                    color: '#cbd5e1',
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  更换档位
+                </button>
+              </div>
+
+              {/* 3-Metric Breakdown Row */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+                <div style={{ background: 'rgba(15,23,42,0.85)', border: '1px solid rgba(148,163,184,0.22)', borderRadius: 10, padding: '10px 12px' }}>
+                  <div style={{ fontSize: 11, color: '#94a3b8' }}>行进距离</div>
+                  <div style={{ fontSize: isTablet ? 18 : 15, fontWeight: 900, color: '#fff', marginTop: 2 }}>
+                    {step} / {currentTier.steps} 步
+                  </div>
+                </div>
+                <div style={{ background: 'rgba(15,23,42,0.85)', border: '1px solid rgba(148,163,184,0.22)', borderRadius: 10, padding: '10px 12px' }}>
+                  <div style={{ fontSize: 11, color: '#94a3b8' }}>触电失误</div>
+                  <div style={{ fontSize: isTablet ? 18 : 15, fontWeight: 900, color: mistakes > 0 ? '#fda4af' : '#6ee7b7', marginTop: 2 }}>
+                    {mistakes} / 3 次
+                  </div>
+                </div>
+                <div style={{ background: 'rgba(15,23,42,0.85)', border: '1px solid rgba(148,163,184,0.22)', borderRadius: 10, padding: '10px 12px' }}>
+                  <div style={{ fontSize: 11, color: '#94a3b8' }}>闯过强风</div>
+                  <div style={{ fontSize: isTablet ? 18 : 15, fontWeight: 900, color: '#7dd3fc', marginTop: 2 }}>
+                    {windCleared} 次
+                  </div>
+                </div>
+              </div>
+
+              {/* Big Coin Delta Strip (matching Mahjong Settlement total bar) */}
+              <div
                 style={{
-                  padding: '9px 16px',
-                  borderRadius: 10,
-                  border: '1px solid rgba(148,163,184,0.4)',
-                  background: 'rgba(30,41,59,0.85)',
-                  color: '#e2e8f0',
-                  fontWeight: 700,
-                  cursor: 'pointer',
+                  background: resultModal.win
+                    ? 'linear-gradient(90deg, rgba(16,185,129,0.2) 0%, rgba(250,204,21,0.22) 100%)'
+                    : 'linear-gradient(90deg, rgba(159,18,57,0.32) 0%, rgba(225,29,72,0.18) 100%)',
+                  border: `1px solid ${resultModal.win ? 'rgba(250,204,21,0.5)' : 'rgba(244,63,94,0.45)'}`,
+                  borderRadius: 12,
+                  padding: isTablet ? '14px 18px' : '10px 14px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
                 }}
               >
-                切换档位
-              </button>
-              <button
-                onClick={() => startGame(tierIdx)}
-                style={{
-                  padding: '9px 20px',
-                  borderRadius: 10,
-                  border: '1.5px solid #fef08a',
-                  background: 'linear-gradient(135deg, #e11d48, #f59e0b)',
-                  color: '#fff',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                }}
-              >
-                再来一局
-              </button>
+                <div>
+                  <div style={{ fontSize: 12, color: '#e2e8f0', fontWeight: 700 }}>{resultModal.reason}</div>
+                  <div style={{ fontSize: 11.5, color: '#94a3b8', marginTop: 3 }}>
+                    当前余额：🪙 {user.coins.toLocaleString()} 金币
+                  </div>
+                </div>
+                <div
+                  style={{
+                    fontSize: isTablet ? 24 : 20,
+                    fontWeight: 900,
+                    color: resultModal.win ? '#fde047' : '#fb7185',
+                    whiteSpace: 'nowrap',
+                    marginLeft: 12,
+                  }}
+                >
+                  {resultModal.deltaCoins > 0
+                    ? `+${resultModal.deltaCoins.toLocaleString()} 金币`
+                    : `${resultModal.deltaCoins.toLocaleString()} 金币`}
+                </div>
+              </div>
+
+              {/* Bottom Action Buttons: 返回大厅 & 再来一局 */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.25fr', gap: 12, marginTop: 2 }}>
+                <button
+                  onClick={onBack}
+                  style={{
+                    height: isTablet ? 48 : 42,
+                    borderRadius: 11,
+                    border: '1px solid rgba(52, 211, 153, 0.5)',
+                    background: 'rgba(15, 36, 38, 0.9)',
+                    color: '#e2e8f0',
+                    fontSize: isTablet ? 15 : 14,
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                  }}
+                >
+                  返回大厅
+                </button>
+                <button
+                  onClick={() => startGame(tierIdx)}
+                  disabled={starting || user.coins < currentTier.fee}
+                  style={{
+                    height: isTablet ? 48 : 42,
+                    borderRadius: 11,
+                    border: '1.5px solid #fef08a',
+                    background: 'linear-gradient(90deg, #e11d48 0%, #ea580c 55%, #f59e0b 100%)',
+                    boxShadow: '0 6px 20px rgba(225,29,72,0.48)',
+                    color: '#fff',
+                    fontSize: isTablet ? 16 : 14.5,
+                    fontWeight: 900,
+                    cursor: starting || user.coins < currentTier.fee ? 'not-allowed' : 'pointer',
+                    opacity: starting || user.coins < currentTier.fee ? 0.5 : 1,
+                  }}
+                >
+                  {starting ? '开局中...' : '再来一局'}
+                </button>
+              </div>
             </div>
           </div>
         </div>
