@@ -1667,10 +1667,13 @@ export class MahjongRoom {
         isAutoManaged: s.isAutoManaged,
         isTing: s.isTing,
         handCount: s.hand.length,
-        hand: isSelf ? [...s.hand] : undefined,
+        hand: isSelf || this.status === 'round_end' || this.status === 'finished' ? [...s.hand] : undefined,
         melds: s.melds.map((m) => ({
           ...m,
-          tiles: m.type === 'kong_concealed' && !isSelf ? (['W1', 'W1', 'W1', 'W1'] as TileCode[]) : [...m.tiles],
+          tiles:
+            m.type === 'kong_concealed' && !isSelf && this.status !== 'round_end' && this.status !== 'finished'
+              ? (['W1', 'W1', 'W1', 'W1'] as TileCode[])
+              : [...m.tiles],
         })),
         discards: [...s.discards],
         flowers: [...s.flowers],

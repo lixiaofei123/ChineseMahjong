@@ -55,6 +55,344 @@ export const SettlementOverlay: React.FC<SettlementOverlayProps> = ({
     draw: '荒庄流局',
   };
 
+  if (settlement.isDraw) {
+    const dealer = room.players[room.dealerSeat] || room.players[0];
+    const dealerChar = dealer ? CHARACTER_MAP[dealer.characterId] || CHARACTER_MAP.kaiji : CHARACTER_MAP.kaiji;
+    const tingCount = room.players.filter((p) => p.isTing).length;
+
+    return (
+      <div
+        style={{
+          position: 'fixed',
+          inset: 0,
+          zIndex: 75,
+          background:
+            'radial-gradient(circle at 24% 48%, rgba(30, 58, 138, 0.56) 0%, rgba(15, 23, 42, 0.93) 48%, rgba(7, 9, 15, 0.97) 100%)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: 12,
+          overflow: 'hidden',
+        }}
+      >
+        {/* Subtle diagonal mist streaks */}
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            pointerEvents: 'none',
+            opacity: 0.2,
+            backgroundImage:
+              'repeating-linear-gradient(-25deg, transparent 0px, transparent 28px, rgba(148,163,184,0.16) 28px, rgba(148,163,184,0.16) 30px)',
+          }}
+        />
+
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 2,
+            width: '100%',
+            maxWidth: 920,
+            height: 'min(94vh, 460px)',
+            display: 'flex',
+            gap: 12,
+            alignItems: 'center',
+          }}
+        >
+          {/* Left: Dealer Portrait in cool mist lighting + Draw Stamp */}
+          <div style={{ width: 186, flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+            <div style={{ position: 'relative', width: 174, height: 196, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: 10,
+                  borderRadius: '50%',
+                  border: '1.5px dashed rgba(125,211,252,0.42)',
+                  background: 'radial-gradient(circle, rgba(56,189,248,0.16), transparent 72%)',
+                }}
+              />
+              <img
+                src={dealerChar.portraitUrl}
+                alt={dealerChar.name}
+                style={{
+                  position: 'relative',
+                  zIndex: 2,
+                  height: 192,
+                  objectFit: 'contain',
+                  filter: 'saturate(0.55) contrast(1.06) drop-shadow(0 0 18px rgba(56,189,248,0.45))',
+                }}
+              />
+            </div>
+            <div
+              className="animate-stamp"
+              style={{
+                position: 'relative',
+                zIndex: 4,
+                marginTop: -14,
+                padding: '5px 18px',
+                background: 'linear-gradient(135deg, #1e293b 0%, #0369a1 52%, #0f172a 100%)',
+                border: '2px solid #7dd3fc',
+                transform: 'skewX(-8deg)',
+                boxShadow: '0 8px 24px rgba(0,0,0,0.72), 0 0 20px rgba(56,189,248,0.45)',
+              }}
+            >
+              <span
+                style={{
+                  display: 'block',
+                  transform: 'skewX(8deg)',
+                  fontWeight: 900,
+                  fontSize: 19,
+                  letterSpacing: 3,
+                  color: '#e0f2fe',
+                  textShadow: '0 2px 8px #000',
+                }}
+              >
+                荒庄 · 流局
+              </span>
+            </div>
+            <div
+              style={{
+                marginTop: 7,
+                fontSize: 10.5,
+                color: '#bae6fd',
+                textAlign: 'center',
+                lineHeight: 1.4,
+                padding: '4px 8px',
+                background: 'rgba(15,23,42,0.72)',
+                border: '1px solid rgba(125,211,252,0.24)',
+                borderRadius: 6,
+              }}
+            >
+              「牌山已尽，本局无人和牌。
+              <br />
+              下一局重新洗牌再战！」
+            </div>
+          </div>
+
+          {/* Right: Summary Strip + 4-Player Full Revealed Hands (Zero Scrollbar!) */}
+          <div
+            className="kaiji-panel"
+            style={{
+              flex: 1,
+              minWidth: 0,
+              height: '100%',
+              padding: '9px 12px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+              border: '1.5px solid rgba(125,211,252,0.52)',
+              boxShadow: '0 14px 40px rgba(0,0,0,0.78), inset 0 0 24px rgba(14,165,233,0.08)',
+              overflow: 'hidden',
+            }}
+          >
+            <div
+              style={{
+                flexShrink: 0,
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                borderBottom: '1px solid rgba(125,211,252,0.28)',
+                paddingBottom: 5,
+              }}
+            >
+              <div style={{ fontSize: 14.5, fontWeight: 900, color: '#bae6fd' }}>
+                本局荒庄（牌山摸完 · 四家亮牌）
+              </div>
+              <div
+                style={{
+                  fontSize: 10.5,
+                  color: '#94a3b8',
+                  background: 'rgba(255,255,255,0.06)',
+                  padding: '2px 8px',
+                  borderRadius: 999,
+                }}
+              >
+                {WIND_NAMES[room.roundWind]}风圈 · 第 {room.handNumber} / {room.totalHands} 局
+              </div>
+            </div>
+
+            {/* Top 3-Stat Strip */}
+            <div style={{ flexShrink: 0, display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+              <div style={{ background: 'rgba(2,6,23,0.58)', border: '1px solid rgba(125,211,252,0.22)', borderRadius: 6, padding: '4px 8px', display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+                <span style={{ fontSize: 10, color: '#94a3b8', fontWeight: 700 }}>牌山剩余</span>
+                <span style={{ fontSize: 12.5, fontWeight: 900, color: '#38bdf8' }}>0 张</span>
+              </div>
+              <div style={{ background: 'rgba(2,6,23,0.58)', border: '1px solid rgba(125,211,252,0.22)', borderRadius: 6, padding: '4px 8px', display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+                <span style={{ fontSize: 10, color: '#94a3b8', fontWeight: 700 }}>本局听牌</span>
+                <span style={{ fontSize: 12.5, fontWeight: 900, color: '#fde047' }}>{tingCount} 人报听</span>
+              </div>
+              <div style={{ background: 'rgba(2,6,23,0.58)', border: '1px solid rgba(125,211,252,0.22)', borderRadius: 6, padding: '4px 8px', display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+                <span style={{ fontSize: 10, color: '#94a3b8', fontWeight: 700 }}>金币结算</span>
+                <span style={{ fontSize: 12.5, fontWeight: 900, color: '#e0f2fe' }}>全员 ±0</span>
+              </div>
+            </div>
+
+            {/* Bottom-Right: 4-Player Hands using authentic vertical MahjongTile (auto-scaled, zero overflow/scrollbar) */}
+            <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 5, overflow: 'hidden' }}>
+              {room.players.map((p) => {
+                const isDealer = p.seatIndex === room.dealerSeat;
+                const handTiles = p.hand || [];
+                const meldTileCount = p.melds.reduce((acc, m) => acc + m.tiles.length, 0);
+                const flowerCount = p.flowers.length;
+                const totalTiles = meldTileCount + handTiles.length + flowerCount;
+                const sepCount = (p.melds.length > 0 ? 1 : 0) + (flowerCount > 0 ? 1 : 0);
+                // xs tile = 24px wide; dynamically scale down only when a player has many kongs/flowers so it NEVER overflows
+                const estWidth = totalTiles * 25 + p.melds.length * 4 + sepCount * 9;
+                const fitScale = estWidth > 445 ? Math.max(0.68, 445 / estWidth) : 1;
+
+                return (
+                  <div
+                    key={p.seatIndex}
+                    style={{
+                      flex: 1,
+                      minHeight: 0,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: '3px 8px',
+                      background: p.isTing
+                        ? 'linear-gradient(90deg, rgba(136,19,55,0.28), rgba(15,23,42,0.8) 42%)'
+                        : 'rgba(15,23,42,0.72)',
+                      border: p.isTing ? '1px solid rgba(244,63,94,0.55)' : '1px solid rgba(148,163,184,0.2)',
+                      borderRadius: 6,
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <div style={{ width: 98, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontWeight: 800, color: '#f8fafc' }}>
+                        <span
+                          style={{
+                            width: 16,
+                            height: 16,
+                            borderRadius: 3,
+                            background: isDealer ? '#be123c' : '#334155',
+                            color: '#fef08a',
+                            fontSize: 9.5,
+                            fontWeight: 900,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {WIND_NAMES[p.wind]}
+                        </span>
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {p.nickname}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 9.5, color: '#94a3b8' }}>
+                        {p.isTing ? (
+                          <span style={{ fontSize: 9, padding: '0 4px', borderRadius: 3, background: '#e11d48', color: '#fff', fontWeight: 800 }}>
+                            听牌
+                          </span>
+                        ) : (
+                          <span>未听牌</span>
+                        )}
+                        {!settlement.isMatchOver && !p.isBot && (
+                          <span
+                            style={{
+                              fontSize: 9,
+                              padding: '0 4px',
+                              borderRadius: 999,
+                              background: p.ready ? 'rgba(22,163,74,0.88)' : 'rgba(71,85,105,0.85)',
+                              color: '#fff',
+                              fontWeight: 700,
+                            }}
+                          >
+                            {p.ready ? '准备中' : '未准备'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div style={{ flex: 1, minWidth: 0, overflow: 'hidden', display: 'flex', alignItems: 'center' }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          flexWrap: 'nowrap',
+                          transform: fitScale < 1 ? `scale(${fitScale.toFixed(3)})` : undefined,
+                          transformOrigin: 'left center',
+                        }}
+                      >
+                        {p.melds.length > 0 && (
+                          <>
+                            {p.melds.map((m, mi) => (
+                              <div key={mi} style={{ display: 'flex', gap: 1, flexShrink: 0 }}>
+                                {m.tiles.map((t, ti) => (
+                                  <MahjongTile key={`${mi}-${ti}-${t}`} code={t} size="xs" />
+                                ))}
+                              </div>
+                            ))}
+                            <div style={{ width: 1, height: 26, background: 'rgba(125,211,252,0.28)', flexShrink: 0 }} />
+                          </>
+                        )}
+
+                        <div style={{ display: 'flex', gap: 1, flexShrink: 0 }}>
+                          {handTiles.map((t, hi) => (
+                            <MahjongTile key={`h-${hi}-${t}`} code={t} size="xs" />
+                          ))}
+                        </div>
+
+                        {p.flowers.length > 0 && (
+                          <>
+                            <div style={{ width: 1, height: 26, background: 'rgba(125,211,252,0.28)', flexShrink: 0 }} />
+                            <div style={{ display: 'flex', gap: 1, flexShrink: 0 }}>
+                              {p.flowers.map((fl, fi) => (
+                                <MahjongTile key={`f-${fi}-${fl}`} code={fl} size="xs" />
+                              ))}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Pinned Bottom Action Bar */}
+            <div
+              style={{
+                flexShrink: 0,
+                display: 'flex',
+                justifyContent: 'flex-end',
+                gap: 10,
+                paddingTop: 6,
+                borderTop: '1px solid rgba(125,211,252,0.24)',
+              }}
+            >
+              <button className="kaiji-btn-secondary" style={{ padding: '6px 18px', fontSize: 12.5 }} onClick={onBackToLobby}>
+                退出返回大厅
+              </button>
+              {!settlement.isMatchOver && (() => {
+                const myReady = Boolean(room.players[room.mySeat]?.ready);
+                return (
+                  <button
+                    className={myReady ? 'kaiji-btn-secondary' : 'kaiji-btn-primary'}
+                    disabled={myReady}
+                    style={{
+                      padding: '6px 22px',
+                      fontSize: 12.5,
+                      opacity: myReady ? 0.78 : 1,
+                      background: myReady ? undefined : 'linear-gradient(135deg, #0284c7, #0f4c3a)',
+                      borderColor: myReady ? undefined : '#7dd3fc',
+                    }}
+                    onClick={onNextRound}
+                  >
+                    {myReady ? '已准备 · 等待其他真人玩家…' : '准备下一局'}
+                  </button>
+                );
+              })()}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       style={{
