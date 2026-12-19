@@ -43,7 +43,7 @@ interface LobbyPageProps {
   onQuickMatch: () => void;
   onCreateRoom: () => void;
   onJoinRoom: (code: string) => void;
-  onNavigate: (page: 'stats' | 'encyclopedia' | 'shop' | 'pachinko' | 'espoir') => void;
+  onNavigate: (page: 'stats' | 'encyclopedia' | 'shop' | 'pachinko' | 'espoir' | 'brave') => void;
   onlineUsers: OnlineUserSummary[];
   friends: FriendSummary[];
   friendRequests: FriendRequestItem[];
@@ -376,8 +376,8 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
               </button>
             </div>
 
-            {/* Special Games Row: 深渊沼泽 & 希望之船 */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            {/* Special Games Row (Plan 1): 深渊沼泽 | 希望之船 | 勇敢者之路 */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
               {/* 4. 深渊沼泽 — Pachinko Funnel & Gleaming Steel Balls SVG */}
               <button
                 onClick={() => onNavigate('pachinko')}
@@ -404,8 +404,8 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                   <circle cx="34" cy="28" r="5" fill="#cbd5e1" />
                 </svg>
                 <div style={{ position: 'relative', zIndex: 2, transform: 'skewX(8deg)' }}>
-                  <div style={{ fontSize: 17, fontWeight: 900, color: '#fde047' }}>深渊沼泽</div>
-                  <div style={{ fontSize: 11, color: '#fef3c7', marginTop: 2 }}>柏青哥 · 三层转盘</div>
+                  <div style={{ fontSize: 15, fontWeight: 900, color: '#fde047', whiteSpace: 'nowrap' }}>深渊沼泽</div>
+                  <div style={{ fontSize: 10, color: '#fef3c7', marginTop: 2, whiteSpace: 'nowrap' }}>柏青哥 · 三层转盘</div>
                 </div>
               </button>
 
@@ -444,8 +444,35 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                   <path d="M20,58 Q36,54 52,58 T84,58" fill="none" stroke="#38bdf8" strokeWidth="1.5" />
                 </svg>
                 <div style={{ position: 'relative', zIndex: 2, transform: 'skewX(8deg)' }}>
-                  <div style={{ fontSize: 17, fontWeight: 900, color: '#fde047' }}>希望之船</div>
-                  <div style={{ fontSize: 11, color: '#e0f2fe', marginTop: 2 }}>双人限定猜拳 · 3星对决</div>
+                  <div style={{ fontSize: 15, fontWeight: 900, color: '#fde047', whiteSpace: 'nowrap' }}>希望之船</div>
+                  <div style={{ fontSize: 10, color: '#e0f2fe', marginTop: 2, whiteSpace: 'nowrap' }}>限定猜拳 · 3星对决</div>
+                </div>
+              </button>
+
+              {/* 6. 勇敢者之路 — 74m High-Altitude Electrified Steel Beam SVG */}
+              <button
+                onClick={() => onNavigate('brave')}
+                style={{
+                  position: 'relative',
+                  overflow: 'hidden',
+                  padding: '13px 12px',
+                  border: '1.5px solid #facc15',
+                  borderRadius: 9,
+                  transform: 'skewX(-8deg)',
+                  background: 'linear-gradient(135deg, #0f172a 0%, #1e3a5f 52%, #0e7490 100%)',
+                  boxShadow: '0 6px 18px rgba(56,189,248,0.36)',
+                  color: '#fff',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
+              >
+                <svg viewBox="0 0 84 64" style={{ position: 'absolute', right: 2, top: '50%', transform: 'translateY(-50%) skewX(8deg)', height: '88%', opacity: 0.55, pointerEvents: 'none' }}>
+                  <rect x="8" y="42" width="70" height="8" rx="1.5" fill="#94a3b8" stroke="#38bdf8" strokeWidth="1.5" />
+                  <polygon points="48,6 32,34 45,34 38,56 60,26 47,26" fill="#fde047" stroke="#ca8a04" strokeWidth="1.2" />
+                </svg>
+                <div style={{ position: 'relative', zIndex: 2, transform: 'skewX(8deg)' }}>
+                  <div style={{ fontSize: 15, fontWeight: 900, color: '#fef08a', whiteSpace: 'nowrap' }}>勇敢者之路</div>
+                  <div style={{ fontSize: 10, color: '#bae6fd', marginTop: 2, whiteSpace: 'nowrap' }}>74m高空 · 走钢梁</div>
                 </div>
               </button>
             </div>

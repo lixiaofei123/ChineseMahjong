@@ -25,8 +25,9 @@ import { FanEncyclopediaPage } from './pages/FanEncyclopediaPage';
 import { CharacterShopPage } from './pages/CharacterShopPage';
 import { PachinkoPage } from './pages/PachinkoPage';
 import { EspoirPage } from './pages/EspoirPage';
+import { BraveRoadPage } from './pages/BraveRoadPage';
 
-type Screen = 'lobby' | 'stats' | 'encyclopedia' | 'shop' | 'pachinko' | 'espoir';
+type Screen = 'lobby' | 'stats' | 'encyclopedia' | 'shop' | 'pachinko' | 'espoir' | 'brave';
 
 declare const __APP_VERSION__: string;
 
@@ -731,6 +732,12 @@ export const App: React.FC = () => {
         <PachinkoPage
           user={user}
           lowPower={lowPower}
+          onUserUpdated={setUser}
+          onBack={() => setScreen('lobby')}
+        />
+      ) : screen === 'brave' ? (
+        <BraveRoadPage
+          user={user}
           onUserUpdated={setUser}
           onBack={() => setScreen('lobby')}
         />
