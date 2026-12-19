@@ -20,6 +20,7 @@ import {
 } from '@guobiao/shared';
 import { MahjongTile } from '../components/MahjongTile';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { VolumeControlButton } from '../components/VolumeControlButton';
 import { voiceClient } from '../audio/voiceClient';
 import { useIsTablet } from '../hooks/useIsTablet';
 import { TableVfxOverlay } from '../components/TableVfxOverlay';
@@ -1107,9 +1108,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
         >
           <MessageSquare size={14} color="#fbbf24" />
         </button>
-        <button onClick={onToggleSound} className="kaiji-btn-secondary" style={{ padding: '5px 8px' }}>
-          {soundOn ? <Volume2 size={14} color="#fbbf24" /> : <VolumeX size={14} color="#94a3b8" />}
-        </button>
+        <VolumeControlButton compact />
         <button
           onClick={() => {
             if (room.status === 'playing' || room.status === 'round_end') {

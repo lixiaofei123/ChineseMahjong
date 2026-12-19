@@ -9,6 +9,7 @@ import {
 } from '@guobiao/shared';
 import { LiveKaijiScene } from '../components/LiveKaijiScene';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { VolumeControlButton } from '../components/VolumeControlButton';
 import { useIsTablet } from '../hooks/useIsTablet';
 import {
   Award,
@@ -214,14 +215,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
               <span>{user.checkedInToday ? '已签到' : '每日签到'}</span>
             </button>
 
-            <button
-              onClick={onToggleSound}
-              className="kaiji-btn-secondary"
-              style={{ padding: '7px 10px' }}
-              title="音效开关"
-            >
-              {soundOn ? <Volume2 size={15} color="#fbbf24" /> : <VolumeX size={15} color="#94a3b8" />}
-            </button>
+            <VolumeControlButton />
 
             <button
               onClick={() => setSettingsOpen(true)}
