@@ -8,6 +8,7 @@ import {
   VoiceInvitePayload,
 } from '@guobiao/shared';
 import { soundEngine } from '../audio/soundEngine';
+import { voiceClient } from '../audio/voiceClient';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { ArrowLeft, Bot, CheckCircle2, Coins, Copy, Mic, MicOff, PhoneCall, PhoneOff, Play, RefreshCw, ShieldAlert, Star, UserPlus, Video, VideoOff, Volume2, VolumeX, X } from 'lucide-react';
 
@@ -49,6 +50,31 @@ const CARD_META: Record<RpsCard, { label: string; code: string; img: string; col
   paper: { label: '布', code: 'P', img: '/assets/rps_paper.jpg', color: '#38bdf8' },
 };
 
+const EspoirAvatarVideo: React.FC<{ userId: string; isSelf: boolean }> = React.memo(({ userId, isSelf }) => {
+  const ref = React.useRef<HTMLVideoElement | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    voiceClient.attachVideoElement(userId, el);
+    return () => voiceClient.detachVideoElement(userId, el);
+  }, [userId]);
+  return (
+    <video
+      ref={ref}
+      autoPlay
+      playsInline
+      muted={isSelf}
+      style={{
+        width: '100%',
+        height: '100%',
+        objectFit: 'cover',
+        display: 'block',
+        transform: isSelf ? 'scaleX(-1)' : undefined,
+      }}
+    />
+  );
+});
+
 export const EspoirPage: React.FC<EspoirPageProps> = ({
   user,
   room,
@@ -68,7 +94,7 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
   voiceMicOn,
   voiceCameraOn,
   voiceSpeakerOn,
-  videoUserIds: _videoUserIds,
+  videoUserIds,
   voiceInvite,
   onStartVoice,
   onJoinVoice,
@@ -558,8 +584,66 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
         />
       )}
 
+      {/* Top Row: Back/Forfeit + Electronic LED Scoreboard (Total Remaining Cards) + Round Info */}
+      <div style={{ position: 'relative', zIndex: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <button
+          onClick={() => {
+            if (room.status !== 'finished') {
+              setForfeitConfirmOpen(true);
+              return;
+            }
+            onLeave();
+            onBackToLobby();
+          }}
+          className="kaiji-btn-secondary"
+          style={{ padding: '6px 12px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}
+        >
+          <ArrowLeft size={15} /> {room.status === 'finished' ? '返回大厅' : '强退(全星判负)'}
+        </button>
+
+        {/* Iconic Espoir Top-Center LED Electronic Scoreboard */}
+        <div
+          className="kaiji-panel"
+          style={{
+            padding: '6px 22px',
+            background: 'linear-gradient(180deg, #111827, #030712)',
+            border: '2px solid #fbbf24',
+            textAlign: 'center',
+            boxShadow: '0 6px 26px rgba(0,0,0,0.85)',
+          }}
+        >
+          <div style={{ fontSize: 11, color: '#94a3b8', fontWeight: 800, letterSpacing: 2 }}>
+            希望之船 · 剩余总牌数（第 {room.roundNumber} / 12 轮）
+          </div>
+          <div style={{ display: 'flex', gap: 22, justifyContent: 'center', marginTop: 3, fontFamily: 'monospace' }}>
+            <div>
+              <span style={{ fontSize: 11, color: '#f472b6' }}>石头(G) </span>
+              <span style={{ fontSize: 22, fontWeight: 900, color: '#f472b6' }}>
+                {String(room.totalRemainingBoard.rock).padStart(2, '0')}
+              </span>
+            </div>
+            <div>
+              <span style={{ fontSize: 11, color: '#fde047' }}>剪刀(C) </span>
+              <span style={{ fontSize: 22, fontWeight: 900, color: '#fde047' }}>
+                {String(room.totalRemainingBoard.scissors).padStart(2, '0')}
+              </span>
+            </div>
+            <div>
+              <span style={{ fontSize: 11, color: '#38bdf8' }}>布(P) </span>
+              <span style={{ fontSize: 22, fontWeight: 900, color: '#38bdf8' }}>
+                {String(room.totalRemainingBoard.paper).padStart(2, '0')}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+          <div className="kaiji-panel" style={{ padding: '5px 12px', fontSize: 11, color: '#fde047', textAlign: 'right' }}>
+            <div style={{ fontWeight: 900 }}>房号 {room.roomCode}</div>
+            <div style={{ color: '#cbd5e1' }}>每星 = 900 金币</div>
+          </div>
       {/* Top-Right Espoir Voice Controls (LiveKit SFU — hidden when unconfigured) */}
-      <div style={{ position: 'absolute', top: 30, right: 'max(20px, env(safe-area-inset-right))', zIndex: 25, display: 'flex', gap: 6, alignItems: 'center' }}>
+      <div style={{ position: 'relative', zIndex: 25, display: 'flex', gap: 6, alignItems: 'center' }}>
         {room.voiceEnabled && (() => {
           const vs = room.voiceSession;
           const inVoice = Boolean(voiceConnected || (vs?.active && vs.participantIds.includes(user.id)));
@@ -617,271 +701,318 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
           </div>
         )}
       </div>
+        </div>
+      </div>
 
-      {/* Top Row: Back/Forfeit + Electronic LED Scoreboard (Total Remaining Cards) + Round Info */}
-      <div style={{ position: 'relative', zIndex: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <button
-          onClick={() => {
-            if (room.status !== 'finished') {
-              setForfeitConfirmOpen(true);
-              return;
-            }
-            onLeave();
-            onBackToLobby();
-          }}
-          className="kaiji-btn-secondary"
-          style={{ padding: '6px 12px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}
-        >
-          <ArrowLeft size={15} /> {room.status === 'finished' ? '返回大厅' : '强退(全星判负)'}
-        </button>
-
-        {/* Iconic Espoir Top-Center LED Electronic Scoreboard */}
+      {/* 3-Column Zero-Overlap Duel Stage: Left Tall Card | Center (VS + Hand) | Right Tall Card */}
+      <div
+        style={{
+          position: 'relative',
+          zIndex: 10,
+          flex: 1,
+          minHeight: 0,
+          display: 'flex',
+          alignItems: 'stretch',
+          justifyContent: 'space-between',
+          gap: 'clamp(8px, 1.4vw, 14px)',
+          marginTop: 6,
+        }}
+      >
+        {/* Left Player (Me) — Full-Height Rectangular Portrait / Live Video Card */}
         <div
           className="kaiji-panel"
           style={{
-            padding: '6px 22px',
-            background: 'linear-gradient(180deg, #111827, #030712)',
-            border: '2px solid #fbbf24',
+            width: 'clamp(146px, 18.5vw, 198px)',
+            flexShrink: 0,
+            padding: '7px 7px 8px',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
             textAlign: 'center',
-            boxShadow: '0 6px 26px rgba(0,0,0,0.85)',
           }}
         >
-          <div style={{ fontSize: 11, color: '#94a3b8', fontWeight: 800, letterSpacing: 2 }}>
-            希望之船 · 剩余总牌数（第 {room.roundNumber} / 12 轮）
-          </div>
-          <div style={{ display: 'flex', gap: 22, justifyContent: 'center', marginTop: 3, fontFamily: 'monospace' }}>
-            <div>
-              <span style={{ fontSize: 11, color: '#f472b6' }}>石头(G) </span>
-              <span style={{ fontSize: 22, fontWeight: 900, color: '#f472b6' }}>
-                {String(room.totalRemainingBoard.rock).padStart(2, '0')}
-              </span>
-            </div>
-            <div>
-              <span style={{ fontSize: 11, color: '#fde047' }}>剪刀(C) </span>
-              <span style={{ fontSize: 22, fontWeight: 900, color: '#fde047' }}>
-                {String(room.totalRemainingBoard.scissors).padStart(2, '0')}
-              </span>
-            </div>
-            <div>
-              <span style={{ fontSize: 11, color: '#38bdf8' }}>布(P) </span>
-              <span style={{ fontSize: 22, fontWeight: 900, color: '#38bdf8' }}>
-                {String(room.totalRemainingBoard.paper).padStart(2, '0')}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="kaiji-panel" style={{ padding: '5px 12px', fontSize: 11, color: '#fde047', textAlign: 'right' }}>
-          <div style={{ fontWeight: 900 }}>房号 {room.roomCode}</div>
-          <div style={{ color: '#cbd5e1' }}>每星 = 900 金币</div>
-        </div>
-      </div>
-
-      {/* Middle Duel Stage: Left Me | Center 2 Card Slots VS | Right Opponent */}
-      <div style={{ position: 'relative', zIndex: 10, flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, padding: '0 6%' }}>
-        {/* Left Player (Me) */}
-        <div className="kaiji-panel" style={{ width: 170, padding: 10, textAlign: 'center' }}>
           {renderStars(me.stars)}
-          <img
-            src={myChar.avatarUrl}
-            alt={myChar.name}
-            style={{ width: 68, height: 68, objectFit: 'cover', objectPosition: 'top', borderRadius: 6, border: `2px solid ${myChar.accentColor}`, marginTop: 6 }}
-          />
-          <div style={{ fontWeight: 900, fontSize: 14, marginTop: 4 }}>{me.nickname} (我)</div>
-          {me.checked && (
-            <div style={{ marginTop: 4, display: 'inline-flex', alignItems: 'center', gap: 3, background: '#16a34a', color: '#fff', fontSize: 11, fontWeight: 900, padding: '1px 8px', borderRadius: 4 }}>
-              <CheckCircle2 size={12} /> 已 CHECK
-            </div>
-          )}
-          {renderCountsRow(me.displayedCounts, true)}
-        </div>
-
-        {/* Center Duel Table Card Slots */}
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 26 }}>
-            {/* My Table Slot */}
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-              <div
-                className={!me.checked && !me.myPlacedCard ? 'my-turn-glow' : ''}
-                style={{
-                  width: 96,
-                  height: 144,
-                  borderRadius: 8,
-                  border: '2px solid #fbbf24',
-                  background: 'rgba(0,0,0,0.45)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  overflow: 'hidden',
-                }}
-              >
-                {isRevealing && me.revealedCard ? (
-                  <img src={CARD_META[me.revealedCard].img} alt="my-reveal" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                ) : me.myPlacedCard ? (
-                  <img src={CARD_META[me.myPlacedCard].img} alt="my-placed" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                ) : (
-                  <span style={{ fontSize: 12, color: '#94a3b8', fontWeight: 800 }}>请选牌放置</span>
-                )}
-              </div>
-              <span style={{ fontSize: 12, fontWeight: 900, color: '#fde047' }}>本方出牌</span>
-            </div>
-
-            <div style={{ fontSize: 32, fontWeight: 900, color: '#fde047', textShadow: '0 0 18px #e11d48' }}>VS</div>
-
-            {/* Opponent Table Slot */}
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-              <div
-                style={{
-                  width: 96,
-                  height: 144,
-                  borderRadius: 8,
-                  border: opp.checked ? '2px solid #4ade80' : '2px solid rgba(251,191,36,0.45)',
-                  background: 'rgba(0,0,0,0.45)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  overflow: 'hidden',
-                }}
-              >
-                {isRevealing && opp.revealedCard ? (
-                  <img src={CARD_META[opp.revealedCard].img} alt="opp-reveal" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                ) : opp.hasPlacedCard ? (
-                  <img src="/assets/rps_back.jpg" alt="opp-hidden" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                ) : (
-                  <span style={{ fontSize: 12, color: '#94a3b8', fontWeight: 800 }}>思考中…</span>
-                )}
-              </div>
-              <span style={{ fontSize: 12, fontWeight: 900, color: opp.checked ? '#4ade80' : '#cbd5e1' }}>
-                {opp.checked ? '对手已 CHECK' : opp.hasPlacedCard ? '对手已放牌' : '等待对手'}
-              </span>
-            </div>
-          </div>
-
-          {room.status === 'revealing' && (
-            room.lastRoundResult ? (
-              <div
-                className="animate-stamp"
-                style={{
-                  padding: '6px 20px',
-                  borderRadius: 999,
-                  background: 'linear-gradient(90deg, #be123c, #d97706)',
-                  border: '2px solid #fef08a',
-                  fontWeight: 900,
-                  fontSize: 15,
-                  color: '#fff',
-                }}
-              >
-                {room.lastRoundResult.label}
-              </div>
-            ) : (
-              <div
-                style={{
-                  padding: '5px 18px',
-                  borderRadius: 999,
-                  background: 'rgba(15, 23, 42, 0.9)',
-                  border: '1.5px solid #38bdf8',
-                  fontWeight: 900,
-                  fontSize: 13,
-                  color: '#7dd3fc',
-                  letterSpacing: 1,
-                }}
-              >
-                双方已掀牌… 即将判定胜负！
-              </div>
-            )
-          )}
-        </div>
-
-        {/* Right Player (Opponent) */}
-        <div className="kaiji-panel" style={{ width: 170, padding: 10, textAlign: 'center' }}>
-          {renderStars(opp.stars)}
-          <img
-            src={oppChar.avatarUrl}
-            alt={oppChar.name}
-            style={{ width: 68, height: 68, objectFit: 'cover', objectPosition: 'top', borderRadius: 6, border: `2px solid ${oppChar.accentColor}`, marginTop: 6 }}
-          />
-          <div style={{ fontWeight: 900, fontSize: 14, marginTop: 4 }}>{opp.nickname}</div>
-          {opp.checked && (
-            <div style={{ marginTop: 4, display: 'inline-flex', alignItems: 'center', gap: 3, background: '#16a34a', color: '#fff', fontSize: 11, fontWeight: 900, padding: '1px 8px', borderRadius: 4 }}>
-              <CheckCircle2 size={12} /> 已 CHECK
-            </div>
-          )}
-          {renderCountsRow(opp.displayedCounts, false)}
-        </div>
-      </div>
-
-      {/* Bottom Hand Selection + CHECK Lock Button */}
-      <div style={{ position: 'relative', zIndex: 10, display: 'flex', alignItems: 'flex-end', justifyContent: 'center', gap: 20 }}>
-        <div style={{ display: 'flex', gap: 12 }}>
-          {(['rock', 'scissors', 'paper'] as RpsCard[]).map((card) => {
-            const meta = CARD_META[card];
-            const rem = me.displayedCounts[card];
-            const isPlaced = me.myPlacedCard === card && room.status === 'playing';
-            const canPick = room.status === 'playing' && !me.checked && (rem > 0 || isPlaced);
-
-            return (
-              <button
-                key={card}
-                disabled={!canPick}
-                onClick={() => {
-                  soundEngine.playCardPlace();
-                  onPlaceCard(card);
-                }}
-                style={{
-                  position: 'relative',
-                  width: 74,
-                  height: 110,
-                  padding: 0,
-                  borderRadius: 8,
-                  overflow: 'hidden',
-                  border: isPlaced ? '3px solid #fde047' : `2px solid ${meta.color}`,
-                  transform: isPlaced ? 'translateY(-12px) scale(1.06)' : 'none',
-                  opacity: canPick ? 1 : 0.4,
-                  cursor: canPick ? 'pointer' : 'not-allowed',
-                  boxShadow: isPlaced ? '0 0 20px #fde047' : '0 4px 12px rgba(0,0,0,0.7)',
-                  transition: 'transform 0.14s ease',
-                }}
-              >
-                <img src={meta.img} alt={meta.label} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
-                <div
-                  style={{
-                    position: 'absolute',
-                    bottom: 0,
-                    left: 0,
-                    right: 0,
-                    background: 'rgba(0,0,0,0.82)',
-                    color: meta.color,
-                    fontSize: 11,
-                    fontWeight: 900,
-                    padding: '2px 0',
-                  }}
-                >
-                  {meta.label} ×{rem}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
-          <button
-            disabled={room.status !== 'playing' || !me.myPlacedCard || me.checked}
-            onClick={() => {
-              soundEngine.playCardCheck();
-              onCheck();
-            }}
-            className="kaiji-btn-primary"
+          <div
             style={{
-              padding: '14px 28px',
-              fontSize: 18,
-              opacity: room.status === 'playing' && me.myPlacedCard && !me.checked ? 1 : 0.45,
+              width: '100%',
+              flex: 1,
+              minHeight: 0,
+              marginTop: 5,
+              borderRadius: 7,
+              border: `2px solid ${videoUserIds.includes(me.userId) ? '#4ade80' : myChar.accentColor}`,
+              background: `radial-gradient(circle at 50% 62%, ${myChar.themeColor}44, #090d18 80%)`,
+              overflow: 'hidden',
+              display: 'flex',
+              alignItems: 'flex-end',
+              justifyContent: 'center',
             }}
           >
-            {me.checked ? '已锁定 CHECK' : 'CHECK 锁定出牌'}
-          </button>
-          <span style={{ fontSize: 11, color: '#fde047' }}>
-            {me.checked ? '等待对手 CHECK 亮牌…' : '点击 CHECK 前可随时点手牌换牌'}
-          </span>
+            {videoUserIds.includes(me.userId) ? (
+              <EspoirAvatarVideo userId={me.userId} isSelf={true} />
+            ) : (
+              <img
+                src={myChar.portraitUrl}
+                alt={myChar.name}
+                style={{ width: '100%', height: '100%', objectFit: 'contain', objectPosition: 'bottom center' }}
+              />
+            )}
+          </div>
+          <div style={{ fontWeight: 900, fontSize: 13, marginTop: 5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%', flexShrink: 0 }}>
+            {me.nickname} (我)
+          </div>
+          <div style={{ height: 21, marginTop: 2, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            {me.checked ? (
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3, background: '#16a34a', color: '#fff', fontSize: 10.5, fontWeight: 900, padding: '1px 8px', borderRadius: 4 }}>
+                <CheckCircle2 size={11} /> 已 CHECK
+              </div>
+            ) : (
+              <span style={{ fontSize: 10.5, color: '#94a3b8', fontWeight: 700 }}>
+                {me.myPlacedCard ? '已放牌 · 待锁定' : '等待选牌'}
+              </span>
+            )}
+          </div>
+          <div style={{ width: '100%', flexShrink: 0 }}>{renderCountsRow(me.displayedCounts, true)}</div>
+        </div>
+
+        {/* Center Column: Top VS Slots + Bottom Hand Cards & CHECK */}
+        <div
+          style={{
+            flex: 1,
+            minWidth: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 8,
+          }}
+        >
+          {/* Center Duel Table Card Slots */}
+          <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'clamp(14px, 2.6vw, 26px)' }}>
+              {/* My Table Slot */}
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+                <div
+                  className={!me.checked && !me.myPlacedCard ? 'my-turn-glow' : ''}
+                  style={{
+                    width: 'clamp(76px, 9.5vw, 108px)',
+                    height: 'clamp(112px, 14.5vw, 160px)',
+                    borderRadius: 8,
+                    border: '2px solid #fbbf24',
+                    background: 'rgba(0,0,0,0.45)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    overflow: 'hidden',
+                  }}
+                >
+                  {isRevealing && me.revealedCard ? (
+                    <img src={CARD_META[me.revealedCard].img} alt="my-reveal" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  ) : me.myPlacedCard ? (
+                    <img src={CARD_META[me.myPlacedCard].img} alt="my-placed" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  ) : (
+                    <span style={{ fontSize: 11, color: '#94a3b8', fontWeight: 800 }}>请选牌放置</span>
+                  )}
+                </div>
+                <span style={{ fontSize: 11, fontWeight: 900, color: '#fde047' }}>本方出牌</span>
+              </div>
+
+              <div style={{ fontSize: 'clamp(24px, 3vw, 32px)', fontWeight: 900, color: '#fde047', textShadow: '0 0 18px #e11d48' }}>VS</div>
+
+              {/* Opponent Table Slot */}
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+                <div
+                  style={{
+                    width: 'clamp(76px, 9.5vw, 108px)',
+                    height: 'clamp(112px, 14.5vw, 160px)',
+                    borderRadius: 8,
+                    border: opp.checked ? '2px solid #4ade80' : '2px solid rgba(251,191,36,0.45)',
+                    background: 'rgba(0,0,0,0.45)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    overflow: 'hidden',
+                  }}
+                >
+                  {isRevealing && opp.revealedCard ? (
+                    <img src={CARD_META[opp.revealedCard].img} alt="opp-reveal" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  ) : opp.hasPlacedCard ? (
+                    <img src="/assets/rps_back.jpg" alt="opp-hidden" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  ) : (
+                    <span style={{ fontSize: 11, color: '#94a3b8', fontWeight: 800 }}>思考中…</span>
+                  )}
+                </div>
+                <span style={{ fontSize: 11, fontWeight: 900, color: opp.checked ? '#4ade80' : '#cbd5e1' }}>
+                  {opp.checked ? '对手已 CHECK' : opp.hasPlacedCard ? '对手已放牌' : '等待对手'}
+                </span>
+              </div>
+            </div>
+
+            {room.status === 'revealing' && (
+              room.lastRoundResult ? (
+                <div
+                  className="animate-stamp"
+                  style={{
+                    padding: '5px 18px',
+                    borderRadius: 999,
+                    background: 'linear-gradient(90deg, #be123c, #d97706)',
+                    border: '2px solid #fef08a',
+                    fontWeight: 900,
+                    fontSize: 14,
+                    color: '#fff',
+                  }}
+                >
+                  {room.lastRoundResult.label}
+                </div>
+              ) : (
+                <div
+                  style={{
+                    padding: '4px 16px',
+                    borderRadius: 999,
+                    background: 'rgba(15, 23, 42, 0.9)',
+                    border: '1.5px solid #38bdf8',
+                    fontWeight: 900,
+                    fontSize: 12.5,
+                    color: '#7dd3fc',
+                    letterSpacing: 1,
+                  }}
+                >
+                  双方已掀牌… 即将判定胜负！
+                </div>
+              )
+            )}
+          </div>
+
+          {/* Bottom Hand Selection + CHECK Lock Button */}
+          <div style={{ flexShrink: 0, display: 'flex', alignItems: 'flex-end', justifyContent: 'center', gap: 'clamp(10px, 1.8vw, 18px)' }}>
+            <div style={{ display: 'flex', gap: 'clamp(7px, 1.1vw, 12px)' }}>
+              {(['rock', 'scissors', 'paper'] as RpsCard[]).map((card) => {
+                const meta = CARD_META[card];
+                const rem = me.displayedCounts[card];
+                const isPlaced = me.myPlacedCard === card && room.status === 'playing';
+                const canPick = room.status === 'playing' && !me.checked && (rem > 0 || isPlaced);
+
+                return (
+                  <button
+                    key={card}
+                    disabled={!canPick}
+                    onClick={() => {
+                      soundEngine.playCardPlace();
+                      onPlaceCard(card);
+                    }}
+                    style={{
+                      position: 'relative',
+                      width: 'clamp(60px, 7.6vw, 78px)',
+                      height: 'clamp(88px, 11vw, 112px)',
+                      padding: 0,
+                      borderRadius: 8,
+                      overflow: 'hidden',
+                      border: isPlaced ? '3px solid #fde047' : `2px solid ${meta.color}`,
+                      transform: isPlaced ? 'translateY(-10px) scale(1.05)' : 'none',
+                      opacity: canPick ? 1 : 0.4,
+                      cursor: canPick ? 'pointer' : 'not-allowed',
+                      boxShadow: isPlaced ? '0 0 20px #fde047' : '0 4px 12px rgba(0,0,0,0.7)',
+                      transition: 'transform 0.14s ease',
+                    }}
+                  >
+                    <img src={meta.img} alt={meta.label} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                    <div
+                      style={{
+                        position: 'absolute',
+                        bottom: 0,
+                        left: 0,
+                        right: 0,
+                        background: 'rgba(0,0,0,0.82)',
+                        color: meta.color,
+                        fontSize: 10.5,
+                        fontWeight: 900,
+                        padding: '2px 0',
+                      }}
+                    >
+                      {meta.label} ×{rem}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
+              <button
+                disabled={room.status !== 'playing' || !me.myPlacedCard || me.checked}
+                onClick={() => {
+                  soundEngine.playCardCheck();
+                  onCheck();
+                }}
+                className="kaiji-btn-primary"
+                style={{
+                  padding: 'clamp(10px, 1.6vh, 14px) clamp(16px, 2.5vw, 28px)',
+                  fontSize: 'clamp(13.5px, 1.7vw, 17px)',
+                  whiteSpace: 'nowrap',
+                  opacity: room.status === 'playing' && me.myPlacedCard && !me.checked ? 1 : 0.45,
+                }}
+              >
+                {me.checked ? '已锁定 CHECK' : 'CHECK 锁定出牌'}
+              </button>
+              <span style={{ fontSize: 10, color: '#fde047', whiteSpace: 'nowrap' }}>
+                {me.checked ? '等待对手 CHECK 亮牌…' : '点击 CHECK 前可随时点手牌换牌'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Right Player (Opponent) — Full-Height Rectangular Portrait / Live Video Card */}
+        <div
+          className="kaiji-panel"
+          style={{
+            width: 'clamp(146px, 18.5vw, 198px)',
+            flexShrink: 0,
+            padding: '7px 7px 8px',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            textAlign: 'center',
+          }}
+        >
+          {renderStars(opp.stars)}
+          <div
+            style={{
+              width: '100%',
+              flex: 1,
+              minHeight: 0,
+              marginTop: 5,
+              borderRadius: 7,
+              border: `2px solid ${opp.userId && videoUserIds.includes(opp.userId) ? '#4ade80' : oppChar.accentColor}`,
+              background: `radial-gradient(circle at 50% 62%, ${oppChar.themeColor}44, #090d18 80%)`,
+              overflow: 'hidden',
+              display: 'flex',
+              alignItems: 'flex-end',
+              justifyContent: 'center',
+            }}
+          >
+            {opp.userId && videoUserIds.includes(opp.userId) ? (
+              <EspoirAvatarVideo userId={opp.userId} isSelf={false} />
+            ) : (
+              <img
+                src={oppChar.portraitUrl}
+                alt={oppChar.name}
+                style={{ width: '100%', height: '100%', objectFit: 'contain', objectPosition: 'bottom center' }}
+              />
+            )}
+          </div>
+          <div style={{ fontWeight: 900, fontSize: 13, marginTop: 5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%', flexShrink: 0 }}>
+            {opp.nickname}
+          </div>
+          <div style={{ height: 21, marginTop: 2, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            {opp.checked ? (
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3, background: '#16a34a', color: '#fff', fontSize: 10.5, fontWeight: 900, padding: '1px 8px', borderRadius: 4 }}>
+                <CheckCircle2 size={11} /> 已 CHECK
+              </div>
+            ) : (
+              <span style={{ fontSize: 10.5, color: '#94a3b8', fontWeight: 700 }}>
+                {opp.hasPlacedCard ? '已放牌 · 待锁定' : '思考中…'}
+              </span>
+            )}
+          </div>
+          <div style={{ width: '100%', flexShrink: 0 }}>{renderCountsRow(opp.displayedCounts, false)}</div>
         </div>
       </div>
 
