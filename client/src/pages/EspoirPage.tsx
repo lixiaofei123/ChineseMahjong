@@ -73,6 +73,7 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
 }) => {
   const [joinCode, setJoinCode] = useState('');
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [forfeitConfirmOpen, setForfeitConfirmOpen] = useState(false);
   const [invitedIds, setInvitedIds] = useState<Set<string>>(new Set());
   const [copied, setCopied] = useState(false);
 
@@ -470,6 +471,68 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
     >
       <div style={{ position: 'absolute', inset: 0, background: 'rgba(6, 7, 12, 0.35)', pointerEvents: 'none' }} />
 
+      {/* Custom Kaiji-styled Forfeit Confirmation Modal */}
+      {forfeitConfirmOpen && (
+        <div
+          data-testid="espoir-forfeit-modal"
+          onClick={() => setForfeitConfirmOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 120,
+            background: 'rgba(2, 6, 12, 0.78)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="kaiji-panel"
+            style={{
+              width: 380,
+              maxWidth: '92vw',
+              padding: '20px 22px',
+              border: '2px solid #f43f5e',
+              boxShadow: '0 18px 48px rgba(0,0,0,0.9), 0 0 24px rgba(244,63,94,0.35)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 14,
+              textAlign: 'center',
+            }}
+          >
+            <div style={{ fontSize: 18, fontWeight: 900, color: '#fde047', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+              <ShieldAlert size={20} color="#f43f5e" />
+              <span>确认强制退出？</span>
+            </div>
+            <div style={{ fontSize: 13, color: '#e2e8f0', lineHeight: 1.6 }}>
+              中途强制退出将把你的<b style={{ color: '#fda4af' }}>全部星星判给对手</b>并直接结算，确定要退出吗？
+            </div>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
+              <button
+                className="kaiji-btn-secondary"
+                style={{ flex: 1, padding: '9px 0', fontSize: 13 }}
+                onClick={() => setForfeitConfirmOpen(false)}
+              >
+                继续对决
+              </button>
+              <button
+                className="kaiji-btn-primary"
+                style={{ flex: 1, padding: '9px 0', fontSize: 13, background: 'linear-gradient(135deg, #be123c, #dc2626)', borderColor: '#fda4af' }}
+                onClick={() => {
+                  setForfeitConfirmOpen(false);
+                  onLeave();
+                  onBackToLobby();
+                }}
+              >
+                确定强退
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Top-Right Espoir Voice Controls (LiveKit SFU — hidden when unconfigured) */}
       <div style={{ position: 'absolute', top: 30, right: 'max(20px, env(safe-area-inset-right))', zIndex: 25, display: 'flex', gap: 6, alignItems: 'center' }}>
         {room.voiceEnabled && (() => {
@@ -518,7 +581,8 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
         <button
           onClick={() => {
             if (room.status !== 'finished') {
-              if (!window.confirm('中途强制退出将把你的全部星星判给对手并直接结算，确定退出吗？')) return;
+              setForfeitConfirmOpen(true);
+              return;
             }
             onLeave();
             onBackToLobby();
