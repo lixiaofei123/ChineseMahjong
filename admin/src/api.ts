@@ -17,7 +17,7 @@ export async function adminFetch<T = unknown>(path: string, options: RequestInit
   };
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const res = await fetch(path, { ...options, headers });
+  const res = await fetch(path, { cache: 'no-store', ...options, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error((data as { error?: string }).error || `请求失败 (${res.status})`);

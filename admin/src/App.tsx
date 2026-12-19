@@ -16,11 +16,12 @@ import {
   Megaphone,
   Monitor,
   RefreshCw,
+  Settings,
   Shield,
   Users,
 } from 'lucide-react';
 
-type AdminTab = 'overview' | 'rooms' | 'users' | 'matches' | 'config' | 'announcements' | 'audit';
+type AdminTab = 'overview' | 'rooms' | 'users' | 'matches' | 'config' | 'system' | 'announcements' | 'audit';
 
 interface OverviewData {
   onlinePlayers: number;
@@ -106,6 +107,8 @@ export const App: React.FC = () => {
   const [userSearch, setUserSearch] = useState('');
   const [matches, setMatches] = useState<MatchRow[]>([]);
   const [config, setConfig] = useState<SystemConfig | null>(null);
+  const [sysSaving, setSysSaving] = useState(false);
+  const [sysFeedback, setSysFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditRow[]>([]);
   const [notice, setNotice] = useState('');
@@ -140,8 +143,8 @@ export const App: React.FC = () => {
       } else if (t === 'matches') {
         const res = await adminFetch<{ matches: MatchRow[] }>('/api/admin/matches');
         setMatches(res.matches);
-      } else if (t === 'config') {
-        const res = await adminFetch<{ config: SystemConfig }>('/api/admin/config');
+      } else if (t === 'config' || t === 'system') {
+        const res = await adminFetch<{ config: SystemConfig }>(`/api/admin/config?_t=${Date.now()}`);
         setConfig(res.config);
       } else if (t === 'announcements') {
         const res = await adminFetch<{ announcements: AnnouncementItem[] }>('/api/admin/announcements');
@@ -257,6 +260,7 @@ export const App: React.FC = () => {
     ['users', '玩家账号管理', <Users size={16} />],
     ['matches', '对局与番型日志', <Activity size={16} />],
     ['config', '经济与破产补助', <Coins size={16} />],
+    ['system', '系统配置', <Settings size={16} />],
     ['announcements', '系统公告管理', <Megaphone size={16} />],
     ['audit', '操作审计日志', <ClipboardList size={16} />],
   ];
@@ -651,75 +655,184 @@ export const App: React.FC = () => {
               />
             </div>
 
-            <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 14, fontWeight: 800, color: '#0f172a' }}>房间语音服务配置（开源 LiveKit SFU）</span>
-                <span
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 800,
-                    padding: '2px 8px',
-                    borderRadius: 999,
-                    background: config.livekitUrl && config.livekitApiKey && config.livekitApiSecret ? '#dcfce7' : '#f1f5f9',
-                    color: config.livekitUrl && config.livekitApiKey && config.livekitApiSecret ? '#166534' : '#64748b',
-                  }}
-                >
-                  {config.livekitUrl && config.livekitApiKey && config.livekitApiSecret ? '已配置 · 牌桌显示语音按钮' : '未配置 · 牌桌隐藏语音按钮'}
-                </span>
-              </div>
-              <div style={{ fontSize: 12, color: '#64748b' }}>
-                填写完整并保存后，麻将牌桌右上角才会显示发起语音按钮；留空则自动隐藏。
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700, gridColumn: '1 / -1' }}>
-                  <span>LiveKit 公网 WebSocket 地址（例如 wss://livekit.lixf.ink）</span>
-                  <input
-                    value={config.livekitUrl || ''}
-                    onChange={(e) => setConfig({ ...config, livekitUrl: e.target.value })}
-                    placeholder="wss://livekit.lixf.ink"
-                    style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}
-                  />
-                </label>
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700 }}>
-                  <span>LiveKit API Key</span>
-                  <input
-                    value={config.livekitApiKey || ''}
-                    onChange={(e) => setConfig({ ...config, livekitApiKey: e.target.value })}
-                    placeholder="mahjong_lk_key"
-                    style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}
-                  />
-                </label>
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700 }}>
-                  <span>LiveKit API Secret</span>
-                  <input
-                    type="password"
-                    value={config.livekitApiSecret || ''}
-                    onChange={(e) => setConfig({ ...config, livekitApiSecret: e.target.value })}
-                    placeholder="与服务器 /var/lib/livekit/livekit.yaml 中一致"
-                    style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }}
-                  />
-                </label>
-              </div>
-            </div>
-
             <button
               onClick={async () => {
                 try {
-                  flash('正在验证并保存配置…');
                   const res = await adminFetch<{ config: SystemConfig }>('/api/admin/config', {
                     method: 'PUT',
-                    body: JSON.stringify(config),
+                    body: JSON.stringify({
+                      initialCoins: config.initialCoins,
+                      dailyCheckinReward: config.dailyCheckinReward,
+                      dailyBankruptcyAmount: config.dailyBankruptcyAmount,
+                      dailyBankruptcyLimit: config.dailyBankruptcyLimit,
+                      characterPrices: config.characterPrices,
+                      allowRegistration: config.allowRegistration,
+                      maintenanceMode: config.maintenanceMode,
+                      maintenanceMessage: config.maintenanceMessage,
+                    }),
                   });
                   setConfig(res.config);
-                  flash('配置验证通过，已保存并立即生效');
+                  flash('经济与补助配置已保存并立即生效');
                 } catch (err) {
                   flash(err instanceof Error ? err.message : '保存失败，请检查配置');
                 }
               }}
               style={{ padding: '10px 0', background: '#0f4c3a', color: '#fde047', fontWeight: 800, border: 'none', borderRadius: 6, cursor: 'pointer' }}
             >
-              验证并保存配置
+              保存经济与补助配置
             </button>
+          </div>
+        )}
+
+        {/* 5b. System Config (LiveKit Voice Service) */}
+        {tab === 'system' && config && (
+          <div style={{ background: '#fff', borderRadius: 8, padding: 22, maxWidth: 680, boxShadow: '0 2px 8px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: 12 }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 16, color: '#0f172a' }}>房间语音服务配置（开源 LiveKit SFU）</h3>
+                <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
+                  填写完整并验证保存后，麻将牌桌右上角才会显示发起语音按钮；留空保存则自动隐藏。
+                </div>
+              </div>
+              <span
+                style={{
+                  fontSize: 11,
+                  fontWeight: 800,
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  whiteSpace: 'nowrap',
+                  background: config.livekitUrl && config.livekitApiKey && config.livekitApiSecret ? '#dcfce7' : '#f1f5f9',
+                  color: config.livekitUrl && config.livekitApiKey && config.livekitApiSecret ? '#166534' : '#64748b',
+                }}
+              >
+                {config.livekitUrl && config.livekitApiKey && config.livekitApiSecret ? '已配置 · 牌桌显示语音按钮' : '未配置 · 牌桌隐藏语音按钮'}
+              </span>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700, gridColumn: '1 / -1' }}>
+                <span>LiveKit 公网 WebSocket 地址（例如 wss://livekit.lixf.ink）</span>
+                <input
+                  data-testid="livekit-url-input"
+                  value={config.livekitUrl || ''}
+                  onChange={(e) => setConfig({ ...config, livekitUrl: e.target.value })}
+                  placeholder="wss://livekit.lixf.ink"
+                  style={{ padding: 9, border: '1px solid #cbd5e1', borderRadius: 6, fontSize: 13 }}
+                />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700 }}>
+                <span>LiveKit API Key</span>
+                <input
+                  data-testid="livekit-key-input"
+                  value={config.livekitApiKey || ''}
+                  onChange={(e) => setConfig({ ...config, livekitApiKey: e.target.value })}
+                  placeholder="mahjong_lk_key"
+                  style={{ padding: 9, border: '1px solid #cbd5e1', borderRadius: 6, fontSize: 13 }}
+                />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700 }}>
+                <span>LiveKit API Secret</span>
+                <input
+                  data-testid="livekit-secret-input"
+                  type="password"
+                  value={config.livekitApiSecret || ''}
+                  onChange={(e) => setConfig({ ...config, livekitApiSecret: e.target.value })}
+                  placeholder="与服务器 /var/lib/livekit/livekit.yaml 中一致"
+                  style={{ padding: 9, border: '1px solid #cbd5e1', borderRadius: 6, fontSize: 13 }}
+                />
+              </label>
+            </div>
+
+            {sysFeedback && (
+              <div
+                style={{
+                  padding: '9px 12px',
+                  borderRadius: 6,
+                  fontSize: 13,
+                  fontWeight: 700,
+                  background: sysFeedback.ok ? '#dcfce7' : '#fee2e2',
+                  color: sysFeedback.ok ? '#166534' : '#991b1b',
+                  border: `1px solid ${sysFeedback.ok ? '#86efac' : '#fca5a5'}`,
+                }}
+              >
+                {sysFeedback.text}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button
+                data-testid="livekit-save-btn"
+                disabled={sysSaving}
+                onClick={async () => {
+                  setSysSaving(true);
+                  setSysFeedback(null);
+                  try {
+                    const res = await adminFetch<{ config: SystemConfig }>('/api/admin/config', {
+                      method: 'PUT',
+                      body: JSON.stringify({
+                        livekitUrl: (config.livekitUrl || '').trim(),
+                        livekitApiKey: (config.livekitApiKey || '').trim(),
+                        livekitApiSecret: (config.livekitApiSecret || '').trim(),
+                      }),
+                    });
+                    setConfig(res.config);
+                    setSysFeedback({ ok: true, text: '配置验证通过，已持久化保存并立即生效！' });
+                    flash('系统配置验证通过并已保存');
+                  } catch (err) {
+                    const msg = err instanceof Error ? err.message : '保存失败，请检查配置';
+                    setSysFeedback({ ok: false, text: msg });
+                    flash(msg);
+                  } finally {
+                    setSysSaving(false);
+                  }
+                }}
+                style={{
+                  flex: 1,
+                  padding: '10px 0',
+                  background: '#0f4c3a',
+                  color: '#fde047',
+                  fontWeight: 800,
+                  border: 'none',
+                  borderRadius: 6,
+                  cursor: sysSaving ? 'not-allowed' : 'pointer',
+                  opacity: sysSaving ? 0.7 : 1,
+                }}
+              >
+                {sysSaving ? '正在验证并保存…' : '验证并保存配置'}
+              </button>
+              <button
+                disabled={sysSaving}
+                onClick={async () => {
+                  setSysSaving(true);
+                  setSysFeedback(null);
+                  try {
+                    const res = await adminFetch<{ config: SystemConfig }>('/api/admin/config', {
+                      method: 'PUT',
+                      body: JSON.stringify({ livekitUrl: '', livekitApiKey: '', livekitApiSecret: '' }),
+                    });
+                    setConfig(res.config);
+                    setSysFeedback({ ok: true, text: '已清空语音配置，牌桌语音按钮已隐藏。' });
+                    flash('已清空语音配置');
+                  } catch (err) {
+                    const msg = err instanceof Error ? err.message : '清空失败';
+                    setSysFeedback({ ok: false, text: msg });
+                  } finally {
+                    setSysSaving(false);
+                  }
+                }}
+                style={{
+                  padding: '10px 18px',
+                  background: '#f1f5f9',
+                  color: '#475569',
+                  fontWeight: 700,
+                  border: '1px solid #cbd5e1',
+                  borderRadius: 6,
+                  cursor: sysSaving ? 'not-allowed' : 'pointer',
+                }}
+              >
+                清空配置
+              </button>
+            </div>
           </div>
         )}
 

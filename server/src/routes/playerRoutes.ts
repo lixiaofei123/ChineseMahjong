@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { CHARACTERS, CHARACTER_MAP, COSMETICS, CharacterId } from '@guobiao/shared';
+import { CHARACTERS, CHARACTER_MAP, COSMETICS, CharacterId, MatchReplayData, Wind } from '@guobiao/shared';
 import { AuthedRequest, requireAuth } from '../auth';
 import {
   getActiveAnnouncements,
@@ -75,9 +75,11 @@ playerRouter.get('/history', (req: AuthedRequest, res) => {
     win_type: string;
     is_draw: number;
     winner_nickname: string | null;
+    has_replay: number;
   }>(
     `SELECT mp.match_id, mp.coin_delta, mp.score_delta, mp.is_winner, mp.created_at,
-            m.room_code, m.total_fan, m.fans_json, m.win_type, m.is_draw, m.winner_nickname
+            m.room_code, m.total_fan, m.fans_json, m.win_type, m.is_draw, m.winner_nickname,
+            CASE WHEN m.replay_json IS NOT NULL AND m.replay_json != '' THEN 1 ELSE 0 END AS has_replay
      FROM match_players mp
      JOIN matches m ON mp.match_id = m.id
      WHERE mp.user_id = ?
@@ -106,9 +108,85 @@ playerRouter.get('/history', (req: AuthedRequest, res) => {
         coinDelta: r.coin_delta,
         scoreDelta: r.score_delta,
         createdAt: r.created_at,
+        hasReplay: r.has_replay === 1,
       };
     }),
   });
+});
+
+playerRouter.get('/replay/:matchId', (req: AuthedRequest, res) => {
+  const userId = req.auth!.userId;
+  const matchId = req.params.matchId;
+
+  const match = queryOne<{
+    id: string;
+    room_code: string;
+    round_wind: number;
+    hand_number: number;
+    win_type: string;
+    total_fan: number;
+    fans_json: string;
+    is_draw: number;
+    replay_json: string | null;
+    created_at: string;
+  }>(
+    `SELECT id, room_code, round_wind, hand_number, win_type, total_fan, fans_json, is_draw, replay_json, created_at
+     FROM matches WHERE id = ?`,
+    [matchId]
+  );
+
+  if (!match) {
+    res.status(404).json({ error: '对局记录不存在' });
+    return;
+  }
+
+  const participant = queryOne<{ seat_index: number }>(
+    `SELECT seat_index FROM match_players WHERE match_id = ? AND user_id = ?`,
+    [matchId, userId]
+  );
+
+  if (!participant && req.auth!.role !== 'admin') {
+    res.status(403).json({ error: '无权查看该对局回放' });
+    return;
+  }
+
+  if (!match.replay_json) {
+    res.status(404).json({ error: '该对局暂无回放数据' });
+    return;
+  }
+
+  let parsedReplay: { dealerSeat?: number; winnerSeat?: number | null; frames?: MatchReplayData['frames'] };
+  try {
+    parsedReplay = JSON.parse(match.replay_json);
+  } catch {
+    res.status(500).json({ error: '回放数据解析失败' });
+    return;
+  }
+
+  let fans: { name: string; points: number; count: number }[] = [];
+  try {
+    fans = JSON.parse(match.fans_json);
+  } catch {
+    fans = [];
+  }
+
+  const replay: MatchReplayData = {
+    matchId: match.id,
+    roomCode: match.room_code,
+    handNumber: match.hand_number,
+    roundWind: ((match.round_wind ?? 0) as Wind),
+    dealerSeat: parsedReplay.dealerSeat ?? 0,
+    mySeat: participant ? participant.seat_index : 0,
+    isDraw: match.is_draw === 1,
+    winnerSeat: parsedReplay.winnerSeat ?? null,
+    winType: match.win_type,
+    totalFan: match.total_fan,
+    fans,
+    createdAt: match.created_at,
+    frames: parsedReplay.frames || [],
+  };
+
+  res.json({ replay });
 });
 
 playerRouter.get('/leaderboard', (_req, res) => {

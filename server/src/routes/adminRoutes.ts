@@ -217,6 +217,8 @@ export function createAdminRouter(hooks: AdminHooks): Router {
   });
 
   router.get('/config', (_req, res) => {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.set('Pragma', 'no-cache');
     res.json({ config: getSystemConfig() });
   });
 

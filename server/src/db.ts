@@ -136,6 +136,7 @@ export async function initDatabase(): Promise<void> {
       total_fan INTEGER NOT NULL DEFAULT 0,
       fans_json TEXT NOT NULL,
       base_bet INTEGER NOT NULL,
+      replay_json TEXT,
       created_at TEXT NOT NULL
     );
 
@@ -196,6 +197,8 @@ export async function initDatabase(): Promise<void> {
       created_at TEXT NOT NULL
     );
   `);
+  try { db.run('ALTER TABLE matches ADD COLUMN replay_json TEXT'); } catch {}
+
 
   // Safe migration for existing DBs
   try {

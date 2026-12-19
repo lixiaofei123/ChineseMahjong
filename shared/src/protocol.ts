@@ -292,3 +292,44 @@ export interface VoiceInvitePayload {
   hostNickname: string;
   hostCharacterId: CharacterId;
 }
+
+export interface ReplaySeatState {
+  seatIndex: number;
+  userId: string | null;
+  nickname: string;
+  characterId: CharacterId;
+  wind: Wind;
+  isBot: boolean;
+  isTing: boolean;
+  hand: TileCode[];
+  melds: Meld[];
+  discards: TileCode[];
+  flowers: TileCode[];
+}
+
+export interface ReplayFrame {
+  step: number;
+  actionSeat: number;
+  actionType: 'deal' | 'draw' | 'flower' | 'discard' | 'chi' | 'pong' | 'kong' | 'ting' | 'hu' | 'draw_end';
+  actionTile?: TileCode;
+  actionLabel: string;
+  wallRemaining: number;
+  lastDiscard: { seatIndex: number; tile: TileCode } | null;
+  seats: ReplaySeatState[];
+}
+
+export interface MatchReplayData {
+  matchId: string;
+  roomCode: string;
+  handNumber: number;
+  roundWind: Wind;
+  dealerSeat: number;
+  mySeat: number;
+  isDraw: boolean;
+  winnerSeat: number | null;
+  winType: string;
+  totalFan: number;
+  fans: { name: string; points: number; count: number }[];
+  createdAt: string;
+  frames: ReplayFrame[];
+}

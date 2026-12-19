@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { CHARACTER_MAP, CharacterId, UserProfile } from '@guobiao/shared';
+import { CHARACTER_MAP, CharacterId, MatchReplayData, UserProfile } from '@guobiao/shared';
 import { apiFetch } from '../api';
 import { LiveKaijiScene } from '../components/LiveKaijiScene';
-import { ArrowLeft, Trophy } from 'lucide-react';
+import { ReplayOverlay } from './ReplayOverlay';
+import { ArrowLeft, PlayCircle, Trophy } from 'lucide-react';
 
 interface StatsLeaderboardPageProps {
   user: UserProfile;
@@ -33,6 +34,7 @@ interface HistoryRow {
   fans: { name: string; points: number }[];
   coinDelta: number;
   createdAt: string;
+  hasReplay?: boolean;
 }
 
 interface LeaderRow {
@@ -53,6 +55,22 @@ export const StatsLeaderboardPage: React.FC<StatsLeaderboardPageProps> = ({ user
   const [stats, setStats] = useState<PlayerStats | null>(null);
   const [history, setHistory] = useState<HistoryRow[]>([]);
   const [leaders, setLeaders] = useState<LeaderRow[]>([]);
+  const [activeReplay, setActiveReplay] = useState<MatchReplayData | null>(null);
+  const [loadingReplayId, setLoadingReplayId] = useState<string | null>(null);
+  const [replayError, setReplayError] = useState<string | null>(null);
+
+  const handleOpenReplay = async (matchId: string) => {
+    setReplayError(null);
+    setLoadingReplayId(matchId);
+    try {
+      const data = await apiFetch<{ replay: MatchReplayData }>(`/api/player/replay/${matchId}`);
+      setActiveReplay(data.replay);
+    } catch (err: any) {
+      setReplayError(err?.message || '加载回放失败');
+    } finally {
+      setLoadingReplayId(null);
+    }
+  };
 
   useEffect(() => {
     apiFetch<PlayerStats>('/api/player/stats').then(setStats).catch(() => {});
@@ -155,6 +173,21 @@ export const StatsLeaderboardPage: React.FC<StatsLeaderboardPageProps> = ({ user
 
           {tab === 'history' && (
             <div className="kaiji-panel" style={{ flex: 1, padding: 14, overflowY: 'auto' }}>
+              {replayError && (
+                <div
+                  style={{
+                    marginBottom: 10,
+                    padding: '8px 12px',
+                    background: 'rgba(220,38,38,0.2)',
+                    border: '1px solid #f87171',
+                    color: '#fecaca',
+                    fontSize: 12,
+                    borderRadius: 4,
+                  }}
+                >
+                  {replayError}
+                </div>
+              )}
               {history.length === 0 ? (
                 <div style={{ color: '#94a3b8', textAlign: 'center', marginTop: 40 }}>暂无历史对局记录</div>
               ) : (
@@ -169,9 +202,10 @@ export const StatsLeaderboardPage: React.FC<StatsLeaderboardPageProps> = ({ user
                         padding: '10px 14px',
                         background: 'rgba(255,255,255,0.05)',
                         borderLeft: `4px solid ${h.isWinner ? '#fbbf24' : h.isDraw ? '#94a3b8' : '#e11d48'}`,
+                        gap: 12,
                       }}
                     >
-                      <div>
+                      <div style={{ minWidth: 0, flex: 1 }}>
                         <div style={{ fontWeight: 800, fontSize: 14 }}>
                           {h.isDraw ? '荒庄流局' : h.isWinner ? `和牌胜出 · ${h.totalFan}番` : `胜者：${h.winnerNickname} (${h.totalFan}番)`}
                         </div>
@@ -180,8 +214,30 @@ export const StatsLeaderboardPage: React.FC<StatsLeaderboardPageProps> = ({ user
                           {new Date(h.createdAt).toLocaleString('zh-CN')}
                         </div>
                       </div>
-                      <div style={{ fontWeight: 900, fontSize: 16, color: h.coinDelta >= 0 ? '#4ade80' : '#f87171' }}>
-                        {h.coinDelta >= 0 ? `+${h.coinDelta}` : h.coinDelta} 金币
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexShrink: 0 }}>
+                        <div style={{ fontWeight: 900, fontSize: 16, color: h.coinDelta >= 0 ? '#4ade80' : '#f87171' }}>
+                          {h.coinDelta >= 0 ? `+${h.coinDelta}` : h.coinDelta} 金币
+                        </div>
+                        {h.hasReplay ? (
+                          <button
+                            data-testid={`replay-btn-${h.matchId}`}
+                            className="kaiji-btn-primary"
+                            style={{
+                              padding: '5px 12px',
+                              fontSize: 12,
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 4,
+                            }}
+                            disabled={loadingReplayId === h.matchId}
+                            onClick={() => handleOpenReplay(h.matchId)}
+                          >
+                            <PlayCircle size={14} />
+                            {loadingReplayId === h.matchId ? '加载中...' : '回放'}
+                          </button>
+                        ) : (
+                          <span style={{ fontSize: 11, color: '#64748b', padding: '4px 8px' }}>无回放</span>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -232,6 +288,13 @@ export const StatsLeaderboardPage: React.FC<StatsLeaderboardPageProps> = ({ user
           )}
         </div>
       </div>
+      {activeReplay && (
+        <ReplayOverlay
+          replay={activeReplay}
+          tileBackStyle={user.equippedTileBack}
+          onClose={() => setActiveReplay(null)}
+        />
+      )}
     </LiveKaijiScene>
   );
 };

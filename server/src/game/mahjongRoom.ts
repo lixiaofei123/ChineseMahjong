@@ -12,10 +12,12 @@ import {
   Meld,
   PendingClaimOption,
   PublicPlayerState,
+  ReplayFrame,
   RoomRules,
   RoomStateSnapshot,
   RoundSettlement,
   SelfActionOption,
+  TILE_LABELS,
   TileCode,
   Wind,
   createFullDeck,
@@ -104,6 +106,7 @@ export class MahjongRoom {
   private botTimer: NodeJS.Timeout | null = null;
   private lastDrawWasKongReplacement = false;
   private pendingFlowerSeat: number | null = null;
+  private replayFrames: ReplayFrame[] = [];
 
   constructor(
     roomCode: string,
@@ -480,6 +483,7 @@ export class MahjongRoom {
     this.pendingRobbingKong = null;
     this.lastDrawWasKongReplacement = false;
     this.pendingFlowerSeat = null;
+    this.replayFrames = [];
 
     this.wall = shuffleDeck(createFullDeck(this.rules.includeFlowers));
 
@@ -518,6 +522,7 @@ export class MahjongRoom {
     }
 
     this.currentTurnSeat = this.dealerSeat;
+    this.recordReplayFrame(this.dealerSeat, 'deal', `开局发牌（庄家：${this.seats[this.dealerSeat].nickname}）`);
     this.beginTurn(this.dealerSeat);
   }
 
@@ -587,6 +592,7 @@ export class MahjongRoom {
           tile: drawn,
           label: '补花',
         });
+        this.recordReplayFrame(seatIndex, 'flower', `${seat.nickname} 补花 ${TILE_LABELS[drawn] || drawn}`, drawn);
         this.syncAll();
 
         // Step 3: Draw replacement tile from wall tail after brief visual beat
@@ -602,6 +608,7 @@ export class MahjongRoom {
 
     seat.hand = sortTiles([...seat.hand, drawn]);
     seat.lastDrawn = drawn;
+    this.recordReplayFrame(seatIndex, 'draw', `${seat.nickname} 摸牌`, drawn);
     return true;
   }
 
@@ -719,6 +726,7 @@ export class MahjongRoom {
       tile,
       label: '听牌',
     });
+    this.recordReplayFrame(seatIndex, 'ting', `${seat.nickname} 宣布报听！`, tile);
     this.syncAll();
     this.botTimer = setTimeout(() => {
       if (this.status === 'playing' && this.currentTurnSeat === seatIndex) {
@@ -872,6 +880,7 @@ export class MahjongRoom {
         tile,
         label: '暗杠',
       });
+      this.recordReplayFrame(seatIndex, 'kong', `${seat.nickname} 暗杠`, tile);
       if (this.drawTileForSeat(seatIndex, true)) {
         this.beginTurn(seatIndex);
       }
@@ -942,6 +951,7 @@ export class MahjongRoom {
       tile,
       label: '补杠',
     });
+    this.recordReplayFrame(seatIndex, 'kong', `${seat.nickname} 补杠 ${TILE_LABELS[tile] || tile}`, tile);
     if (this.drawTileForSeat(seatIndex, true)) {
       this.beginTurn(seatIndex);
     }
@@ -980,6 +990,7 @@ export class MahjongRoom {
       characterId: seat.characterId,
       tile,
     });
+    this.recordReplayFrame(seatIndex, 'discard', `${seat.nickname} 打出 ${TILE_LABELS[tile] || tile}`, tile);
 
     // Check if any other player can Hu / Kong / Pong / Chi
     const claims = this.computeClaimOptionsAfterDiscard(seatIndex, tile);
@@ -1258,6 +1269,7 @@ export class MahjongRoom {
           tile,
           label: '明杠',
         });
+        this.recordReplayFrame(kongOrPongSeat, 'kong', `${seat.nickname} 明杠 ${TILE_LABELS[tile] || tile}`, tile);
         if (this.drawTileForSeat(kongOrPongSeat, true)) {
           this.beginTurn(kongOrPongSeat);
         }
@@ -1283,6 +1295,7 @@ export class MahjongRoom {
           tile,
           label: '碰',
         });
+        this.recordReplayFrame(kongOrPongSeat, 'pong', `${seat.nickname} 碰 ${TILE_LABELS[tile] || tile}`, tile);
         this.beginTurn(kongOrPongSeat);
       }
       return;
@@ -1309,6 +1322,7 @@ export class MahjongRoom {
         tile,
         label: '吃',
       });
+      this.recordReplayFrame(chiSeat, 'chi', `${seat.nickname} 吃 ${TILE_LABELS[tile] || tile}`, tile);
       this.beginTurn(chiSeat);
       return;
     }
@@ -1435,6 +1449,7 @@ export class MahjongRoom {
     }
 
     // Record match history in DB
+    this.recordReplayFrame(winnerSeat, 'hu', `${winner.nickname} ${winType === 'self_draw' ? '自摸' : '点炮'}和牌 · ${totalFan}番`, winningTile);
     this.saveMatchRecord({
       isDraw: false,
       winnerSeat,
@@ -1511,6 +1526,7 @@ export class MahjongRoom {
         runSql('UPDATE users SET total_games = total_games + 1 WHERE id = ?', [s.userId], false);
       }
     }
+    this.recordReplayFrame(this.currentTurnSeat, 'draw_end', '荒庄流局（牌墙摸完）');
     this.saveMatchRecord({
       isDraw: true,
       winnerSeat: null,
@@ -1563,8 +1579,8 @@ export class MahjongRoom {
     const now = new Date().toISOString();
     const winner = data.winnerSeat !== null ? this.seats[data.winnerSeat] : null;
     runSql(
-      `INSERT INTO matches (id, room_code, hand_number, round_wind, is_draw, winner_user_id, winner_nickname, winner_character, win_type, total_fan, fans_json, base_bet, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO matches (id, room_code, hand_number, round_wind, is_draw, winner_user_id, winner_nickname, winner_character, win_type, total_fan, fans_json, base_bet, replay_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         matchId,
         this.roomCode,
@@ -1578,6 +1594,11 @@ export class MahjongRoom {
         data.totalFan,
         JSON.stringify(data.fans),
         this.rules.baseBet,
+        JSON.stringify({
+          dealerSeat: this.dealerSeat,
+          winnerSeat: data.winnerSeat,
+          frames: this.replayFrames,
+        }),
         now,
       ],
       false
@@ -1772,6 +1793,36 @@ export class MahjongRoom {
       clearTimeout(this.botTimer);
       this.botTimer = null;
     }
+  }
+
+  private recordReplayFrame(
+    actionSeat: number,
+    actionType: ReplayFrame['actionType'],
+    actionLabel: string,
+    actionTile?: TileCode
+  ): void {
+    this.replayFrames.push({
+      step: this.replayFrames.length,
+      actionSeat,
+      actionType,
+      actionTile,
+      actionLabel,
+      wallRemaining: this.wall.length,
+      lastDiscard: this.lastDiscard ? { ...this.lastDiscard } : null,
+      seats: this.seats.map((s) => ({
+        seatIndex: s.seatIndex,
+        userId: s.userId,
+        nickname: s.nickname,
+        characterId: s.characterId,
+        wind: s.wind,
+        isBot: s.isBot,
+        isTing: s.isTing,
+        hand: [...s.hand],
+        melds: s.melds.map((m) => ({ ...m, tiles: [...m.tiles] })),
+        discards: [...s.discards],
+        flowers: [...s.flowers],
+      })),
+    });
   }
 
   public clearTimers(): void {

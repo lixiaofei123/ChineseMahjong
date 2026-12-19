@@ -57,7 +57,7 @@ export async function verifyLiveKitConnection(
     const rawMsg = err instanceof Error ? err.message : String(err);
     const lower = rawMsg.toLowerCase();
     if (lower.includes('401') || lower.includes('unauthorized') || lower.includes('invalid') || lower.includes('token') || lower.includes('signature')) {
-      return { ok: false, error: 'LiveKit API Key 或 Secret 校验失败（鉴权未通过），请检查是否与服务器 livekit.yaml 一致' };
+      return { ok: false, error: `LiveKit API Key 或 Secret 校验失败（鉴权未通过：${rawMsg}），请检查是否与服务器 /var/lib/livekit/livekit.yaml 一致` };
     }
     return { ok: false, error: `无法连接到 LiveKit 服务（${rawMsg}）` };
   }
