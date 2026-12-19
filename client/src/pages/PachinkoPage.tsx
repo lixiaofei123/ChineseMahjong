@@ -965,7 +965,7 @@ export const PachinkoPage: React.FC<PachinkoPageProps> = ({
           <div style={{ fontWeight: 900, fontSize: 16, color: '#fde047', letterSpacing: 2 }}>
             地下沼泽 · 柏青哥
           </div>
-          <div style={{ fontSize: 10, color: '#cbd5e1' }}>综合赔率 1.2× · 离机 0.9 折算金币</div>
+          <div style={{ fontSize: 10, color: '#cbd5e1' }}>离机 0.9 折算金币</div>
         </div>
 
         <div style={{ display: 'flex', gap: 8 }}>

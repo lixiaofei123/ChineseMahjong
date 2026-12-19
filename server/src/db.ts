@@ -373,6 +373,10 @@ export function getSystemConfig(): SystemConfig {
     dailyBankruptcyAmount: Number(map.get('dailyBankruptcyAmount') ?? 1500),
     dailyBankruptcyLimit: Number(map.get('dailyBankruptcyLimit') ?? 3),
     dailyCheckinReward: Number(map.get('dailyCheckinReward') ?? 500),
+    pachinkoRtp: (() => {
+      const raw = Number(map.get('pachinkoRtp') ?? 1.2);
+      return Number.isFinite(raw) && raw >= 0.01 ? raw : 1.2;
+    })(),
     allowRegistration: map.get('allowRegistration') !== 'false',
     maintenanceMode: map.get('maintenanceMode') === 'true',
     maintenanceMessage: map.get('maintenanceMessage') || '系统维护中，请稍后再试。',
@@ -392,6 +396,12 @@ export function updateSystemConfig(patch: Partial<SystemConfig>): SystemConfig {
   if (patch.dailyBankruptcyAmount !== undefined) entries.push(['dailyBankruptcyAmount', String(Math.max(0, Math.floor(patch.dailyBankruptcyAmount)))]);
   if (patch.dailyBankruptcyLimit !== undefined) entries.push(['dailyBankruptcyLimit', String(Math.max(0, Math.floor(patch.dailyBankruptcyLimit)))]);
   if (patch.dailyCheckinReward !== undefined) entries.push(['dailyCheckinReward', String(Math.max(0, Math.floor(patch.dailyCheckinReward)))]);
+  if (patch.pachinkoRtp !== undefined) {
+    const rtp = Number(patch.pachinkoRtp);
+    if (Number.isFinite(rtp)) {
+      entries.push(['pachinkoRtp', String(Math.max(0.01, rtp))]);
+    }
+  }
   if (patch.allowRegistration !== undefined) entries.push(['allowRegistration', patch.allowRegistration ? 'true' : 'false']);
   if (patch.maintenanceMode !== undefined) entries.push(['maintenanceMode', patch.maintenanceMode ? 'true' : 'false']);
   if (patch.maintenanceMessage !== undefined) entries.push(['maintenanceMessage', String(patch.maintenanceMessage)]);

@@ -672,6 +672,60 @@ export const App: React.FC = () => {
               </button>
             </div>
 
+            {/* Card 2.5: Pachinko Multiplier (RTP) */}
+            <div style={{ background: '#fff', borderRadius: 8, padding: 20, boxShadow: '0 2px 8px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: 10 }}>
+                <h3 style={{ margin: 0, fontSize: 15, color: '#0f172a' }}>柏青哥倍率配置</h3>
+                <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
+                  最低 0.01，最高不限制。0.01 表示平均 100 颗小钢珠赢 1 颗，100 表示平均 1 颗小钢珠赢 100 颗。
+                </div>
+              </div>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+                <span style={{ fontWeight: 700, color: '#334155' }}>期望返还倍率（默认 1.2）</span>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={config.pachinkoRtp ?? 1.2}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    setConfig({ ...config, pachinkoRtp: Number.isFinite(v) ? v : 0.01 });
+                  }}
+                  style={{ padding: '8px 10px', border: '1px solid #cbd5e1', borderRadius: 6, fontSize: 14, fontWeight: 700 }}
+                />
+              </label>
+              <div style={{ fontSize: 12, color: '#475569', background: '#f8fafc', padding: '8px 10px', borderRadius: 6, border: '1px solid #e2e8f0' }}>
+                当前预期：投入 100 颗小钢珠，平均可赢回{' '}
+                <strong style={{ color: '#0f4c3a' }}>
+                  {((Math.max(0.01, Number(config.pachinkoRtp ?? 1.2)) || 0.01) * 100).toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                </strong>{' '}
+                颗小钢珠
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  const rtp = Number(config.pachinkoRtp ?? 1.2);
+                  if (!Number.isFinite(rtp) || rtp < 0.01) {
+                    flash('柏青哥倍率最低为 0.01');
+                    return;
+                  }
+                  try {
+                    const res = await adminFetch<{ config: SystemConfig }>('/api/admin/config', {
+                      method: 'PUT',
+                      body: JSON.stringify({ pachinkoRtp: rtp }),
+                    });
+                    setConfig(res.config);
+                    flash(`柏青哥倍率已保存（当前 ${res.config.pachinkoRtp}×）`);
+                  } catch (err) {
+                    flash(err instanceof Error ? err.message : '保存失败');
+                  }
+                }}
+                style={{ padding: '9px 0', background: '#0f4c3a', color: '#fde047', fontWeight: 800, border: 'none', borderRadius: 6, cursor: 'pointer' }}
+              >
+                保存柏青哥倍率
+              </button>
+            </div>
+
             {/* Card 3: Character Prices & Discounts */}
             <div style={{ background: '#fff', borderRadius: 8, padding: 20, boxShadow: '0 2px 8px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: 10 }}>

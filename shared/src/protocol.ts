@@ -183,6 +183,7 @@ export interface SystemConfig {
   cosmeticDiscounts: Record<string, number>;
   livekitUrl: string;
   livekitApiKey: string;
+  pachinkoRtp: number;
   livekitApiSecret: string;
 }
 

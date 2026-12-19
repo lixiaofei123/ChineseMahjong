@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { AuthedRequest, requireAuth } from '../auth';
-import { queryOne, runSql, saveDb } from '../db';
+import { getSystemConfig, queryOne, runSql, saveDb } from '../db';
 import { buildUserProfile } from './authRoutes';
 
 export const pachinkoRouter = Router();
@@ -18,7 +18,17 @@ export type PachinkoOutcome =
   | 'tier3_jackpot';  //  0.3% -> 267 balls (EV = 0.801) => Total Expected Payout = 1.201x (1.2 RTP)
 
 const CASHOUT_RATE = 0.9;
-const TARGET_RTP = 1.2;
+const BASE_EV = 1.201; // 0.060*2 + 0.017*15 + 0.005*5 + 0.003*267
+
+function getTargetRtp(): number {
+  const val = Number(getSystemConfig().pachinkoRtp ?? 1.2);
+  return Number.isFinite(val) && val >= 0.01 ? val : 1.2;
+}
+
+function stochasticRound(x: number): number {
+  const base = Math.floor(x);
+  return base + (Math.random() < x - base ? 1 : 0);
+}
 const ALLOWED_BATCH_COUNTS = new Set([1, 5, 10, 20, 50]);
 
 function getJackpot(): number {
@@ -34,16 +44,36 @@ function setJackpot(val: number): void {
   );
 }
 
-function rollPachinkoOutcome(): { outcome: PachinkoOutcome; rewardBalls: number } {
+function rollPachinkoOutcome(targetRtp: number): { outcome: PachinkoOutcome; rewardBalls: number } {
   const r = Math.random();
+  const scale = targetRtp / BASE_EV;
+
+  if (targetRtp < BASE_EV) {
+    // Low RTP (< 1.201): keep authentic payout sizes, scale win probabilities proportionally.
+    const p1 = 0.060 * scale;
+    const p2 = 0.017 * scale;
+    const p3 = 0.005 * scale;
+    const p4 = 0.003 * scale;
+    if (r < p4) return { outcome: 'tier3_jackpot', rewardBalls: 267 };
+    if (r < p4 + p3) return { outcome: 'tier3_near_miss', rewardBalls: 5 };
+    if (r < p4 + p3 + p2) return { outcome: 'tier2_win', rewardBalls: 15 };
+    if (r < p4 + p3 + p2 + p1) return { outcome: 'tier1_bonus', rewardBalls: 2 };
+    const missR = Math.random();
+    if (missR < 0.57) return { outcome: 'nail_miss', rewardBalls: 0 };
+    if (missR < 0.81) return { outcome: 'gate_bounce', rewardBalls: 0 };
+    if (missR < 0.96) return { outcome: 'tier1_fail', rewardBalls: 0 };
+    return { outcome: 'tier2_fail', rewardBalls: 0 };
+  }
+
+  // Normal/High RTP (>= 1.201, no upper cap): keep classic drop rates, scale payouts proportionally.
   if (r < 0.520) return { outcome: 'nail_miss', rewardBalls: 0 };
   if (r < 0.740) return { outcome: 'gate_bounce', rewardBalls: 0 };
   if (r < 0.880) return { outcome: 'tier1_fail', rewardBalls: 0 };
-  if (r < 0.940) return { outcome: 'tier1_bonus', rewardBalls: 2 };
+  if (r < 0.940) return { outcome: 'tier1_bonus', rewardBalls: stochasticRound(2 * scale) };
   if (r < 0.975) return { outcome: 'tier2_fail', rewardBalls: 0 };
-  if (r < 0.992) return { outcome: 'tier2_win', rewardBalls: 15 };
-  if (r < 0.997) return { outcome: 'tier3_near_miss', rewardBalls: 5 };
-  return { outcome: 'tier3_jackpot', rewardBalls: 267 };
+  if (r < 0.992) return { outcome: 'tier2_win', rewardBalls: stochasticRound(15 * scale) };
+  if (r < 0.997) return { outcome: 'tier3_near_miss', rewardBalls: stochasticRound(5 * scale) };
+  return { outcome: 'tier3_jackpot', rewardBalls: stochasticRound(267 * scale) };
 }
 
 pachinkoRouter.get('/state', (req: AuthedRequest, res) => {
@@ -61,7 +91,7 @@ pachinkoRouter.get('/state', (req: AuthedRequest, res) => {
     balls: row.pachinko_balls || 0,
     ballPriceCoins: 1,
     cashoutRate: CASHOUT_RATE,
-    rtp: TARGET_RTP,
+    rtp: getTargetRtp(),
     jackpot: getJackpot(),
     allowedBatchCounts: [1, 5, 10, 20, 50],
   });
@@ -150,7 +180,7 @@ pachinkoRouter.post('/shoot', (req: AuthedRequest, res) => {
   }[] = [];
 
   for (let i = 0; i < batchCount; i++) {
-    const { outcome, rewardBalls } = rollPachinkoOutcome();
+    const { outcome, rewardBalls } = rollPachinkoOutcome(getTargetRtp());
     totalRewardBalls += rewardBalls;
     if (outcome === 'tier3_jackpot') {
       jackpot = Math.max(50000, jackpot - 267);
