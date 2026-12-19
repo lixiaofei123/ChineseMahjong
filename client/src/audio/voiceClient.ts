@@ -186,7 +186,11 @@ class VoiceChatClient {
     });
 
     room.on(RoomEvent.Disconnected, () => {
-      soundEngine.resetVoiceDucking();
+      soundEngine.setVoiceCallActive(false);
+      try {
+        const nav = navigator as unknown as { audioSession?: { type: string } };
+        if (nav.audioSession) nav.audioSession.type = 'auto';
+      } catch {}
       this.cleanupAudioEls();
       this.videoTracks.clear();
       this.connected = false;
@@ -197,10 +201,11 @@ class VoiceChatClient {
     });
 
     try {
+      soundEngine.setVoiceCallActive(true);
       try {
         const nav = navigator as unknown as { audioSession?: { type: string } };
-        if (nav.audioSession && nav.audioSession.type !== 'auto') {
-          nav.audioSession.type = 'auto';
+        if (nav.audioSession) {
+          nav.audioSession.type = 'play-and-record';
         }
       } catch {
         // Ignore unsupported audioSession
@@ -213,9 +218,21 @@ class VoiceChatClient {
       try {
         await room.localParticipant.setMicrophoneEnabled(true);
         this.micEnabled = true;
-      } catch {
-        this.micEnabled = false;
-        this.emit('未获取到麦克风权限，已以仅收听模式加入');
+      } catch (micErr) {
+        // Retry once with minimal audio constraints in case device rejects default constraints
+        try {
+          await room.localParticipant.setMicrophoneEnabled(true, {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+          });
+          this.micEnabled = true;
+        } catch (retryErr) {
+          this.micEnabled = false;
+          const e = retryErr instanceof Error ? retryErr : micErr instanceof Error ? micErr : null;
+          const detail = e ? `${e.name}${e.message ? ': ' + e.message : ''}` : '';
+          this.emit(detail ? `未获取到麦克风权限（${detail}），已以仅收听模式加入` : '未获取到麦克风权限，已以仅收听模式加入');
+        }
       }
 
       if (mode === 'video') {
@@ -249,9 +266,10 @@ class VoiceChatClient {
       this.micEnabled = enabled;
       this.emit();
       return true;
-    } catch {
+    } catch (err) {
       this.micEnabled = false;
-      this.emit('无法开启麦克风，请检查浏览器麦克风权限');
+      const detail = err instanceof Error ? `${err.name}${err.message ? ': ' + err.message : ''}` : '';
+      this.emit(detail ? `无法开启麦克风（${detail}）` : '无法开启麦克风，请检查浏览器麦克风权限');
       return false;
     }
   }
@@ -301,7 +319,11 @@ class VoiceChatClient {
   }
 
   public async disconnect(): Promise<void> {
-    soundEngine.resetVoiceDucking();
+    soundEngine.setVoiceCallActive(false);
+    try {
+      const nav = navigator as unknown as { audioSession?: { type: string } };
+      if (nav.audioSession) nav.audioSession.type = 'auto';
+    } catch {}
     this.cleanupAudioEls();
     this.videoTracks.clear();
     if (this.room) {

@@ -28,6 +28,7 @@ class SoundEngine {
   private bufferCache = new Map<string, AudioBuffer>();
   private loadingCache = new Map<string, Promise<AudioBuffer | null>>();
   private needsRebuild = false;
+  private voiceCallActive = false;
   private activeVoiceNode: AudioBufferSourceNode | null = null;
   private activeHtmlAudio: HTMLAudioElement | null = null;
   private unlocked = false;
@@ -271,6 +272,11 @@ class SoundEngine {
     }
   }
 
+  public setVoiceCallActive(active: boolean): void {
+    this.voiceCallActive = active;
+    if (!active) this.resetVoiceDucking();
+  }
+
   /** Immediate restore when voice call ends */
   public resetVoiceDucking(): void {
     if (this.duckRestoreTimer !== null) {
@@ -308,7 +314,7 @@ class SoundEngine {
   /** Unlock Web Audio on iOS Safari & Chrome Mobile on first/resumed user gesture */
   public unlock(): void {
     if (!this.enabled) return;
-    if (this.needsRebuild || !this.ctx || (this.ctx.state as string) === 'closed') {
+    if ((!this.voiceCallActive && this.needsRebuild) || !this.ctx || (this.ctx.state as string) === 'closed') {
       this.createFreshCtx();
     }
     const ctx = this.ctx;
