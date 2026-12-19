@@ -1,45 +1,74 @@
 # 绝命雀局 · 国标麻将 81 番（Guobiao Mahjong）
 
-一款融合 **《赌博默示录》（Kaiji）** 暗黑逆转美术风格的移动端横屏 H5 全栈麻将与经典博弈小游戏平台。基于 TypeScript Monorepo 构建，内置完整 **144 张国标麻将 81 番计番引擎**、**「深渊沼泽」柏青哥**、**「希望之船」限定猜拳** 以及独立 **Web 管理后台**。
+一款融合 **《赌博默示录》（Kaiji）** 暗黑逆转美术风格的移动端横屏 / iPad 专属 H5 全栈麻将与经典博弈娱乐平台。基于 TypeScript Monorepo 构建，内置完整 **144 张国标麻将 81 番计番引擎**、**LiveKit 局内实时语音/视频通话**、**「深渊沼泽」柏青哥**、**「希望之船」限定猜拳**、**对局回放与好友系统** 以及独立 **Web 管理后台**。
 
 ---
 
-## 游戏截图
+## 游戏实机截图
 
-### 1. 国标麻将牌桌（手机横屏实机）
-![国标麻将牌桌实机截图](docs/screenshots/mahjong_table.jpg)
+### 1. 主大厅（角色立绘 · 斜切元素入口 · 智能音量与版本标识）
+![游戏主大厅](docs/screenshots/lobby.jpg)
 
-### 2. 和牌结算与番型明细
-![和牌结算界面截图](docs/screenshots/mahjong_settlement.jpg)
+### 2. 房间准备与自定义规则（3 档 AI · 好友邀请 · 起胡/底分/时限）
+![房间准备界面](docs/screenshots/room_prep.jpg)
 
-### 3. 地下沼泽柏青哥 & 希望之船 · 限定猜拳
-| 深渊沼泽（三层转盘柏青哥） | 希望之船（限定猜拳） |
+### 3. 国标麻将牌桌（手机横屏 & iPad 专属立绘/视频布局）
+![国标麻将牌桌](docs/screenshots/mahjong_table.jpg)
+
+### 4. 6 角色专属 V3 特效 & 5 秒胡牌缓冲演出
+| 角色专属动作特效（帝王支配 · 黑金天罚） | 5 秒胡牌缓冲演出（立绘 · 专属特效 · 赢家完整亮牌） |
 | :---: | :---: |
-| ![深渊沼泽](client/public/assets/bg_bog_arena.jpg) | ![希望之船](client/public/assets/bg_espoir_hall.jpg) |
+| ![角色专属特效](docs/screenshots/mahjong_vfx.jpg) | ![5秒胡牌缓冲演出](docs/screenshots/mahjong_hu_buffer.jpg) |
+
+### 5. 和牌 81 番结算面板（流局支持四家自动亮牌复盘）
+![和牌结算界面](docs/screenshots/mahjong_settlement.jpg)
+
+### 6. 深渊沼泽（三层转盘柏青哥） & 希望之船（限定猜拳）
+| 深渊沼泽 · 柏青哥（入/出珠管道 · 3 档过洞奖励 · 每日 10 万奖池） | 希望之船 · 限定猜拳（竖版全身立绘 · 双向语音视频） |
+| :---: | :---: |
+| ![深渊沼泽柏青哥](docs/screenshots/pachinko_bog.jpg) | ![希望之船限定猜拳](docs/screenshots/espoir_duel.jpg) |
 
 ---
 
-## 核心玩法与特性
+## 核心功能特性
 
 ### 1. 完整国标麻将（MCR 81 番）
-- **标准 144 张牌库**：含 8 张花牌（春夏秋冬、梅兰竹菊），严格遵循 8 番起胡与国标 81 番不重复计番原则（含十三幺/国士无双、大四喜、大三元、九莲宝灯、绿一色、海底捞月、杠上开花、抢杠和等）。
-- **丝滑移动端横屏体验**：
-  - 14 张手牌自适应屏幕宽度（自动扣除 iPhone 刘海/灵动岛安全区），同屏完整显示无横向滚动。
-  - 单击提起、再点放下 + 显式「出牌」按钮，配合推荐出牌蓝光提示与大号自定义 SVG 图标操作徽章（吃/碰/杠/胡/听/过）。
-  - 实时听牌预测（显示剩余张数、番型、番数）与 **报听锁定（+1 番）**，AI 机器人同步支持报听与 5 秒节奏出牌。
-  - **57 段真实中文神经网络语音 MP3**（Web Audio 全局触摸解锁，兼容 iOS Safari），覆盖全牌名、吃碰杠听花及大番播报。
-- **房间与断线重连保护**：支持快速开局（120s 思考）、自定义创房（15/30/60/120/300s 可选）、全真人退出强制解散、暂回大厅防重入与一键返回原局，以及 **30 天长效登录保持**。
+- **标准 144 张牌库**：含 8 张花牌（春夏秋冬、梅兰竹菊），严格遵循 8 番起胡（支持自定义 1/2/4/8 番）与国标 81 番不重复计番原则（含十三幺、大四喜、大三元、九莲宝灯、绿一色、海底捞月、杠上开花、抢杠和等）。
+- **3 档智能 AI 引擎**：
+  - **入门 AI**：向听贪心 + 轻度随机，适合休闲练手。
+  - **进阶 AI**：计算有效进张枚数 + 8 番起胡校验 + 克制副露。
+  - **大师 AI**：强化大番路线权重，中后期具备危险感知与熟张/字牌防守弃和能力。
+- **6 角色专属 V3 特效与 5 秒胡牌缓冲**：
+  - 开司（碎裂闪电）、远藤（金紫锁链）、大槻（翡翠 3D 骰阵）、利根川（炼狱火墙）、一条（沼泽弹珠）、兵藤（帝王天雷）各自拥有独立 Canvas 特效与三层立体书法字。
+  - 胡牌后先播放 **5 秒角色特效缓冲演出**（含真实立绘、完整手牌与高亮「和」牌，支持随时点击跳过），再平滑切入完整结算面板；荒庄流局自动亮出四家完整终局手牌。
+- **移动端横屏 & iPad 专属适配**：
+  - 手机横屏零偏移固定角标头像卡、紧凑叠牌堆、自动缩放 14 张手牌与实时听牌预测；iPad 端自动切换竖版大立绘卡片与放大牌桌比例。
+- **完整对局回放**：每局自动持久化关键帧，战绩页一键回放，支持 `0.5x / 1x / 2x` 倍速、步进拖动与 **明牌模式** 切换。
 
-### 2. 深渊沼泽（柏青哥）
-- 支持 **1 / 5 / 10 / 20 / 50 颗**钢珠顶部连发，60fps 物理钉子森林 + 守门员 + 三层旋转盘 + 底部吞噬黑洞。
-- 钢珠落入第三层中奖红洞时触发非阻塞式「两圈入洞」特写动画（含 5 秒冷却防重触发），配合一条圣也 4 种动态表情反馈与专属机械/中奖音效。
+### 2. 局内实时语音 / 视频聊天 & 智能音频引擎
+- **基于 LiveKit SFU 的局内音视频**：
+  - 麻将与希望之船均支持发起 **语音通话** 或 **视频通话**，全房成员可自由开关麦克风、摄像头与扬声器。
+  - **麻将牌桌**：iPad 端在对应玩家立绘框内直接呈现实时摄像头画面（支持己方镜像预览），手机端保持轻量化语音接收并支持发送己方视频；关闭摄像头即时回退至静态立绘。
+  - **希望之船**：手机端与 iPad 端均支持双向语音与立绘框实时视频画面。
+- **独立游戏音量滑块 & 智能语音闪避（默认开启）**：
+  - 弹出式 `0%~100%` 音量调节条仅控制游戏音效与 57 段中文报牌语音，**完全不影响语音通话音量**。
+  - **智能模式**监听 LiveKit 实时说话人检测（`ActiveSpeakersChanged`）：通话中有人开口自动平滑压低游戏音量至 `20%`，停顿 `1.5s` 后平滑恢复。
+  - 针对 iOS / iPadOS Safari 深度优化，切后台返回或取消静音时自动同步重建音频上下文，彻底避免无声问题。
 
-### 3. 希望之船（限定猜拳）
-- 支持双人开房或添加 AI 对手单人开局；开局自动扣 3,000 金币换 3 颗星，每人 12 张牌（石头/剪刀/布各 4 张）。
-- 出牌后可自由换牌，`CHECK` 锁定后双方掀牌展示 2 秒再判定胜负（展示 3 秒），星数按 900 金币/颗兑换回金币，强退或断线直接没收全部星星给对手。
+### 3. 特色衍生博弈玩法
+- **深渊沼泽（柏青哥）**：
+  - 支持 `1 / 5 / 10 / 20 / 50` 颗顶部齐射与自动连发，真实钢珠流从右侧「入珠口」进入，中奖钢珠从左侧「出珠口」成串汇入左下角钢珠计数框。
+  - 严格逐层过洞物理：1 层绿洞 `+10` 珠、2 层绿洞 `+50` 珠、3 层黄洞 `+200` 珠（仅计最高层），未进洞从外侧滚落至底部紫色回收口（无奖），钢珠消失后实时更新每人每日凌晨刷新的 `100,000` 珠专属奖池。
+  - 支持管理后台 `0.01 ~ 100` 纯概率期望倍率实时配置（客户端不暴露倍率）。
+- **希望之船（限定猜拳）**：
+  - 支持双人开房或添加 AI 对战，开局 3,000 金币换 3 颗星、每人 12 张牌（石头/剪刀/布各 4 张），三栏零遮挡全身立绘布局。
+  - 出牌阶段双方牌背朝上，均 `CHECK` 后停留 1 秒同时掀牌、再等 2 秒判定胜负，强退全星判负并配有自定义二次确认弹窗。
 
-### 4. 独立管理后台（`/admin/`）
-- 玩家管理（封禁/解封、调整金币、密码重置）、活跃房间监控与强制解散、公告多端发布（跑马灯/弹窗/公告中心/维护公告）、系统参数与注册开关配置。
+### 4. 社交、商店、版本自动更新与独立管理后台（`/admin/`）
+- **好友与互动**：双向好友申请/管理、好友专属房间邀请、在线/离线金币赠送（离线到账上线即时提醒）。
+- **角色与装扮商店**：6 位原著角色 + 桌布/牌背/头像框装扮，支持后台独立配置原价与 `0~100` 折扣（客户端自动展示划线原价与折扣标签）。
+- **版本自动检测与强制更新**：每次构建自动生成 `version.json` 并在大厅右下角展示当前版本；发版后在线客户端（含 iOS PWA）自动检测并弹出强制更新提示，一键清缓存拉取最新页面。
+- **Web 管理后台（`/admin/`）**：数据总览、活跃房间监控与强制解散、玩家账号管理（调金币/封禁/重置密码）、**管理员账号管理**（新增管理员/修改本人密码/重置或禁用其他管理员）、系统配置（注册与维护开关、经济与破产补助、柏青哥倍率、角色与装扮售价折扣、LiveKit 语音配置与连通性测试）、公告多端发布与操作审计日志。
 
 ---
 
@@ -47,19 +76,20 @@
 
 ```text
 guobiao-mahjong/
-├── shared/          # 共享类型协议、牌库工具、完整国标 81 番引擎与听牌算法
-├── server/          # Node.js + Express + WebSocket + SQLite (sql.js) 后端服务
-├── client/          # React + Vite 玩家端（含 PWA、音频与美术资源）
-├── admin/           # React + Vite 桌面端管理后台（挂载于 /admin/）
-├── docs/            # 文档与游戏截图
-├── Dockerfile       # 多阶段 Alpine 生产镜像构建文件
-├── docker-compose.yml
-└── .cnb.yml         # CNB 多架构（amd64/arm64）Docker CI/CD 自动部署配置
+├── shared/             # 共享类型协议、144 张牌库工具、完整国标 81 番与听牌算法
+├── server/             # Node.js + Express + WebSocket + SQLite (sql.js) + LiveKit Token 后端
+├── client/             # React + Vite 玩家端（手机横屏 / iPad 适配、PWA、音频与美术资源）
+├── admin/              # React + Vite 桌面端管理后台（挂载于 /admin/）
+├── docs/screenshots/   # 实机游戏截图
+├── Dockerfile          # 多阶段原生交叉构建（BUILDPLATFORM + 精简生产镜像）
+├── docker-compose.yml  # 一键编排示例
+├── livekit.yaml        # LiveKit SFU 音视频服务参考配置
+└── .cnb.yml            # CNB 多架构（amd64/arm64）Docker CI/CD 自动构建部署配置
 ```
 
 ---
 
-## 本地开发与部署
+## 本地开发与启动
 
 ### 环境要求
 - Node.js `>= 18`（推荐 Node 18 LTS）
@@ -78,85 +108,58 @@ npm test
 
 ### 3. 启动生产服务
 ```bash
-PORT=3000 DATA_DIR=./data npm start
+PORT=3000 DATA_DIR=./data JWT_SECRET=your-strong-random-secret npm start
 ```
 启动后访问：
 - **玩家端**：`http://localhost:3000/`
 - **管理后台**：`http://localhost:3000/admin/`
 - **健康检查**：`http://localhost:3000/api/health`
 
-### 默认测试账号
-- **管理员账号**：`admin` / `admin123`
+### 默认初始账号
+- **管理员账号**：`admin` / `admin123`（可通过环境变量 `ADMIN_PASSWORD` 覆盖）
 - **演示玩家账号**：`kaiji_demo` / `123456`
 
-> 生产环境部署后请尽快登录后台修改默认管理员密码，并通过环境变量设置强随机 `JWT_SECRET`。
+> 生产环境部署后请立即登录 `/admin/` 在「管理员账号管理」中修改默认密码，并通过环境变量设置强随机 `JWT_SECRET`。
 
 ---
 
 ## Docker 部署指南
 
-项目已内置多阶段构建 `Dockerfile`（基于 `node:18-alpine`），并将 SQLite 数据库持久化在容器内 `/app/data` 目录。
+项目内置优化后的多阶段 `Dockerfile`（基于 `node:18-alpine`，`BUILDPLATFORM` 原生单次编译并裁剪 `devDependencies`，支持 `linux/amd64` 与 `linux/arm64` 双架构），SQLite 数据库持久化在容器内 `/app/data`。
 
 ### 方式一：使用 Docker Compose（推荐）
-
-1. 编辑 `docker-compose.yml`，将 `JWT_SECRET` 修改为自定义强随机字符串。
-2. 一键构建并后台启动：
+1. 编辑 `docker-compose.yml`，修改 `JWT_SECRET` 为自定义强随机字符串。
+2. 构建并后台启动：
    ```bash
    docker compose up -d --build
    ```
-3. 查看运行状态与日志：
+3. 查看状态与日志：
    ```bash
    docker compose ps
    docker compose logs -f
    ```
-4. 停止并移除容器（数据保留在宿主机 `./data` 目录）：
-   ```bash
-   docker compose down
-   ```
 
-### 方式二：使用原生 Docker 命令
-
-1. 构建镜像：
-   ```bash
-   docker build -t guobiao-mahjong:latest .
-   ```
-2. 创建数据持久化目录并启动容器：
-   ```bash
-   mkdir -p /var/lib/chinese-mahjong
-
-   docker run -d \
-     --name majiang \
-     --restart always \
-     -p 3000:3000 \
-     -v /var/lib/chinese-mahjong:/app/data \
-     -e TZ=Asia/Shanghai \
-     -e PORT=3000 \
-     -e DATA_DIR=/app/data \
-     -e JWT_SECRET="replace-with-your-strong-secret" \
-     guobiao-mahjong:latest
-   ```
-
-### 环境变量说明
-
-| 变量名 | 默认值 | 说明 |
-|---|---|---|
-| `PORT` | `3000` | HTTP 与 WebSocket 统一监听端口 |
-| `DATA_DIR` | `/app/data` | SQLite 数据库文件（`mahjong.sqlite`）持久化目录 |
-| `JWT_SECRET` | 内置开发密钥 | **生产环境务必覆盖**，用于签发 35 天有效期的玩家/管理员 JWT |
-| `TZ` | `Asia/Shanghai` | 容器时区（用于每日签到与破产补助跨天重置） |
-| `LIVEKIT_URL` | 无（未填则关闭语音） | 开源 LiveKit SFU 语音服务公网地址（如 `wss://livekit.yourdomain.com` 或 `ws://localhost:7880`） |
-| `LIVEKIT_API_KEY` | 无 | LiveKit API Key（与 `livekit.yaml` 保持一致） |
-| `LIVEKIT_API_SECRET` | 无 | LiveKit API Secret（建议 32 位以上随机字符串，与 `livekit.yaml` 保持一致） |
-
-### 反向代理（Nginx / WebSocket）注意项
-若前置 Nginx / Caddy / Traefik 提供 HTTPS 域名访问，请确保为 `/ws` 路径开启 WebSocket 升级头：
-```nginx
-location /ws {
-    proxy_pass http://127.0.0.1:3000/ws;
-    proxy_http_version 1.1;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection "upgrade";
-    proxy_set_header Host $host;
-    proxy_read_timeout 3600s;
-}
+### 方式二：原生 Docker 命令
+```bash
+docker build -t guobiao-mahjong:latest .
+docker run -d \
+  --name guobiao-mahjong \
+  --restart always \
+  -p 3000:3000 \
+  -v $(pwd)/data:/app/data \
+  -e TZ=Asia/Shanghai \
+  -e JWT_SECRET="replace-with-strong-secret" \
+  guobiao-mahjong:latest
 ```
+
+---
+
+## 局内语音 / 视频聊天配置说明（LiveKit）
+
+语音与视频聊天功能默认处于关闭状态（未配置时客户端自动隐藏通话图标，不影响任何游戏功能）。如需启用：
+
+1. **部署 LiveKit SFU 服务**：可参考仓库根目录的 `livekit.yaml` 独立部署开源 [LiveKit Server](https://docs.livekit.io/home/self-hosting/deployment/)，并通过反向代理（Nginx / Caddy 等）为其配置 HTTPS / `wss://` 域名（浏览器调用麦克风与摄像头**必须**在 HTTPS 安全上下文下运行）。
+2. **后台在线配置（无需重启游戏服务）**：
+   - 登录管理后台 `/admin/` → **「系统配置」** → **「LiveKit 实时语音/视频配置」**。
+   - 填入 `LiveKit WSS 地址`（如 `wss://livekit.example.com`）、`API Key` 与 `API Secret`。
+   - 点击 **「保存并测试连通性」**，校验通过后客户端牌桌与希望之船右上角会自动出现通话按钮，玩家即可自由选择发起 **语音通话** 或 **视频通话**。
