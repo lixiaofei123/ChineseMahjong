@@ -18,10 +18,11 @@ import {
   RefreshCw,
   Settings,
   Shield,
+  ShieldCheck,
   Users,
 } from 'lucide-react';
 
-type AdminTab = 'overview' | 'rooms' | 'users' | 'matches' | 'system' | 'announcements' | 'audit';
+type AdminTab = 'overview' | 'rooms' | 'users' | 'admins' | 'matches' | 'system' | 'announcements' | 'audit';
 
 interface OverviewData {
   onlinePlayers: number;
@@ -56,6 +57,14 @@ interface LiveRoomRow {
     isAutoManaged: boolean;
     coins: number;
   }[];
+}
+
+interface AdminRow {
+  id: string;
+  username: string;
+  nickname: string;
+  banned: number;
+  created_at: string;
 }
 
 interface UserRow {
@@ -115,6 +124,14 @@ export const App: React.FC = () => {
   const [auditLogs, setAuditLogs] = useState<AuditRow[]>([]);
   const [notice, setNotice] = useState('');
   const [admConfirm, setAdmConfirm] = useState<{ title: string; message: string; action: () => Promise<void> | void } | null>(null);
+  const [admins, setAdmins] = useState<AdminRow[]>([]);
+  const [currentAdminId, setCurrentAdminId] = useState<string>('');
+  const [newAdminUser, setNewAdminUser] = useState('');
+  const [newAdminNick, setNewAdminNick] = useState('');
+  const [newAdminPass, setNewAdminPass] = useState('');
+  const [pwdModal, setPwdModal] = useState<{ title: string; targetLabel: string; endpoint: string } | null>(null);
+  const [pwdInput, setPwdInput] = useState('');
+  const [pwdSaving, setPwdSaving] = useState(false);
 
   // New announcement form state
   const [annTitle, setAnnTitle] = useState('');
@@ -143,6 +160,10 @@ export const App: React.FC = () => {
       } else if (t === 'users') {
         const res = await adminFetch<{ users: UserRow[] }>(`/api/admin/users?q=${encodeURIComponent(userSearch)}`);
         setUsers(res.users);
+      } else if (t === 'admins') {
+        const res = await adminFetch<{ admins: AdminRow[]; currentAdminId: string }>('/api/admin/admins');
+        setAdmins(res.admins);
+        setCurrentAdminId(res.currentAdminId);
       } else if (t === 'matches') {
         const res = await adminFetch<{ matches: MatchRow[] }>('/api/admin/matches');
         setMatches(res.matches);
@@ -261,6 +282,7 @@ export const App: React.FC = () => {
     ['overview', '数据总览', <LayoutDashboard size={16} />],
     ['rooms', '活跃房间监控', <Monitor size={16} />],
     ['users', '玩家账号管理', <Users size={16} />],
+    ['admins', '管理员账号管理', <ShieldCheck size={16} />],
     ['matches', '对局与番型日志', <Activity size={16} />],
     ['system', '系统配置', <Settings size={16} />],
     ['announcements', '系统公告管理', <Megaphone size={16} />],
@@ -507,6 +529,21 @@ export const App: React.FC = () => {
                       >
                         +5000金币
                       </button>
+                      <button
+                        onClick={() => {
+                          setPwdInput('');
+                          setPwdModal({
+                            title: u.role === 'admin' ? '重置管理员密码' : '重置玩家密码',
+                            targetLabel: `${u.nickname}（${u.username}）`,
+                            endpoint: u.role === 'admin'
+                              ? `/api/admin/admins/${u.id}/reset-password`
+                              : `/api/admin/users/${u.id}/reset-password`,
+                          });
+                        }}
+                        style={{ padding: '3px 8px', background: '#1d4ed8', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}
+                      >
+                        重置密码
+                      </button>
                       {u.role !== 'admin' && (
                         <button
                           onClick={() => setAdmConfirm({
@@ -539,6 +576,157 @@ export const App: React.FC = () => {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {/* 3.5 Admins */}
+        {tab === 'admins' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div style={{ background: '#fff', borderRadius: 8, padding: 18, boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
+              <h3 style={{ margin: '0 0 12px', fontSize: 15, color: '#0f172a' }}>添加新管理员账号</h3>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#475569' }}>
+                  <span>用户名（3~32位字母/数字/下划线）</span>
+                  <input
+                    value={newAdminUser}
+                    onChange={(e) => setNewAdminUser(e.target.value)}
+                    placeholder="例如 ops_admin"
+                    style={{ padding: '7px 10px', border: '1px solid #cbd5e1', borderRadius: 6, width: 200 }}
+                  />
+                </label>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#475569' }}>
+                  <span>显示昵称（选填）</span>
+                  <input
+                    value={newAdminNick}
+                    onChange={(e) => setNewAdminNick(e.target.value)}
+                    placeholder="例如 运营管理员"
+                    style={{ padding: '7px 10px', border: '1px solid #cbd5e1', borderRadius: 6, width: 180 }}
+                  />
+                </label>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#475569' }}>
+                  <span>初始密码（至少 6 位）</span>
+                  <input
+                    type="password"
+                    value={newAdminPass}
+                    onChange={(e) => setNewAdminPass(e.target.value)}
+                    placeholder="至少 6 位"
+                    style={{ padding: '7px 10px', border: '1px solid #cbd5e1', borderRadius: 6, width: 180 }}
+                  />
+                </label>
+                <button
+                  onClick={async () => {
+                    if (!newAdminUser.trim()) {
+                      flash('请输入管理员用户名');
+                      return;
+                    }
+                    if (newAdminPass.length < 6) {
+                      flash('初始密码至少 6 位');
+                      return;
+                    }
+                    try {
+                      await adminFetch('/api/admin/admins', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          username: newAdminUser.trim(),
+                          nickname: newAdminNick.trim(),
+                          password: newAdminPass,
+                        }),
+                      });
+                      flash(`已新增管理员「${newAdminUser.trim()}」`);
+                      setNewAdminUser('');
+                      setNewAdminNick('');
+                      setNewAdminPass('');
+                      loadCurrentTab('admins');
+                    } catch (err) {
+                      flash(err instanceof Error ? err.message : '添加失败');
+                    }
+                  }}
+                  style={{ padding: '8px 18px', background: '#0f4c3a', color: '#fde047', fontWeight: 800, border: 'none', borderRadius: 6, cursor: 'pointer', fontSize: 13 }}
+                >
+                  添加管理员
+                </button>
+              </div>
+            </div>
+
+            <div style={{ background: '#fff', borderRadius: 8, padding: 16, boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                <thead>
+                  <tr style={{ textAlign: 'left', borderBottom: '2px solid #e2e8f0', color: '#475569' }}>
+                    <th style={{ padding: 8 }}>用户名</th>
+                    <th style={{ padding: 8 }}>昵称</th>
+                    <th style={{ padding: 8 }}>创建时间</th>
+                    <th style={{ padding: 8 }}>状态</th>
+                    <th style={{ padding: 8 }}>管理操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {admins.map((a) => {
+                    const isSelf = a.id === currentAdminId;
+                    return (
+                      <tr key={a.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                        <td style={{ padding: 8, fontWeight: 700 }}>
+                          {a.username}
+                          {isSelf && (
+                            <span style={{ marginLeft: 6, fontSize: 11, padding: '1px 6px', borderRadius: 999, background: '#dbeafe', color: '#1d4ed8', fontWeight: 700 }}>
+                              当前登录
+                            </span>
+                          )}
+                        </td>
+                        <td style={{ padding: 8 }}>{a.nickname}</td>
+                        <td style={{ padding: 8, color: '#64748b' }}>{new Date(a.created_at).toLocaleString('zh-CN')}</td>
+                        <td style={{ padding: 8, color: a.banned ? '#dc2626' : '#16a34a', fontWeight: 700 }}>
+                          {a.banned ? '已禁用' : '正常'}
+                        </td>
+                        <td style={{ padding: 8, display: 'flex', gap: 6 }}>
+                          <button
+                            onClick={() => {
+                              setPwdInput('');
+                              setPwdModal({
+                                title: isSelf ? '修改我的密码' : '重置管理员密码',
+                                targetLabel: `${a.nickname}（${a.username}）`,
+                                endpoint: `/api/admin/admins/${a.id}/reset-password`,
+                              });
+                            }}
+                            style={{ padding: '4px 10px', background: '#1d4ed8', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}
+                          >
+                            {isSelf ? '修改我的密码' : '重置密码'}
+                          </button>
+                          {!isSelf && (
+                            <button
+                              onClick={() => setAdmConfirm({
+                                title: a.banned ? '确认启用管理员？' : '确认禁用管理员？',
+                                message: a.banned
+                                  ? `确定重新启用管理员「${a.username}」吗？`
+                                  : `确定禁用管理员「${a.username}」并断开其当前连接吗？`,
+                                action: async () => {
+                                  await adminFetch(`/api/admin/admins/${a.id}/ban`, {
+                                    method: 'POST',
+                                    body: JSON.stringify({ banned: a.banned === 0 }),
+                                  });
+                                  flash(a.banned ? `已启用管理员 ${a.username}` : `已禁用管理员 ${a.username}`);
+                                  loadCurrentTab('admins');
+                                },
+                              })}
+                              style={{
+                                padding: '4px 10px',
+                                background: a.banned ? '#16a34a' : '#dc2626',
+                                color: '#fff',
+                                border: 'none',
+                                borderRadius: 4,
+                                cursor: 'pointer',
+                                fontSize: 12,
+                              }}
+                            >
+                              {a.banned ? '启用' : '禁用'}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 
@@ -1058,6 +1246,63 @@ export const App: React.FC = () => {
           </div>
         )}
       </main>
+      {pwdModal && (
+        <div
+          onClick={() => !pwdSaving && setPwdModal(null)}
+          style={{ position: 'fixed', inset: 0, zIndex: 210, background: 'rgba(15,23,42,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+        >
+          <div onClick={(e) => e.stopPropagation()} style={{ width: 380, maxWidth: '92vw', background: '#fff', borderRadius: 10, padding: '20px 22px', boxShadow: '0 20px 50px rgba(0,0,0,0.3)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <h3 style={{ margin: 0, fontSize: 16, color: '#0f172a' }}>{pwdModal.title}</h3>
+            <div style={{ fontSize: 13, color: '#475569' }}>目标账号：<strong>{pwdModal.targetLabel}</strong></div>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 13 }}>
+              <span style={{ fontWeight: 700, color: '#334155' }}>新密码（至少 6 位）</span>
+              <input
+                type="password"
+                value={pwdInput}
+                autoFocus
+                onChange={(e) => setPwdInput(e.target.value)}
+                placeholder="请输入新密码"
+                style={{ padding: '8px 10px', border: '1px solid #cbd5e1', borderRadius: 6, fontSize: 14 }}
+              />
+            </label>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+              <button
+                disabled={pwdSaving}
+                onClick={() => setPwdModal(null)}
+                style={{ padding: '7px 16px', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: 6, cursor: 'pointer', fontSize: 13 }}
+              >
+                取消
+              </button>
+              <button
+                disabled={pwdSaving}
+                onClick={async () => {
+                  if (pwdInput.length < 6) {
+                    flash('新密码至少 6 位');
+                    return;
+                  }
+                  setPwdSaving(true);
+                  try {
+                    await adminFetch(pwdModal.endpoint, {
+                      method: 'POST',
+                      body: JSON.stringify({ newPassword: pwdInput }),
+                    });
+                    flash(`已成功更新 ${pwdModal.targetLabel} 的密码`);
+                    setPwdModal(null);
+                    setPwdInput('');
+                  } catch (err) {
+                    flash(err instanceof Error ? err.message : '重置密码失败');
+                  } finally {
+                    setPwdSaving(false);
+                  }
+                }}
+                style={{ padding: '7px 16px', background: '#1d4ed8', color: '#fff', fontWeight: 700, border: 'none', borderRadius: 6, cursor: 'pointer', fontSize: 13 }}
+              >
+                {pwdSaving ? '保存中…' : '确认重置'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {admConfirm && (
         <div
           onClick={() => setAdmConfirm(null)}

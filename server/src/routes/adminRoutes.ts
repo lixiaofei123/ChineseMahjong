@@ -185,6 +185,97 @@ export function createAdminRouter(hooks: AdminHooks): Router {
     res.json({ ok: true });
   });
 
+  // ---- Admin Account Management ----
+  router.get('/admins', (req: AuthedRequest, res) => {
+    const rows = queryAll(
+      `SELECT id, username, nickname, banned, created_at
+       FROM users WHERE role = 'admin' ORDER BY created_at ASC`
+    );
+    res.json({ admins: rows, currentAdminId: req.auth!.userId });
+  });
+
+  router.post('/admins', (req: AuthedRequest, res) => {
+    const username = String(req.body?.username || '').trim();
+    const nickname = String(req.body?.nickname || '').trim() || username;
+    const password = String(req.body?.password || '');
+
+    if (!/^[a-zA-Z0-9_.-]{3,32}$/.test(username)) {
+      res.status(400).json({ error: '管理员用户名需为 3~32 位字母/数字/下划线' });
+      return;
+    }
+    if (password.length < 6) {
+      res.status(400).json({ error: '初始密码至少 6 位' });
+      return;
+    }
+    const existing = queryOne('SELECT id FROM users WHERE username = ?', [username]);
+    if (existing) {
+      res.status(400).json({ error: `用户名「${username}」已存在` });
+      return;
+    }
+
+    const id = uuidv4();
+    const hash = bcrypt.hashSync(password, 10);
+    const now = new Date().toISOString();
+    runSql(
+      `INSERT INTO users (id, username, password_hash, nickname, role, coins, equipped_character, banned, created_at)
+       VALUES (?, ?, ?, ?, 'admin', 0, 'hyoudou', 0, ?)`,
+      [id, username, hash, nickname, now]
+    );
+    logAdminAudit(req.auth!.userId, req.auth!.username, 'CREATE_ADMIN', username, `新增管理员 (${nickname})`);
+    res.json({ ok: true, admin: { id, username, nickname, banned: 0, created_at: now } });
+  });
+
+  router.post('/admins/:userId/reset-password', (req: AuthedRequest, res) => {
+    const { userId } = req.params;
+    const newPassword = String(req.body?.newPassword || '');
+    if (newPassword.length < 6) {
+      res.status(400).json({ error: '新密码至少 6 位' });
+      return;
+    }
+    const target = queryOne<{ username: string; role: string }>('SELECT username, role FROM users WHERE id = ?', [userId]);
+    if (!target || target.role !== 'admin') {
+      res.status(404).json({ error: '管理员账号不存在' });
+      return;
+    }
+    const hash = bcrypt.hashSync(newPassword, 10);
+    runSql('UPDATE users SET password_hash = ? WHERE id = ?', [hash, userId]);
+    const isSelf = userId === req.auth!.userId;
+    logAdminAudit(
+      req.auth!.userId,
+      req.auth!.username,
+      'RESET_ADMIN_PASSWORD',
+      target.username,
+      isSelf ? '修改本人管理员密码' : '重置其他管理员密码'
+    );
+    res.json({ ok: true });
+  });
+
+  router.post('/admins/:userId/ban', (req: AuthedRequest, res) => {
+    const { userId } = req.params;
+    const banned = Boolean(req.body?.banned);
+    if (userId === req.auth!.userId) {
+      res.status(400).json({ error: '不能禁用当前登录的管理员账号' });
+      return;
+    }
+    const target = queryOne<{ username: string; role: string }>('SELECT username, role FROM users WHERE id = ?', [userId]);
+    if (!target || target.role !== 'admin') {
+      res.status(404).json({ error: '管理员账号不存在' });
+      return;
+    }
+    runSql('UPDATE users SET banned = ? WHERE id = ?', [banned ? 1 : 0, userId]);
+    if (banned) {
+      hooks.disconnectUser(userId, '管理员账号已被禁用');
+    }
+    logAdminAudit(
+      req.auth!.userId,
+      req.auth!.username,
+      banned ? 'BAN_ADMIN' : 'UNBAN_ADMIN',
+      target.username,
+      `banned=${banned}`
+    );
+    res.json({ ok: true });
+  });
+
   router.get('/matches', (_req, res) => {
     const matches = queryAll<{
       id: string;
