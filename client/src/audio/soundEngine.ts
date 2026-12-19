@@ -27,6 +27,16 @@ class SoundEngine {
       window.addEventListener('pointerdown', unlockHandler, { passive: true });
       window.addEventListener('touchstart', unlockHandler, { passive: true });
       window.addEventListener('click', unlockHandler, { passive: true });
+      const resumeOnVisible = () => {
+        if (document.visibilityState === 'visible') {
+          this.unlocked = false;
+          if (this.ctx && (this.ctx.state as string) !== 'running') {
+            this.ctx.resume().catch(() => {});
+          }
+        }
+      };
+      document.addEventListener('visibilitychange', resumeOnVisible);
+      window.addEventListener('pageshow', resumeOnVisible);
 
       if ('speechSynthesis' in window) {
         const pickVoice = () => {
@@ -42,19 +52,90 @@ class SoundEngine {
     }
   }
 
-  /** Unlock Web Audio on iOS Safari & Chrome Mobile on first user gesture */
+  private createFreshCtx(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    const old = this.ctx;
+    if (old) {
+      try {
+        old.close().catch(() => {});
+      } catch {
+        // Ignore
+      }
+    }
+    this.ctx = null;
+    this.bufferCache.clear();
+    this.loadingCache.clear();
+    this.unlocked = false;
+    const AC =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AC) return null;
+    const next = new AC();
+    next.onstatechange = () => {
+      if ((next.state as string) === 'interrupted' || next.state === 'suspended') {
+        this.unlocked = false;
+      }
+    };
+    this.ctx = next;
+    return next;
+  }
+
+  /** Toggle game sound on/off; turning ON inside a user click rebuilds any stuck/interrupted iOS AudioContext */
+  public setEnabled(next: boolean): void {
+    this.enabled = next;
+    if (!next) {
+      if (this.activeVoiceNode) {
+        try { this.activeVoiceNode.stop(); } catch {}
+        this.activeVoiceNode = null;
+      }
+      if (this.activeHtmlAudio) {
+        try { this.activeHtmlAudio.pause(); } catch {}
+        this.activeHtmlAudio = null;
+      }
+      return;
+    }
+    // User explicitly turned sound ON: force-recover or recreate AudioContext inside this user gesture
+    const state = this.ctx ? (this.ctx.state as string) : 'none';
+    if (!this.ctx || state === 'closed' || state === 'interrupted') {
+      this.createFreshCtx();
+    }
+    this.unlocked = false;
+    this.unlock();
+    // If still not running after resume attempt (zombie iOS audio session), recreate once
+    if (this.ctx && (this.ctx.state as string) !== 'running') {
+      this.ctx.resume().then(() => {
+        if (this.ctx && (this.ctx.state as string) !== 'running') {
+          this.createFreshCtx();
+          this.unlock();
+        }
+      }).catch(() => {
+        this.createFreshCtx();
+        this.unlock();
+      });
+    }
+  }
+
+  /** Unlock Web Audio on iOS Safari & Chrome Mobile on first/resumed user gesture */
   public unlock(): void {
     const ctx = this.ensureCtx();
     if (!ctx) return;
-    if (ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
+    const st = ctx.state as string;
+    if (st === 'closed') {
+      const fresh = this.createFreshCtx();
+      if (!fresh) return;
+      fresh.resume().catch(() => {});
+    } else if (st !== 'running') {
+      // Handles both 'suspended' and iOS Safari's 'interrupted' state!
+      ctx.resume().catch(() => {
+        this.createFreshCtx();
+      });
     }
-    if (!this.unlocked) {
+    if (!this.unlocked && this.ctx) {
       try {
-        const silentBuf = ctx.createBuffer(1, 1, 22050);
-        const src = ctx.createBufferSource();
+        const silentBuf = this.ctx.createBuffer(1, 1, 22050);
+        const src = this.ctx.createBufferSource();
         src.buffer = silentBuf;
-        src.connect(ctx.destination);
+        src.connect(this.ctx.destination);
         src.start(0);
         this.unlocked = true;
       } catch {
@@ -65,13 +146,11 @@ class SoundEngine {
 
   private ensureCtx(): AudioContext | null {
     if (!this.enabled) return null;
-    if (!this.ctx && typeof window !== 'undefined') {
-      const AC =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (AC) this.ctx = new AC();
+    if (!this.ctx || (this.ctx.state as string) === 'closed') {
+      this.createFreshCtx();
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
+    if (this.ctx && (this.ctx.state as string) !== 'running') {
+      // Resume both 'suspended' and WebKit 'interrupted' states
       this.ctx.resume().catch(() => {});
     }
     return this.ctx;
@@ -135,7 +214,7 @@ class SoundEngine {
       this.loadVoiceBuffer(clipKey).then((buf) => {
         if (!this.enabled) return;
         if (buf && this.ctx) {
-          if (this.ctx.state === 'suspended') {
+          if ((this.ctx.state as string) !== 'running') {
             this.ctx.resume().catch(() => {});
           }
           stopCurrent();

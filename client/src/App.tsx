@@ -546,7 +546,7 @@ export const App: React.FC = () => {
             soundOn={soundOn}
             lowPower={lowPower}
             onToggleSound={() => {
-              soundEngine.enabled = !soundOn;
+              soundEngine.setEnabled(!soundOn);
               setSoundOn(!soundOn);
             }}
             onDiscard={(tile: TileCode) => gameSocket.send('game:discard', { tile })}
@@ -675,7 +675,7 @@ export const App: React.FC = () => {
           soundOn={soundOn}
           lowPower={lowPower}
           onToggleSound={() => {
-            soundEngine.enabled = !soundOn;
+            soundEngine.setEnabled(!soundOn);
             setSoundOn(!soundOn);
           }}
           onToggleLowPower={() => setLowPower((v) => !v)}
