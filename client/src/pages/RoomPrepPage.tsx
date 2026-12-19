@@ -3,7 +3,7 @@ import {
   AI_DIFFICULTY_LABELS,
   AiDifficulty,
   CHARACTER_MAP,
-  OnlineUserSummary,
+  FriendSummary,
   RoomRules,
   RoomStateSnapshot,
   WIND_NAMES,
@@ -14,8 +14,8 @@ import { ArrowLeft, Bot, Copy, Play, RefreshCw, Trash2, UserPlus, X } from 'luci
 interface RoomPrepPageProps {
   room: RoomStateSnapshot;
   lowPower: boolean;
-  onlineUsers: OnlineUserSummary[];
-  onRequestOnlineUsers: () => void;
+  friends: FriendSummary[];
+  onRequestFriends: () => void;
   onInviteUser: (targetUserId: string) => void;
   onGiftCoins: (targetUserId: string, amount: number) => void;
   onLeave: () => void;
@@ -28,8 +28,8 @@ interface RoomPrepPageProps {
 export const RoomPrepPage: React.FC<RoomPrepPageProps> = ({
   room,
   lowPower,
-  onlineUsers,
-  onRequestOnlineUsers,
+  friends,
+  onRequestFriends,
   onInviteUser,
   onGiftCoins,
   onLeave,
@@ -40,7 +40,7 @@ export const RoomPrepPage: React.FC<RoomPrepPageProps> = ({
 }) => {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [invitedIds, setInvitedIds] = useState<Set<string>>(new Set());
-  const [giftTarget, setGiftTarget] = useState<OnlineUserSummary | null>(null);
+  const [giftTarget, setGiftTarget] = useState<FriendSummary | null>(null);
   const isHost = room.mySeat === room.hostSeat;
   const myChar = room.players[room.mySeat]?.characterId || 'kaiji';
 
@@ -93,13 +93,13 @@ export const RoomPrepPage: React.FC<RoomPrepPageProps> = ({
             <button
               onClick={() => {
                 setInviteOpen(true);
-                onRequestOnlineUsers();
+                onRequestFriends();
               }}
               className="kaiji-btn-primary"
               style={{ padding: '6px 12px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}
             >
               <UserPlus size={14} />
-              <span>邀请在线玩家</span>
+              <span>邀请好友</span>
             </button>
             <div style={{ fontSize: 12, color: '#cbd5e1' }}>
               {isHost ? '你是房主：可配置AI或邀请好友' : '等待房主开始牌局…'}
@@ -382,11 +382,11 @@ export const RoomPrepPage: React.FC<RoomPrepPageProps> = ({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(251,191,36,0.28)', paddingBottom: 8 }}>
               <div style={{ fontSize: 16, fontWeight: 900, color: '#fde047', display: 'flex', alignItems: 'center', gap: 6 }}>
                 <UserPlus size={16} />
-                <span>在线玩家列表（房号 {room.roomCode}）</span>
+                <span>好友列表（仅在线好友可邀请）</span>
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button
-                  onClick={onRequestOnlineUsers}
+                  onClick={onRequestFriends}
                   className="kaiji-btn-secondary"
                   style={{ padding: '4px 8px', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}
                 >
@@ -402,17 +402,17 @@ export const RoomPrepPage: React.FC<RoomPrepPageProps> = ({
             </div>
 
             <div style={{ flex: 1, minHeight: 120, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {onlineUsers.length === 0 ? (
+              {friends.length === 0 ? (
                 <div style={{ textAlign: 'center', color: '#94a3b8', fontSize: 13, padding: '28px 0' }}>
-                  当前暂无其他在线玩家，可分享房号 {room.roomCode} 或点击空位添加 AI。
+                  暂无好友，请先返回大厅在「在线玩家」中添加好友；也可分享房号 {room.roomCode} 或添加 AI。
                 </div>
               ) : (
-                onlineUsers.map((u) => {
+                friends.map((u) => {
                   const uc = CHARACTER_MAP[u.characterId] || CHARACTER_MAP.kaiji;
-                  const canInvite = u.status !== 'in_game';
+                  const canInvite = u.status !== 'offline' && u.status !== 'in_game';
                   const sent = invitedIds.has(u.userId);
-                  const statusLabel = u.status === 'idle' ? '在线空闲' : u.status === 'in_room' ? '准备房中' : '游戏中';
-                  const statusColor = u.status === 'idle' ? '#4ade80' : u.status === 'in_room' ? '#fbbf24' : '#f87171';
+                  const statusLabel = u.status === 'offline' ? '离线' : u.status === 'idle' ? '在线空闲' : u.status === 'in_room' ? '准备房中' : '游戏中';
+                  const statusColor = u.status === 'offline' ? '#94a3b8' : u.status === 'idle' ? '#4ade80' : u.status === 'in_room' ? '#fbbf24' : '#f87171';
                   return (
                     <div
                       key={u.userId}
@@ -460,7 +460,7 @@ export const RoomPrepPage: React.FC<RoomPrepPageProps> = ({
                           className={canInvite && !sent ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
                           style={{ padding: '5px 12px', fontSize: 12, opacity: canInvite && !sent ? 1 : 0.55 }}
                         >
-                          {!canInvite ? '游戏中' : sent ? '已邀请' : '邀请'}
+                          {u.status === 'offline' ? '离线' : !canInvite ? '游戏中' : sent ? '已邀请' : '邀请'}
                         </button>
                       </div>
                     </div>

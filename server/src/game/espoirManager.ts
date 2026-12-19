@@ -8,8 +8,10 @@ import {
   EspoirSettlement,
   RpsCard,
   RpsCounts,
+  VoiceSessionState,
 } from '@guobiao/shared';
 import { queryOne, runSql, saveDb } from '../db';
+import { isLiveKitConfigured } from '../voice/livekitToken';
 
 const ENTRY_FEE_COINS = 3000;
 const INITIAL_STARS = 3;
@@ -55,6 +57,7 @@ export class EspoirRoom {
   public seats: [EspoirSeatInternal | null, EspoirSeatInternal | null] = [null, null];
   public lastRoundResult: EspoirRoundResult | null = null;
   public settlement: EspoirSettlement | null = null;
+  public voiceSession: VoiceSessionState | null = null;
   private revealTimer: NodeJS.Timeout | null = null;
   private judgeTimer: NodeJS.Timeout | null = null;
   private botTimer: NodeJS.Timeout | null = null;
@@ -455,6 +458,52 @@ export class EspoirRoom {
     this.syncAll();
   }
 
+
+  public startVoiceSession(hostUserId: string, hostNickname: string): { ok: boolean; alreadyActive?: boolean; error?: string } {
+    if (this.voiceSession && this.voiceSession.active) {
+      if (!this.voiceSession.participantIds.includes(hostUserId)) {
+        this.voiceSession.participantIds.push(hostUserId);
+      }
+      return { ok: true, alreadyActive: true };
+    }
+    this.voiceSession = {
+      active: true,
+      hostUserId,
+      hostNickname,
+      participantIds: [hostUserId],
+    };
+    return { ok: true, alreadyActive: false };
+  }
+
+  public joinVoiceSession(userId: string): { ok: boolean; error?: string } {
+    if (!this.voiceSession || !this.voiceSession.active) {
+      return { ok: false, error: '当前房间未开启语音通话' };
+    }
+    if (!this.voiceSession.participantIds.includes(userId)) {
+      this.voiceSession.participantIds.push(userId);
+    }
+    return { ok: true };
+  }
+
+  public leaveVoiceSession(userId: string): { ended: boolean } {
+    if (!this.voiceSession || !this.voiceSession.active) return { ended: false };
+    this.voiceSession.participantIds = this.voiceSession.participantIds.filter((id) => id !== userId);
+    if (this.voiceSession.participantIds.length === 0) {
+      this.voiceSession = null;
+      return { ended: true };
+    }
+    return { ended: false };
+  }
+
+  public endVoiceSession(requesterId: string): { ok: boolean; error?: string } {
+    if (!this.voiceSession || !this.voiceSession.active) return { ok: true };
+    if (this.voiceSession.hostUserId !== requesterId) {
+      return { ok: false, error: '只有语音发起人可以结束全房语音' };
+    }
+    this.voiceSession = null;
+    return { ok: true };
+  }
+
   public isEmpty(): boolean {
     return !this.hasHuman();
   }
@@ -505,6 +554,8 @@ export class EspoirRoom {
       mySeat: viewerSeat,
       lastRoundResult: this.lastRoundResult,
       settlement: this.settlement,
+      voiceEnabled: isLiveKitConfigured(),
+      voiceSession: this.voiceSession,
     };
   }
 

@@ -260,6 +260,8 @@ export interface EspoirRoomSnapshot {
   mySeat: number;
   lastRoundResult: EspoirRoundResult | null;
   settlement: EspoirSettlement | null;
+  voiceEnabled?: boolean;
+  voiceSession?: VoiceSessionState | null;
 }
 
 export interface OnlineUserSummary {
@@ -268,6 +270,26 @@ export interface OnlineUserSummary {
   characterId: CharacterId;
   coins: number;
   status: 'idle' | 'in_room' | 'in_game';
+  isFriend?: boolean;
+  friendRequestSent?: boolean;
+  friendRequestReceived?: boolean;
+}
+
+export interface FriendSummary {
+  userId: string;
+  nickname: string;
+  characterId: CharacterId;
+  coins: number;
+  status: 'offline' | 'idle' | 'in_room' | 'in_game';
+}
+
+export interface FriendRequestItem {
+  id: string;
+  fromUserId: string;
+  fromNickname: string;
+  fromCharacterId: CharacterId;
+  toUserId: string;
+  createdAt: string;
 }
 
 export interface RoomInvitePayload {

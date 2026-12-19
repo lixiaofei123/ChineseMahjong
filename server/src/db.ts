@@ -187,6 +187,32 @@ export async function initDatabase(): Promise<void> {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS friends (
+      user_id TEXT NOT NULL,
+      friend_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, friend_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS friend_requests (
+      id TEXT PRIMARY KEY,
+      from_user_id TEXT NOT NULL,
+      to_user_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS pending_gift_notifications (
+      id TEXT PRIMARY KEY,
+      to_user_id TEXT NOT NULL,
+      from_user_id TEXT NOT NULL,
+      from_nickname TEXT NOT NULL,
+      from_character_id TEXT NOT NULL,
+      amount INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      delivered INTEGER NOT NULL DEFAULT 0
+    );
+
     CREATE TABLE IF NOT EXISTS admin_audit_logs (
       id TEXT PRIMARY KEY,
       admin_id TEXT NOT NULL,
@@ -492,4 +518,40 @@ export function logAdminAudit(
     'INSERT INTO admin_audit_logs (id, admin_id, admin_username, action, target, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     [uuidv4(), adminId, adminUsername, action, target, details, new Date().toISOString()]
   );
+}
+
+export function areFriends(userA: string, userB: string): boolean {
+  const row = queryOne<{ c: number }>(
+    'SELECT 1 as c FROM friends WHERE user_id = ? AND friend_id = ?',
+    [userA, userB]
+  );
+  return Boolean(row);
+}
+
+export function getFriendIds(userId: string): string[] {
+  return queryAll<{ friend_id: string }>(
+    'SELECT friend_id FROM friends WHERE user_id = ? ORDER BY created_at DESC',
+    [userId]
+  ).map((r) => r.friend_id);
+}
+
+export function addFriendship(userA: string, userB: string): void {
+  const now = new Date().toISOString();
+  runSql(
+    'INSERT OR IGNORE INTO friends (user_id, friend_id, created_at) VALUES (?, ?, ?)',
+    [userA, userB, now],
+    false
+  );
+  runSql(
+    'INSERT OR IGNORE INTO friends (user_id, friend_id, created_at) VALUES (?, ?, ?)',
+    [userB, userA, now],
+    false
+  );
+  saveDb();
+}
+
+export function removeFriendship(userA: string, userB: string): void {
+  runSql('DELETE FROM friends WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)', [
+    userA, userB, userB, userA,
+  ]);
 }

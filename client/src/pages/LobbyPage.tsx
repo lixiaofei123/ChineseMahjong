@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import {
   AnnouncementItem,
   CHARACTER_MAP,
+  FriendRequestItem,
+  FriendSummary,
   OnlineUserSummary,
   UserProfile,
 } from '@guobiao/shared';
@@ -40,7 +42,12 @@ interface LobbyPageProps {
   onJoinRoom: (code: string) => void;
   onNavigate: (page: 'stats' | 'encyclopedia' | 'shop' | 'pachinko' | 'espoir') => void;
   onlineUsers: OnlineUserSummary[];
+  friends: FriendSummary[];
+  friendRequests: FriendRequestItem[];
   onRequestOnlineUsers: () => void;
+  onSendFriendRequest: (targetUserId: string) => void;
+  onRespondFriendRequest: (requestId: string, accept: boolean) => void;
+  onRemoveFriend: (friendUserId: string) => void;
   onGiftCoins: (targetUserId: string, amount: number) => void;
   onLogout: () => void;
 }
@@ -59,12 +66,18 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
   onJoinRoom,
   onNavigate,
   onlineUsers,
+  friends,
+  friendRequests,
   onRequestOnlineUsers,
+  onSendFriendRequest,
+  onRespondFriendRequest,
+  onRemoveFriend,
   onGiftCoins,
   onLogout,
 }) => {
   const [giftModalOpen, setGiftModalOpen] = useState(false);
-  const [selectedRecipient, setSelectedRecipient] = useState<OnlineUserSummary | null>(null);
+  const [selectedRecipient, setSelectedRecipient] = useState<FriendSummary | null>(null);
+  const [socialTab, setSocialTab] = useState<'friends' | 'online' | 'requests'>('friends');
   const [customGiftAmt, setCustomGiftAmt] = useState('1000');
   const [joinOpen, setJoinOpen] = useState(false);
   const [roomCode, setRoomCode] = useState('');
@@ -153,10 +166,10 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
               }}
               className="kaiji-btn-secondary"
               style={{ padding: '7px 11px', display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, borderColor: 'rgba(251,191,36,0.55)' }}
-              title="查看在线玩家并赠送金币"
+              title="好友与赠送金币"
             >
               <Gift size={15} color="#fde047" />
-              <span>赠金币</span>
+              <span>好友{friendRequests.length > 0 ? `(${friendRequests.length})` : ''}</span>
             </button>
             <button
               onClick={onOpenAnnouncements}
@@ -478,7 +491,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
           </div>
         </div>
       )}
-      {/* Online Players & Gift Coins Modal */}
+      {/* Friends / Online Users / Requests Modal */}
       {giftModalOpen && (
         <div
           style={{
@@ -492,11 +505,11 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
             padding: 16,
           }}
         >
-          <div className="kaiji-panel" style={{ width: 470, maxWidth: '94vw', maxHeight: '86vh', padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="kaiji-panel" style={{ width: 490, maxWidth: '94vw', maxHeight: '86vh', padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(251,191,36,0.28)', paddingBottom: 8 }}>
-              <div style={{ fontSize: 16, fontWeight: 900, color: '#fde047', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <div style={{ fontSize: 15, fontWeight: 900, color: '#fde047', display: 'flex', alignItems: 'center', gap: 6 }}>
                 <Gift size={16} />
-                <span>赠送在线玩家金币（我的余额：{user.coins.toLocaleString()}）</span>
+                <span>好友中心（我的金币：{user.coins.toLocaleString()}）</span>
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button
@@ -518,10 +531,30 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
               </div>
             </div>
 
+            {!selectedRecipient && (
+              <div style={{ display: 'flex', gap: 6 }}>
+                {([
+                  ['friends', `我的好友 (${friends.length})`],
+                  ['online', `在线玩家 (${onlineUsers.length})`],
+                  ['requests', `好友申请${friendRequests.length > 0 ? ` (${friendRequests.length})` : ''}`],
+                ] as const).map(([k, label]) => (
+                  <button
+                    key={k}
+                    onClick={() => setSocialTab(k)}
+                    className={socialTab === k ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
+                    style={{ flex: 1, padding: '6px 0', fontSize: 12 }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {selectedRecipient ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '6px 2px' }}>
                 <div style={{ fontSize: 14, color: '#f8fafc', fontWeight: 800 }}>
-                  向 <span style={{ color: '#fde047' }}>{selectedRecipient.nickname}</span> 赠送金币：
+                  向好友 <span style={{ color: '#fde047' }}>{selectedRecipient.nickname}</span>
+                  {selectedRecipient.status === 'offline' ? '（离线，对方上线即收到）' : ''} 赠送金币：
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
                   {[500, 1000, 5000, 10000].map((amt) => (
@@ -547,15 +580,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                     value={customGiftAmt}
                     onChange={(e) => setCustomGiftAmt(e.target.value)}
                     placeholder="自定义金额 (100~100000)"
-                    style={{
-                      flex: 1,
-                      padding: '8px 10px',
-                      background: '#0f172a',
-                      border: '1px solid #fbbf24',
-                      borderRadius: 5,
-                      color: '#fff',
-                      fontSize: 13,
-                    }}
+                    style={{ flex: 1, padding: '8px 10px', background: '#0f172a', border: '1px solid #fbbf24', borderRadius: 5, color: '#fff', fontSize: 13 }}
                   />
                   <button
                     onClick={() => {
@@ -575,12 +600,52 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                     className="kaiji-btn-secondary"
                     style={{ padding: '8px 12px', fontSize: 12 }}
                   >
-                    返回列表
+                    返回
                   </button>
                 </div>
               </div>
-            ) : (
-              <div style={{ flex: 1, minHeight: 120, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+            ) : socialTab === 'friends' ? (
+              <div style={{ flex: 1, minHeight: 140, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {friends.length === 0 ? (
+                  <div style={{ textAlign: 'center', color: '#94a3b8', fontSize: 13, padding: '28px 0' }}>
+                    还没有好友，切换到「在线玩家」添加好友吧！
+                  </div>
+                ) : (
+                  friends.map((f) => {
+                    const fc = CHARACTER_MAP[f.characterId] || CHARACTER_MAP.kaiji;
+                    const statusLabel =
+                      f.status === 'offline' ? '离线' : f.status === 'idle' ? '在线空闲' : f.status === 'in_room' ? '准备房中' : '游戏中';
+                    const statusColor =
+                      f.status === 'offline' ? '#94a3b8' : f.status === 'idle' ? '#4ade80' : f.status === 'in_room' ? '#fbbf24' : '#f87171';
+                    return (
+                      <div key={f.userId} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '8px 10px', borderRadius: 6, background: 'rgba(15,23,42,0.82)', border: '1px solid rgba(251,191,36,0.22)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                          <img src={fc.avatarUrl} alt={fc.name} style={{ width: 38, height: 38, objectFit: 'cover', objectPosition: 'top', borderRadius: 4, border: `1.5px solid ${fc.accentColor}`, opacity: f.status === 'offline' ? 0.6 : 1 }} />
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontWeight: 900, fontSize: 13, color: '#fff', display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <span>{f.nickname}</span>
+                              <span style={{ fontSize: 10, fontWeight: 800, color: statusColor, border: `1px solid ${statusColor}`, borderRadius: 4, padding: '0 4px' }}>
+                                {statusLabel}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: 11, color: '#fbbf24', marginTop: 2 }}>金币 {f.coins.toLocaleString()}</div>
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                          <button onClick={() => setSelectedRecipient(f)} className="kaiji-btn-primary" style={{ padding: '5px 10px', fontSize: 11 }}>
+                            赠金币
+                          </button>
+                          <button onClick={() => onRemoveFriend(f.userId)} className="kaiji-btn-secondary" style={{ padding: '5px 8px', fontSize: 11, color: '#fca5a5' }}>
+                            删除
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            ) : socialTab === 'online' ? (
+              <div style={{ flex: 1, minHeight: 140, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {onlineUsers.length === 0 ? (
                   <div style={{ textAlign: 'center', color: '#94a3b8', fontSize: 13, padding: '28px 0' }}>
                     当前暂无其他在线玩家。
@@ -591,25 +656,9 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                     const statusLabel = u.status === 'idle' ? '在线空闲' : u.status === 'in_room' ? '准备房中' : '游戏中';
                     const statusColor = u.status === 'idle' ? '#4ade80' : u.status === 'in_room' ? '#fbbf24' : '#f87171';
                     return (
-                      <div
-                        key={u.userId}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 10,
-                          padding: '8px 10px',
-                          borderRadius: 6,
-                          background: 'rgba(15,23,42,0.82)',
-                          border: '1px solid rgba(251,191,36,0.22)',
-                        }}
-                      >
+                      <div key={u.userId} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '8px 10px', borderRadius: 6, background: 'rgba(15,23,42,0.82)', border: '1px solid rgba(251,191,36,0.22)' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                          <img
-                            src={uc.avatarUrl}
-                            alt={uc.name}
-                            style={{ width: 38, height: 38, objectFit: 'cover', objectPosition: 'top', borderRadius: 4, border: `1.5px solid ${uc.accentColor}` }}
-                          />
+                          <img src={uc.avatarUrl} alt={uc.name} style={{ width: 38, height: 38, objectFit: 'cover', objectPosition: 'top', borderRadius: 4, border: `1.5px solid ${uc.accentColor}` }} />
                           <div style={{ minWidth: 0 }}>
                             <div style={{ fontWeight: 900, fontSize: 13, color: '#fff', display: 'flex', alignItems: 'center', gap: 6 }}>
                               <span>{u.nickname}</span>
@@ -620,13 +669,50 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                             <div style={{ fontSize: 11, color: '#fbbf24', marginTop: 2 }}>金币 {u.coins.toLocaleString()}</div>
                           </div>
                         </div>
-                        <button
-                          onClick={() => setSelectedRecipient(u)}
-                          className="kaiji-btn-primary"
-                          style={{ padding: '5px 12px', fontSize: 12 }}
-                        >
-                          赠送金币
-                        </button>
+                        {u.isFriend ? (
+                          <span style={{ fontSize: 11, fontWeight: 800, color: '#4ade80', padding: '4px 8px' }}>已是好友</span>
+                        ) : u.friendRequestSent ? (
+                          <span style={{ fontSize: 11, fontWeight: 800, color: '#fbbf24', padding: '4px 8px' }}>已申请</span>
+                        ) : u.friendRequestReceived ? (
+                          <button onClick={() => setSocialTab('requests')} className="kaiji-btn-primary" style={{ padding: '5px 10px', fontSize: 11 }}>
+                            去处理申请
+                          </button>
+                        ) : (
+                          <button onClick={() => onSendFriendRequest(u.userId)} className="kaiji-btn-primary" style={{ padding: '5px 12px', fontSize: 12 }}>
+                            加好友
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            ) : (
+              <div style={{ flex: 1, minHeight: 140, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {friendRequests.length === 0 ? (
+                  <div style={{ textAlign: 'center', color: '#94a3b8', fontSize: 13, padding: '28px 0' }}>
+                    暂无待处理的好友申请。
+                  </div>
+                ) : (
+                  friendRequests.map((req) => {
+                    const rc = CHARACTER_MAP[req.fromCharacterId] || CHARACTER_MAP.kaiji;
+                    return (
+                      <div key={req.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '8px 10px', borderRadius: 6, background: 'rgba(15,23,42,0.82)', border: '1px solid rgba(74,222,128,0.35)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <img src={rc.avatarUrl} alt={rc.name} style={{ width: 38, height: 38, objectFit: 'cover', objectPosition: 'top', borderRadius: 4, border: `1.5px solid ${rc.accentColor}` }} />
+                          <div>
+                            <div style={{ fontWeight: 900, fontSize: 13, color: '#fff' }}>{req.fromNickname}</div>
+                            <div style={{ fontSize: 11, color: '#94a3b8' }}>请求添加你为好友</div>
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <button onClick={() => onRespondFriendRequest(req.id, true)} className="kaiji-btn-primary" style={{ padding: '5px 10px', fontSize: 12 }}>
+                            同意
+                          </button>
+                          <button onClick={() => onRespondFriendRequest(req.id, false)} className="kaiji-btn-secondary" style={{ padding: '5px 10px', fontSize: 12 }}>
+                            拒绝
+                          </button>
+                        </div>
                       </div>
                     );
                   })

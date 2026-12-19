@@ -10,7 +10,7 @@ import {
   RoomStateSnapshot,
   TileCode,
   UserProfile,
-  CHARACTER_MAP, CharacterId, OnlineUserSummary, RoomInvitePayload, VoiceInvitePayload } from '@guobiao/shared';
+  CHARACTER_MAP, CharacterId, FriendRequestItem, FriendSummary, OnlineUserSummary, RoomInvitePayload, VoiceInvitePayload } from '@guobiao/shared';
 import { ApiError, apiFetch, gameSocket, getToken, setToken } from './api';
 import { soundEngine } from './audio/soundEngine';
 import { voiceClient } from './audio/voiceClient';
@@ -35,6 +35,8 @@ export const App: React.FC = () => {
   const [room, setRoom] = useState<RoomStateSnapshot | null>(null);
   const [activeGamePrompt, setActiveGamePrompt] = useState<{ roomCode: string; roomId: string; message?: string } | null>(null);
   const [onlineUsers, setOnlineUsers] = useState<OnlineUserSummary[]>([]);
+  const [friends, setFriends] = useState<FriendSummary[]>([]);
+  const [friendRequests, setFriendRequests] = useState<FriendRequestItem[]>([]);
   const [pendingInvite, setPendingInvite] = useState<RoomInvitePayload | null>(null);
   const [voiceConnected, setVoiceConnected] = useState(false);
   const [voiceMicOn, setVoiceMicOn] = useState(true);
@@ -189,15 +191,43 @@ export const App: React.FC = () => {
       } else if (event === 'social:online_users') {
         const data = payload as { users?: OnlineUserSummary[] };
         setOnlineUsers(data.users || []);
+      } else if (event === 'social:friends_list') {
+        const data = payload as { friends?: FriendSummary[] };
+        setFriends(data.friends || []);
+      } else if (event === 'social:friend_requests') {
+        const data = payload as { incoming?: FriendRequestItem[] };
+        setFriendRequests(data.incoming || []);
+      } else if (event === 'social:friend_request_sent') {
+        const r = payload as { targetNickname: string };
+        showToast(`已向 ${r.targetNickname} 发送好友申请`);
+      } else if (event === 'social:friend_request_received') {
+        const r = payload as FriendRequestItem;
+        setFriendRequests((prev) => [r, ...prev.filter((x) => x.id !== r.id)]);
+        soundEngine.playMyTurnChime();
+        showToast(`👥 收到 ${r.fromNickname} 的好友申请！`);
+      } else if (event === 'social:friend_accepted') {
+        const r = payload as { nickname: string };
+        showToast(`🎉 你与 ${r.nickname} 已成为好友！`);
+      } else if (event === 'social:friend_rejected') {
+        const r = payload as { nickname: string };
+        showToast(`${r.nickname} 拒绝了你的好友申请`);
       } else if (event === 'social:gift_sent') {
-        const g = payload as { targetNickname: string; amount: number; newCoins: number };
+        const g = payload as { targetNickname: string; amount: number; newCoins: number; offline?: boolean };
         setUser((prev) => (prev ? { ...prev, coins: g.newCoins } : prev));
-        showToast(`已成功向 ${g.targetNickname} 赠送 ${g.amount.toLocaleString()} 金币！`);
+        showToast(
+          g.offline
+            ? `已向离线好友 ${g.targetNickname} 赠送 ${g.amount.toLocaleString()} 金币（对方上线即收到通知）！`
+            : `已成功向好友 ${g.targetNickname} 赠送 ${g.amount.toLocaleString()} 金币！`
+        );
       } else if (event === 'social:gift_received') {
-        const g = payload as { fromNickname: string; amount: number; newCoins: number };
+        const g = payload as { fromNickname: string; amount: number; newCoins: number; offlineDelivered?: boolean };
         setUser((prev) => (prev ? { ...prev, coins: g.newCoins } : prev));
         soundEngine.playMyTurnChime();
-        showToast(`🎁 收到 ${g.fromNickname} 赠送的 ${g.amount.toLocaleString()} 金币！`);
+        showToast(
+          g.offlineDelivered
+            ? `🎁 离线期间收到好友 ${g.fromNickname} 赠送的 ${g.amount.toLocaleString()} 金币！`
+            : `🎁 收到好友 ${g.fromNickname} 赠送的 ${g.amount.toLocaleString()} 金币！`
+        );
       } else if (event === 'room:invite_received') {
         setPendingInvite(payload as RoomInvitePayload);
       } else if (event === 'room:invite_sent') {
@@ -412,8 +442,8 @@ export const App: React.FC = () => {
           <RoomPrepPage
             room={room}
             lowPower={lowPower}
-            onlineUsers={onlineUsers}
-            onRequestOnlineUsers={() => gameSocket.send('social:online_users')}
+            friends={friends}
+            onRequestFriends={() => gameSocket.send('social:friends_list')}
             onInviteUser={(targetUserId: string) => gameSocket.send('room:invite', { targetUserId })}
             onGiftCoins={(targetUserId: string, amount: number) => gameSocket.send('social:gift_coins', { targetUserId, amount })}
             onLeave={() => gameSocket.send('room:leave')}
@@ -509,11 +539,38 @@ export const App: React.FC = () => {
           onStartGame={() => gameSocket.send('espoir:start')}
           onPlaceCard={(card: RpsCard) => gameSocket.send('espoir:place_card', { card })}
           onCheck={() => gameSocket.send('espoir:check')}
-          onLeave={() => gameSocket.send('espoir:leave')}
-          onlineUsers={onlineUsers}
-          onRequestOnlineUsers={() => gameSocket.send('social:online_users')}
+          onLeave={() => {
+            voiceClient.disconnect().catch(() => {});
+            gameSocket.send('espoir:leave');
+          }}
+          friends={friends}
+          onRequestFriends={() => gameSocket.send('social:friends_list')}
           onInviteUser={(targetUserId: string) => gameSocket.send('espoir:invite', { targetUserId })}
+          voiceConnected={voiceConnected}
+          voiceMicOn={voiceMicOn}
+          voiceSpeakerOn={voiceSpeakerOn}
+          voiceInvite={voiceInvite}
+          onStartVoice={() => gameSocket.send('voice:start')}
+          onJoinVoice={() => {
+            setVoiceInvite(null);
+            gameSocket.send('voice:join');
+          }}
+          onDeclineVoice={() => {
+            setVoiceInvite(null);
+            gameSocket.send('voice:decline');
+          }}
+          onLeaveVoice={() => {
+            voiceClient.disconnect().catch(() => {});
+            gameSocket.send('voice:leave');
+          }}
+          onEndVoice={() => {
+            voiceClient.disconnect().catch(() => {});
+            gameSocket.send('voice:end');
+          }}
+          onToggleVoiceMic={() => voiceClient.setMicEnabled(!voiceMicOn)}
+          onToggleVoiceSpeaker={() => voiceClient.setSpeakerEnabled(!voiceSpeakerOn)}
           onBackToLobby={() => {
+            voiceClient.disconnect().catch(() => {});
             setEspoirRoom(null);
             setScreen('lobby');
           }}
@@ -539,7 +596,16 @@ export const App: React.FC = () => {
           onJoinRoom={(roomCode) => gameSocket.send('room:join', { roomCode })}
           onNavigate={setScreen}
           onlineUsers={onlineUsers}
-          onRequestOnlineUsers={() => gameSocket.send('social:online_users')}
+          friends={friends}
+          friendRequests={friendRequests}
+          onRequestOnlineUsers={() => {
+            gameSocket.send('social:online_users');
+            gameSocket.send('social:friends_list');
+            gameSocket.send('social:friend_requests');
+          }}
+          onSendFriendRequest={(targetUserId: string) => gameSocket.send('social:friend_request', { targetUserId })}
+          onRespondFriendRequest={(requestId: string, accept: boolean) => gameSocket.send('social:friend_respond', { requestId, accept })}
+          onRemoveFriend={(friendUserId: string) => gameSocket.send('social:friend_remove', { friendUserId })}
           onGiftCoins={(targetUserId: string, amount: number) => gameSocket.send('social:gift_coins', { targetUserId, amount })}
           onLogout={handleLogout}
         />

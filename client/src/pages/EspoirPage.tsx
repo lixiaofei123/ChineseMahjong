@@ -2,12 +2,13 @@ import React, { useEffect, useState } from 'react';
 import {
   CHARACTER_MAP,
   EspoirRoomSnapshot,
-  OnlineUserSummary,
+  FriendSummary,
   RpsCard,
   UserProfile,
+  VoiceInvitePayload,
 } from '@guobiao/shared';
 import { soundEngine } from '../audio/soundEngine';
-import { ArrowLeft, Bot, CheckCircle2, Coins, Copy, Play, RefreshCw, ShieldAlert, Star, UserPlus, X } from 'lucide-react';
+import { ArrowLeft, Bot, CheckCircle2, Coins, Copy, Mic, MicOff, PhoneCall, PhoneOff, Play, RefreshCw, ShieldAlert, Star, UserPlus, Volume2, VolumeX, X } from 'lucide-react';
 
 interface EspoirPageProps {
   user: UserProfile;
@@ -20,9 +21,20 @@ interface EspoirPageProps {
   onPlaceCard: (card: RpsCard) => void;
   onCheck: () => void;
   onLeave: () => void;
-  onlineUsers: OnlineUserSummary[];
-  onRequestOnlineUsers: () => void;
+  friends: FriendSummary[];
+  onRequestFriends: () => void;
   onInviteUser: (targetUserId: string) => void;
+  voiceConnected: boolean;
+  voiceMicOn: boolean;
+  voiceSpeakerOn: boolean;
+  voiceInvite: VoiceInvitePayload | null;
+  onStartVoice: () => void;
+  onJoinVoice: () => void;
+  onDeclineVoice: () => void;
+  onLeaveVoice: () => void;
+  onEndVoice: () => void;
+  onToggleVoiceMic: () => void;
+  onToggleVoiceSpeaker: () => void;
   onBackToLobby: () => void;
 }
 
@@ -43,9 +55,20 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
   onPlaceCard,
   onCheck,
   onLeave,
-  onlineUsers,
-  onRequestOnlineUsers,
+  friends,
+  onRequestFriends,
   onInviteUser,
+  voiceConnected,
+  voiceMicOn,
+  voiceSpeakerOn,
+  voiceInvite,
+  onStartVoice,
+  onJoinVoice,
+  onDeclineVoice,
+  onLeaveVoice,
+  onEndVoice,
+  onToggleVoiceMic,
+  onToggleVoiceSpeaker,
   onBackToLobby,
 }) => {
   const [joinCode, setJoinCode] = useState('');
@@ -180,7 +203,7 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
                     <button
                       onClick={() => {
                         setInviteOpen(true);
-                        onRequestOnlineUsers();
+                        onRequestFriends();
                       }}
                       className="kaiji-btn-primary"
                       style={{ padding: '4px 10px', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}
@@ -339,7 +362,7 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <button
-                    onClick={onRequestOnlineUsers}
+                    onClick={onRequestFriends}
                     className="kaiji-btn-secondary"
                     style={{ padding: '4px 8px', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}
                   >
@@ -355,17 +378,17 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
               </div>
 
               <div style={{ flex: 1, minHeight: 110, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {onlineUsers.length === 0 ? (
+                {friends.length === 0 ? (
                   <div style={{ textAlign: 'center', color: '#94a3b8', fontSize: 13, padding: '24px 0' }}>
-                    当前暂无其他在线玩家，可点击空位「加入 AI 对手」直接测试。
+                    暂无好友，请先返回大厅在「在线玩家」中添加好友；也可添加 AI 对手。
                   </div>
                 ) : (
-                  onlineUsers.map((u) => {
+                  friends.map((u) => {
                     const uc = CHARACTER_MAP[u.characterId] || CHARACTER_MAP.kaiji;
-                    const canInvite = u.status !== 'in_game';
+                    const canInvite = u.status !== 'offline' && u.status !== 'in_game';
                     const sent = invitedIds.has(u.userId);
-                    const statusLabel = u.status === 'idle' ? '在线空闲' : u.status === 'in_room' ? '房间中' : '游戏中';
-                    const statusColor = u.status === 'idle' ? '#4ade80' : u.status === 'in_room' ? '#fbbf24' : '#f87171';
+                    const statusLabel = u.status === 'offline' ? '离线' : u.status === 'idle' ? '在线空闲' : u.status === 'in_room' ? '房间中' : '游戏中';
+                    const statusColor = u.status === 'offline' ? '#94a3b8' : u.status === 'idle' ? '#4ade80' : u.status === 'in_room' ? '#fbbf24' : '#f87171';
                     return (
                       <div
                         key={u.userId}
@@ -405,7 +428,7 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
                           className={canInvite && !sent ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
                           style={{ padding: '5px 12px', fontSize: 12, opacity: canInvite && !sent ? 1 : 0.55 }}
                         >
-                          {!canInvite ? '游戏中' : sent ? '已邀请' : '邀请'}
+                          {u.status === 'offline' ? '离线' : !canInvite ? '游戏中' : sent ? '已邀请' : '邀请'}
                         </button>
                       </div>
                     );
@@ -446,6 +469,49 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
       }}
     >
       <div style={{ position: 'absolute', inset: 0, background: 'rgba(6, 7, 12, 0.35)', pointerEvents: 'none' }} />
+
+      {/* Top-Right Espoir Voice Controls (LiveKit SFU — hidden when unconfigured) */}
+      <div style={{ position: 'absolute', top: 30, right: 'max(20px, env(safe-area-inset-right))', zIndex: 25, display: 'flex', gap: 6, alignItems: 'center' }}>
+        {room.voiceEnabled && (() => {
+          const vs = room.voiceSession;
+          const inVoice = Boolean(voiceConnected || (vs?.active && vs.participantIds.includes(user.id)));
+          const isVoiceHost = Boolean(vs?.active && vs.hostUserId === user.id);
+          if (!vs?.active) {
+            return (
+              <button onClick={onStartVoice} className="kaiji-btn-secondary" style={{ padding: '5px 8px', display: 'flex', alignItems: 'center', gap: 3 }} title="发起房间语音">
+                <PhoneCall size={14} color="#4ade80" />
+              </button>
+            );
+          }
+          if (!inVoice) {
+            return (
+              <button onClick={onJoinVoice} className="kaiji-btn-primary" style={{ padding: '5px 9px', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4, background: 'linear-gradient(135deg,#15803d,#22c55e)' }}>
+                <PhoneCall size={13} color="#fff" /> 入麦({vs.participantIds.length})
+              </button>
+            );
+          }
+          return (
+            <>
+              <button onClick={onToggleVoiceMic} className="kaiji-btn-secondary" style={{ padding: '5px 8px', borderColor: voiceMicOn ? '#4ade80' : '#ef4444' }}>
+                {voiceMicOn ? <Mic size={14} color="#4ade80" /> : <MicOff size={14} color="#f87171" />}
+              </button>
+              <button onClick={onToggleVoiceSpeaker} className="kaiji-btn-secondary" style={{ padding: '5px 8px', borderColor: voiceSpeakerOn ? '#38bdf8' : '#ef4444' }}>
+                {voiceSpeakerOn ? <Volume2 size={14} color="#38bdf8" /> : <VolumeX size={14} color="#f87171" />}
+              </button>
+              <button onClick={isVoiceHost ? onEndVoice : onLeaveVoice} className="kaiji-btn-secondary" style={{ padding: '5px 8px', borderColor: '#f87171' }}>
+                <PhoneOff size={14} color="#fca5a5" />
+              </button>
+            </>
+          );
+        })()}
+        {room.voiceEnabled && voiceInvite && !voiceConnected && !(room.voiceSession?.participantIds.includes(user.id)) && (
+          <div className="kaiji-panel" style={{ position: 'absolute', top: '115%', right: 0, padding: '6px 10px', display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap', border: '1.5px solid #4ade80' }}>
+            <span style={{ fontSize: 12, fontWeight: 800 }}>{voiceInvite.hostNickname} 邀请语音</span>
+            <button onClick={onJoinVoice} className="kaiji-btn-primary" style={{ padding: '3px 8px', fontSize: 11 }}>同意</button>
+            <button onClick={onDeclineVoice} className="kaiji-btn-secondary" style={{ padding: '3px 8px', fontSize: 11 }}>拒绝</button>
+          </div>
+        )}
+      </div>
 
       {/* Top Row: Back/Forfeit + Electronic LED Scoreboard (Total Remaining Cards) + Round Info */}
       <div style={{ position: 'relative', zIndex: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>

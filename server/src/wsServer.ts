@@ -1,9 +1,12 @@
 import http from 'http';
+import { v4 as uuidv4 } from 'uuid';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
   AiDifficulty,
   AnnouncementItem,
   ClaimActionType,
+  FriendRequestItem,
+  FriendSummary,
   GameVfxEvent,
   RoomRules,
   RpsCard,
@@ -14,7 +17,7 @@ import { buildUserProfile } from './routes/authRoutes';
 import { RoomManager } from './game/roomManager';
 import { EspoirManager } from './game/espoirManager';
 import { RoomBroadcaster } from './game/mahjongRoom';
-import { queryOne, runSql, saveDb } from './db';
+import { addFriendship, areFriends, getFriendIds, queryAll, queryOne, removeFriendship, runSql, saveDb } from './db';
 import { createLiveKitJoinToken } from './voice/livekitToken';
 
 interface ClientConn {
@@ -101,6 +104,17 @@ export class GameWsServer {
     ws.on('pong', () => {
       conn.isAlive = true;
     });
+
+    // Deliver any offline friend coin gifts immediately upon login/reconnect
+    this.deliverPendingGifts(payload.userId);
+    // Push current pending incoming friend requests
+    const incomingReqs = this.getIncomingFriendRequests(payload.userId);
+    if (incomingReqs.length > 0) {
+      this.sendRaw(ws, 'social:friend_requests', {
+        incoming: incomingReqs,
+        outgoing: this.getOutgoingFriendRequestUserIds(payload.userId),
+      });
+    }
 
     // If user has an active game in progress, notify client so they can choose to re-enter (and block new rooms)
     const existingRoom = this.roomManager.getRoomForUser(payload.userId);
@@ -337,6 +351,113 @@ export class GameWsServer {
         this.sendRaw(conn.ws, 'social:online_users', { users: list });
         break;
       }
+      case 'social:friends_list': {
+        this.sendRaw(conn.ws, 'social:friends_list', { friends: this.getFriendsList(userId) });
+        break;
+      }
+      case 'social:friend_requests': {
+        this.sendRaw(conn.ws, 'social:friend_requests', {
+          incoming: this.getIncomingFriendRequests(userId),
+          outgoing: this.getOutgoingFriendRequestUserIds(userId),
+        });
+        break;
+      }
+      case 'social:friend_request': {
+        const targetId = String(payload.targetUserId || '');
+        if (!targetId || targetId === userId) {
+          this.sendRaw(conn.ws, 'error', { message: '不能添加自己为好友' });
+          break;
+        }
+        const targetRow = queryOne<{ id: string; nickname: string }>('SELECT id, nickname FROM users WHERE id = ?', [targetId]);
+        if (!targetRow) {
+          this.sendRaw(conn.ws, 'error', { message: '玩家账号不存在' });
+          break;
+        }
+        if (areFriends(userId, targetId)) {
+          this.sendRaw(conn.ws, 'error', { message: '你们已经是好友了' });
+          break;
+        }
+        const dup = queryOne<{ id: string }>(
+          `SELECT id FROM friend_requests WHERE from_user_id = ? AND to_user_id = ? AND status = 'pending'`,
+          [userId, targetId]
+        );
+        if (dup) {
+          this.sendRaw(conn.ws, 'error', { message: '已向对方发送过好友申请，请等待对方确认' });
+          break;
+        }
+        const reverse = queryOne<{ id: string }>(
+          `SELECT id FROM friend_requests WHERE from_user_id = ? AND to_user_id = ? AND status = 'pending'`,
+          [targetId, userId]
+        );
+        if (reverse) {
+          // Mutual request -> auto-accept!
+          runSql(`UPDATE friend_requests SET status = 'accepted' WHERE id = ?`, [reverse.id], false);
+          addFriendship(userId, targetId);
+          this.sendRaw(conn.ws, 'social:friend_accepted', { friendUserId: targetId, nickname: targetRow.nickname });
+          this.sendToUser(targetId, 'social:friend_accepted', { friendUserId: userId, nickname: profile.nickname });
+          this.refreshSocialForUser(userId);
+          this.refreshSocialForUser(targetId);
+          break;
+        }
+        const reqId = uuidv4();
+        const now = new Date().toISOString();
+        runSql(
+          `INSERT INTO friend_requests (id, from_user_id, to_user_id, status, created_at) VALUES (?, ?, ?, 'pending', ?)`,
+          [reqId, userId, targetId, now]
+        );
+        this.sendRaw(conn.ws, 'social:friend_request_sent', { targetUserId: targetId, targetNickname: targetRow.nickname });
+        this.sendToUser(targetId, 'social:friend_request_received', {
+          id: reqId,
+          fromUserId: userId,
+          fromNickname: profile.nickname,
+          fromCharacterId: profile.equippedCharacter,
+          toUserId: targetId,
+          createdAt: now,
+        });
+        this.refreshSocialForUser(userId);
+        this.refreshSocialForUser(targetId);
+        break;
+      }
+      case 'social:friend_respond': {
+        const requestId = String(payload.requestId || '');
+        const accept = Boolean(payload.accept);
+        const reqRow = queryOne<{ id: string; from_user_id: string; to_user_id: string; status: string }>(
+          `SELECT id, from_user_id, to_user_id, status FROM friend_requests WHERE id = ?`,
+          [requestId]
+        );
+        if (!reqRow || reqRow.to_user_id !== userId || reqRow.status !== 'pending') {
+          this.sendRaw(conn.ws, 'error', { message: '好友申请不存在或已处理' });
+          break;
+        }
+        runSql(`UPDATE friend_requests SET status = ? WHERE id = ?`, [accept ? 'accepted' : 'rejected', requestId]);
+        if (accept) {
+          addFriendship(reqRow.from_user_id, reqRow.to_user_id);
+          const fromRow = queryOne<{ nickname: string }>('SELECT nickname FROM users WHERE id = ?', [reqRow.from_user_id]);
+          this.sendRaw(conn.ws, 'social:friend_accepted', {
+            friendUserId: reqRow.from_user_id,
+            nickname: fromRow?.nickname || '好友',
+          });
+          this.sendToUser(reqRow.from_user_id, 'social:friend_accepted', {
+            friendUserId: userId,
+            nickname: profile.nickname,
+          });
+        } else {
+          this.sendToUser(reqRow.from_user_id, 'social:friend_rejected', {
+            nickname: profile.nickname,
+          });
+        }
+        this.refreshSocialForUser(userId);
+        this.refreshSocialForUser(reqRow.from_user_id);
+        break;
+      }
+      case 'social:friend_remove': {
+        const friendUserId = String(payload.friendUserId || '');
+        if (!friendUserId) break;
+        removeFriendship(userId, friendUserId);
+        this.refreshSocialForUser(userId);
+        this.refreshSocialForUser(friendUserId);
+        break;
+      }
       case 'social:gift_coins': {
         const targetId = String(payload.targetUserId || '');
         const amount = Math.floor(Number(payload.amount || 0));
@@ -344,13 +465,12 @@ export class GameWsServer {
           this.sendRaw(conn.ws, 'error', { message: '不能给自己赠送金币' });
           break;
         }
-        if (!Number.isFinite(amount) || amount < 100 || amount > 100000) {
-          this.sendRaw(conn.ws, 'error', { message: '单次赠送金额需在 100 ~ 100,000 金币之间' });
+        if (!areFriends(userId, targetId)) {
+          this.sendRaw(conn.ws, 'error', { message: '只能向好友赠送金币，请先添加对方为好友' });
           break;
         }
-        const targetConn = this.clientsByUserId.get(targetId);
-        if (!targetConn || targetConn.ws.readyState !== WebSocket.OPEN) {
-          this.sendRaw(conn.ws, 'error', { message: '只能向当前在线的玩家赠送金币' });
+        if (!Number.isFinite(amount) || amount < 100 || amount > 100000) {
+          this.sendRaw(conn.ws, 'error', { message: '单次赠送金额需在 100 ~ 100,000 金币之间' });
           break;
         }
         const senderRow = queryOne<{ coins: number; nickname: string }>('SELECT coins, nickname FROM users WHERE id = ?', [userId]);
@@ -367,6 +487,19 @@ export class GameWsServer {
         const newTargetCoins = targetRow.coins + amount;
         runSql('UPDATE users SET coins = ? WHERE id = ?', [newSenderCoins, userId], false);
         runSql('UPDATE users SET coins = ? WHERE id = ?', [newTargetCoins, targetId], false);
+
+        const targetConn = this.clientsByUserId.get(targetId);
+        const targetOnline = Boolean(targetConn && targetConn.ws.readyState === WebSocket.OPEN);
+
+        if (!targetOnline) {
+          // Persist offline gift notification so target sees it immediately on next login
+          runSql(
+            `INSERT INTO pending_gift_notifications (id, to_user_id, from_user_id, from_nickname, from_character_id, amount, created_at, delivered)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 0)`,
+            [uuidv4(), targetId, userId, senderRow.nickname, profile.equippedCharacter, amount, new Date().toISOString()],
+            false
+          );
+        }
         saveDb();
 
         // Sync live seat coins if either player is in a Mahjong room
@@ -386,16 +519,18 @@ export class GameWsServer {
           targetNickname: targetRow.nickname,
           amount,
           newCoins: newSenderCoins,
+          offline: !targetOnline,
         });
-        this.sendToUser(targetId, 'social:gift_received', {
-          fromUserId: userId,
-          fromNickname: senderRow.nickname,
-          fromCharacterId: profile.equippedCharacter,
-          amount,
-          newCoins: newTargetCoins,
-        });
-        // Refresh sender's online list
-        this.sendRaw(conn.ws, 'social:online_users', { users: this.getOnlineUsersList(userId) });
+        if (targetOnline) {
+          this.sendToUser(targetId, 'social:gift_received', {
+            fromUserId: userId,
+            fromNickname: senderRow.nickname,
+            fromCharacterId: profile.equippedCharacter,
+            amount,
+            newCoins: newTargetCoins,
+          });
+        }
+        this.sendRaw(conn.ws, 'social:friends_list', { friends: this.getFriendsList(userId) });
         break;
       }
       case 'room:invite': {
@@ -406,14 +541,18 @@ export class GameWsServer {
         }
         const targetId = String(payload.targetUserId || '');
         if (!targetId || targetId === userId) break;
+        if (!areFriends(userId, targetId)) {
+          this.sendRaw(conn.ws, 'error', { message: '只能邀请好友加入游戏，请先添加对方为好友' });
+          break;
+        }
         const targetConn = this.clientsByUserId.get(targetId);
         if (!targetConn || targetConn.ws.readyState !== WebSocket.OPEN) {
-          this.sendRaw(conn.ws, 'error', { message: '对方当前不在线' });
+          this.sendRaw(conn.ws, 'error', { message: '该好友当前不在线' });
           break;
         }
         const targetStatus = this.getUserPresenceStatus(targetId);
         if (targetStatus === 'in_game') {
-          this.sendRaw(conn.ws, 'error', { message: '对方正在游戏中，暂时无法邀请' });
+          this.sendRaw(conn.ws, 'error', { message: '该好友正在游戏中，暂时无法邀请' });
           break;
         }
         this.sendToUser(targetId, 'room:invite_received', {
@@ -435,14 +574,18 @@ export class GameWsServer {
         }
         const targetId = String(payload.targetUserId || '');
         if (!targetId || targetId === userId) break;
+        if (!areFriends(userId, targetId)) {
+          this.sendRaw(conn.ws, 'error', { message: '只能邀请好友加入游戏，请先添加对方为好友' });
+          break;
+        }
         const targetConn = this.clientsByUserId.get(targetId);
         if (!targetConn || targetConn.ws.readyState !== WebSocket.OPEN) {
-          this.sendRaw(conn.ws, 'error', { message: '对方当前不在线' });
+          this.sendRaw(conn.ws, 'error', { message: '该好友当前不在线' });
           break;
         }
         const targetStatus = this.getUserPresenceStatus(targetId);
         if (targetStatus === 'in_game') {
-          this.sendRaw(conn.ws, 'error', { message: '对方正在游戏中，暂时无法邀请' });
+          this.sendRaw(conn.ws, 'error', { message: '该好友正在游戏中，暂时无法邀请' });
           break;
         }
         this.sendToUser(targetId, 'room:invite_received', {
@@ -502,19 +645,21 @@ export class GameWsServer {
         break;
       }
       case 'voice:start': {
-        const room = this.roomManager.getRoomForUser(userId);
-        if (!room) {
-          this.sendRaw(conn.ws, 'error', { message: '你当前不在麻将房间内' });
+        const mjRoom = this.roomManager.getRoomForUser(userId);
+        const esRoom = !mjRoom ? this.espoirManager.getRoomForUser(userId) : null;
+        if (!mjRoom && !esRoom) {
+          this.sendRaw(conn.ws, 'error', { message: '你当前不在房间内' });
           break;
         }
-        const roomName = `mahjong_${room.roomId}`;
+        const activeRoom = mjRoom || esRoom!;
+        const roomName = mjRoom ? `mahjong_${mjRoom.roomId}` : `espoir_${esRoom!.roomId}`;
         createLiveKitJoinToken({ roomName, userId: profile.id, nickname: profile.nickname })
           .then((tokRes) => {
             if (!tokRes.ok) {
               this.sendRaw(conn.ws, 'error', { message: tokRes.error });
               return;
             }
-            const started = room.startVoiceSession(profile.id, profile.nickname);
+            const started = activeRoom.startVoiceSession(profile.id, profile.nickname);
             if (!started.ok) {
               this.sendRaw(conn.ws, 'error', { message: started.error });
               return;
@@ -525,11 +670,11 @@ export class GameWsServer {
               roomName: tokRes.roomName,
             });
             if (!started.alreadyActive) {
-              // Invite all other online human players in the same room
-              for (const s of room.seats) {
-                if (s.userId && s.userId !== profile.id && s.connected) {
-                  this.sendToUser(s.userId, 'voice:invite', {
-                    roomCode: room.roomCode,
+              const seats = mjRoom ? mjRoom.seats : esRoom!.seats.filter((x): x is NonNullable<typeof x> => Boolean(x));
+              for (const seat of seats) {
+                if (seat.userId && seat.userId !== profile.id && seat.connected && !seat.isBot) {
+                  this.sendToUser(seat.userId, 'voice:invite', {
+                    roomCode: activeRoom.roomCode,
                     hostUserId: profile.id,
                     hostNickname: profile.nickname,
                     hostCharacterId: profile.equippedCharacter,
@@ -537,7 +682,7 @@ export class GameWsServer {
                 }
               }
             }
-            room.syncAll();
+            activeRoom.syncAll();
           })
           .catch(() => {
             this.sendRaw(conn.ws, 'error', { message: '签发语音凭证失败' });
@@ -545,23 +690,25 @@ export class GameWsServer {
         break;
       }
       case 'voice:join': {
-        const room = this.roomManager.getRoomForUser(userId);
-        if (!room) {
-          this.sendRaw(conn.ws, 'error', { message: '你当前不在麻将房间内' });
+        const mjRoom = this.roomManager.getRoomForUser(userId);
+        const esRoom = !mjRoom ? this.espoirManager.getRoomForUser(userId) : null;
+        if (!mjRoom && !esRoom) {
+          this.sendRaw(conn.ws, 'error', { message: '你当前不在房间内' });
           break;
         }
-        const joined = room.joinVoiceSession(profile.id);
+        const activeRoom = mjRoom || esRoom!;
+        const joined = activeRoom.joinVoiceSession(profile.id);
         if (!joined.ok) {
           this.sendRaw(conn.ws, 'error', { message: joined.error });
           break;
         }
-        const roomName = `mahjong_${room.roomId}`;
+        const roomName = mjRoom ? `mahjong_${mjRoom.roomId}` : `espoir_${esRoom!.roomId}`;
         createLiveKitJoinToken({ roomName, userId: profile.id, nickname: profile.nickname })
           .then((tokRes) => {
             if (!tokRes.ok) {
-              room.leaveVoiceSession(profile.id);
+              activeRoom.leaveVoiceSession(profile.id);
               this.sendRaw(conn.ws, 'error', { message: tokRes.error });
-              room.syncAll();
+              activeRoom.syncAll();
               return;
             }
             this.sendRaw(conn.ws, 'voice:token', {
@@ -569,47 +716,52 @@ export class GameWsServer {
               token: tokRes.token,
               roomName: tokRes.roomName,
             });
-            room.syncAll();
+            activeRoom.syncAll();
           })
           .catch(() => {
-            room.leaveVoiceSession(profile.id);
+            activeRoom.leaveVoiceSession(profile.id);
             this.sendRaw(conn.ws, 'error', { message: '签发语音凭证失败' });
-            room.syncAll();
+            activeRoom.syncAll();
           });
         break;
       }
       case 'voice:decline': {
-        // Client dismisses invite toast and retains top-right rejoin icon
         break;
       }
       case 'voice:leave': {
-        const room = this.roomManager.getRoomForUser(userId);
-        if (!room) break;
-        const res = room.leaveVoiceSession(userId);
+        const mjRoom = this.roomManager.getRoomForUser(userId);
+        const esRoom = !mjRoom ? this.espoirManager.getRoomForUser(userId) : null;
+        const activeRoom = mjRoom || esRoom;
+        if (!activeRoom) break;
+        const res = activeRoom.leaveVoiceSession(userId);
         if (res.ended) {
-          for (const s of room.seats) {
-            if (s.userId && s.connected) {
-              this.sendToUser(s.userId, 'voice:ended', { reason: '房间语音通话已结束' });
+          const seats = mjRoom ? mjRoom.seats : esRoom!.seats.filter((x): x is NonNullable<typeof x> => Boolean(x));
+          for (const seat of seats) {
+            if (seat.userId && seat.connected && !seat.isBot) {
+              this.sendToUser(seat.userId, 'voice:ended', { reason: '房间语音通话已结束' });
             }
           }
         }
-        room.syncAll();
+        activeRoom.syncAll();
         break;
       }
       case 'voice:end': {
-        const room = this.roomManager.getRoomForUser(userId);
-        if (!room) break;
-        const res = room.endVoiceSession(userId);
+        const mjRoom = this.roomManager.getRoomForUser(userId);
+        const esRoom = !mjRoom ? this.espoirManager.getRoomForUser(userId) : null;
+        const activeRoom = mjRoom || esRoom;
+        if (!activeRoom) break;
+        const res = activeRoom.endVoiceSession(userId);
         if (!res.ok) {
           this.sendRaw(conn.ws, 'error', { message: res.error });
           break;
         }
-        for (const s of room.seats) {
-          if (s.userId && s.connected) {
-            this.sendToUser(s.userId, 'voice:ended', { reason: `${profile.nickname} 已关闭房间语音` });
+        const seats = mjRoom ? mjRoom.seats : esRoom!.seats.filter((x): x is NonNullable<typeof x> => Boolean(x));
+        for (const seat of seats) {
+          if (seat.userId && seat.connected && !seat.isBot) {
+            this.sendToUser(seat.userId, 'voice:ended', { reason: `${profile.nickname} 已关闭房间语音` });
           }
         }
-        room.syncAll();
+        activeRoom.syncAll();
         break;
       }
       case 'game:chat': {
@@ -752,13 +904,115 @@ export class GameWsServer {
     return 'idle';
   }
 
+  private deliverPendingGifts(userId: string): void {
+    const pending = queryAll<{
+      id: string;
+      from_user_id: string;
+      from_nickname: string;
+      from_character_id: string;
+      amount: number;
+      created_at: string;
+    }>(
+      `SELECT id, from_user_id, from_nickname, from_character_id, amount, created_at
+       FROM pending_gift_notifications
+       WHERE to_user_id = ? AND delivered = 0
+       ORDER BY created_at ASC`,
+      [userId]
+    );
+    if (pending.length === 0) return;
+    const latestCoins = queryOne<{ coins: number }>('SELECT coins FROM users WHERE id = ?', [userId])?.coins ?? 0;
+    for (const g of pending) {
+      this.sendToUser(userId, 'social:gift_received', {
+        fromUserId: g.from_user_id,
+        fromNickname: g.from_nickname,
+        fromCharacterId: g.from_character_id,
+        amount: g.amount,
+        newCoins: latestCoins,
+        offlineDelivered: true,
+      });
+      runSql('UPDATE pending_gift_notifications SET delivered = 1 WHERE id = ?', [g.id], false);
+    }
+    saveDb();
+  }
+
+  private getIncomingFriendRequests(userId: string): FriendRequestItem[] {
+    const rows = queryAll<{
+      id: string;
+      from_user_id: string;
+      to_user_id: string;
+      created_at: string;
+      nickname: string;
+      equipped_character: string;
+    }>(
+      `SELECT fr.id, fr.from_user_id, fr.to_user_id, fr.created_at, u.nickname, u.equipped_character
+       FROM friend_requests fr
+       JOIN users u ON fr.from_user_id = u.id
+       WHERE fr.to_user_id = ? AND fr.status = 'pending'
+       ORDER BY fr.created_at DESC`,
+      [userId]
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      fromUserId: r.from_user_id,
+      fromNickname: r.nickname,
+      fromCharacterId: r.equipped_character as FriendRequestItem['fromCharacterId'],
+      toUserId: r.to_user_id,
+      createdAt: r.created_at,
+    }));
+  }
+
+  private getOutgoingFriendRequestUserIds(userId: string): string[] {
+    return queryAll<{ to_user_id: string }>(
+      `SELECT to_user_id FROM friend_requests WHERE from_user_id = ? AND status = 'pending'`,
+      [userId]
+    ).map((r) => r.to_user_id);
+  }
+
+  public getFriendsList(userId: string): FriendSummary[] {
+    const ids = getFriendIds(userId);
+    const list: FriendSummary[] = [];
+    for (const fid of ids) {
+      const p = buildUserProfile(fid);
+      if (!p) continue;
+      const conn = this.clientsByUserId.get(fid);
+      const isOnline = Boolean(conn && conn.ws.readyState === WebSocket.OPEN);
+      list.push({
+        userId: p.id,
+        nickname: p.nickname,
+        characterId: p.equippedCharacter,
+        coins: p.coins,
+        status: isOnline ? this.getUserPresenceStatus(fid) : 'offline',
+      });
+    }
+    return list;
+  }
+
+  private refreshSocialForUser(userId: string): void {
+    const conn = this.clientsByUserId.get(userId);
+    if (!conn || conn.ws.readyState !== WebSocket.OPEN) return;
+    this.sendRaw(conn.ws, 'social:friends_list', { friends: this.getFriendsList(userId) });
+    this.sendRaw(conn.ws, 'social:online_users', { users: this.getOnlineUsersList(userId) });
+    this.sendRaw(conn.ws, 'social:friend_requests', {
+      incoming: this.getIncomingFriendRequests(userId),
+      outgoing: this.getOutgoingFriendRequestUserIds(userId),
+    });
+  }
+
   public getOnlineUsersList(excludeUserId?: string) {
+    const friendSet = excludeUserId ? new Set(getFriendIds(excludeUserId)) : new Set<string>();
+    const sentSet = excludeUserId ? new Set(this.getOutgoingFriendRequestUserIds(excludeUserId)) : new Set<string>();
+    const recvSet = excludeUserId
+      ? new Set(this.getIncomingFriendRequests(excludeUserId).map((r) => r.fromUserId))
+      : new Set<string>();
     const list: {
       userId: string;
       nickname: string;
       characterId: string;
       coins: number;
       status: 'idle' | 'in_room' | 'in_game';
+      isFriend: boolean;
+      friendRequestSent: boolean;
+      friendRequestReceived: boolean;
     }[] = [];
     for (const [uid, c] of this.clientsByUserId.entries()) {
       if (uid === excludeUserId || c.ws.readyState !== WebSocket.OPEN) continue;
@@ -770,6 +1024,9 @@ export class GameWsServer {
         characterId: p.equippedCharacter,
         coins: p.coins,
         status: this.getUserPresenceStatus(uid),
+        isFriend: friendSet.has(uid),
+        friendRequestSent: sentSet.has(uid),
+        friendRequestReceived: recvSet.has(uid),
       });
     }
     return list;
