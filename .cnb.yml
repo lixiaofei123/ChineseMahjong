@@ -13,41 +13,13 @@ main:
           image: cnbcool/ssh
           imports:
             - https://cnb.cool/xiaofei/secrets/-/blob/main/134_126.yml
-            - https://cnb.cool/xiaofei/secrets/-/blob/main/livekit.yml
           settings:
             host: $REMOTE_HOST
             port: $REMOTE_PORT
             username: $REMOTE_USERNAME
             key: $PRIVATE_KEY
             script: |
-              sudo mkdir -p /var/lib/chinese-mahjong /var/lib/livekit
-              LK_KEY="$LIVEKIT_API_KEY"
-              LK_SECRET="$LIVEKIT_API_SECRET"
-              if [ -z "$LK_KEY" ]; then
-                LK_KEY="mahjong_lk_key"
-              fi
-              echo "LiveKit deploy check: key=${LK_KEY}, secret_len=${#LK_SECRET}"
-              if [ -n "$LK_SECRET" ]; then
-                sudo tee /var/lib/livekit/livekit.yaml > /dev/null << YAML_EOF
-              port: 7880
-              rtc:
-                tcp_port: 7881
-                port_range_start: 50000
-                port_range_end: 50100
-                use_external_ip: true
-              keys:
-                ${LK_KEY}: ${LK_SECRET}
-              logging:
-                level: info
-              YAML_EOF
-                echo "Updated /var/lib/livekit/livekit.yaml from CNB secrets"
-              else
-                echo "WARNING: LIVEKIT_API_SECRET is empty during deploy; check livekit.yml variable name."
-              fi
-              sudo docker pull docker.cnb.cool/xiaofei/docker-sync/livekit-livekit-server:latest_amd64
-              sudo docker stop livekit || true
-              sudo docker rm livekit || true
-              sudo docker run -d --restart always --name livekit --network mynetwork -p 7881:7881/tcp -p 50000-50100:50000-50100/udp -v /var/lib/livekit/livekit.yaml:/etc/livekit.yaml:ro -e "VIRTUAL_HOST=livekit.lixf.ink" -e "VIRTUAL_PORT=7880" -e "LETSENCRYPT_HOST=livekit.lixf.ink" docker.cnb.cool/xiaofei/docker-sync/livekit-livekit-server:latest_amd64 --config /etc/livekit.yaml
+              sudo mkdir -p /var/lib/chinese-mahjong
               sudo docker pull ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:${CNB_BRANCH}
               sudo docker stop majiang || true
               sudo docker rm majiang || true
