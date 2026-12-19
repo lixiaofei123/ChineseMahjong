@@ -212,3 +212,57 @@ input, textarea, select {
   background: rgba(251, 191, 36, 0.45);
   border-radius: 3px;
 }
+
+/* V3 Luxury Character VFX Animations */
+@keyframes vfxImpactFlash {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes vfxSlamIn {
+  0% { transform: scale(2.1) rotate(-7deg); opacity: 0; filter: blur(6px) brightness(2); }
+  38% { transform: scale(0.94) rotate(-1.5deg); opacity: 1; filter: blur(0) brightness(1.2); }
+  65% { transform: scale(1.03) rotate(-3deg); filter: brightness(1); }
+  100% { transform: scale(1) rotate(-2.5deg); opacity: 1; }
+}
+@keyframes vfxSlashBeam {
+  0% { transform: translateX(-120%) rotate(-12deg) scaleY(1.8); opacity: 0; }
+  30% { opacity: 1; }
+  100% { transform: translateX(120%) rotate(-12deg) scaleY(0.2); opacity: 0; }
+}
+@keyframes vfxSheenSweep {
+  0% { transform: translateX(-130%) skewX(-24deg); }
+  100% { transform: translateX(260%) skewX(-24deg); }
+}
+
+.vfx-flash-layer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, rgba(255,255,255,0.88) 0%, rgba(254,240,138,0.4) 34%, transparent 72%);
+  animation: vfxImpactFlash 0.4s ease-out forwards;
+  pointer-events: none;
+  z-index: 15;
+}
+.vfx-slam-in {
+  animation: vfxSlamIn 0.46s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.vfx-slash-beam {
+  position: absolute;
+  width: 140%;
+  height: 16px;
+  background: linear-gradient(90deg, transparent, #ffffff, #fef08a, transparent);
+  box-shadow: 0 0 28px #fff, 0 0 50px #fbbf24;
+  z-index: 12;
+  pointer-events: none;
+  animation: vfxSlashBeam 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.vfx-sheen-sweep {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 32%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.38), transparent);
+  animation: vfxSheenSweep 1.15s ease-out 0.22s infinite;
+  pointer-events: none;
+  z-index: 2;
+}
