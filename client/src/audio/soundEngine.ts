@@ -24,8 +24,10 @@ class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private zhVoice: SpeechSynthesisVoice | null = null;
+  private rawAudioCache = new Map<string, ArrayBuffer>();
   private bufferCache = new Map<string, AudioBuffer>();
   private loadingCache = new Map<string, Promise<AudioBuffer | null>>();
+  private needsRebuild = false;
   private activeVoiceNode: AudioBufferSourceNode | null = null;
   private activeHtmlAudio: HTMLAudioElement | null = null;
   private unlocked = false;
@@ -62,16 +64,27 @@ class SoundEngine {
       window.addEventListener('pointerdown', unlockHandler, { passive: true });
       window.addEventListener('touchstart', unlockHandler, { passive: true });
       window.addEventListener('click', unlockHandler, { passive: true });
-      const resumeOnVisible = () => {
-        if (document.visibilityState === 'visible') {
+      const onVisibilityChange = () => {
+        if (document.visibilityState === 'hidden') {
+          // iOS Safari frequently leaves AudioContext in a silent zombie state after backgrounding;
+          // mark for synchronous rebuild on the very first user tap after returning.
+          this.needsRebuild = true;
+          this.unlocked = false;
+        } else if (document.visibilityState === 'visible') {
+          this.needsRebuild = true;
           this.unlocked = false;
           if (this.ctx && (this.ctx.state as string) !== 'running') {
             this.ctx.resume().catch(() => {});
           }
         }
       };
-      document.addEventListener('visibilitychange', resumeOnVisible);
-      window.addEventListener('pageshow', resumeOnVisible);
+      const onPageHide = () => {
+        this.needsRebuild = true;
+        this.unlocked = false;
+      };
+      document.addEventListener('visibilitychange', onVisibilityChange);
+      window.addEventListener('pagehide', onPageHide);
+      window.addEventListener('pageshow', onVisibilityChange);
 
       if ('speechSynthesis' in window) {
         const pickVoice = () => {
@@ -106,17 +119,30 @@ class SoundEngine {
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AC) return null;
+    try {
+      const nav = navigator as unknown as { audioSession?: { type: string } };
+      if (nav.audioSession && nav.audioSession.type !== 'playback') {
+        nav.audioSession.type = 'playback';
+      }
+    } catch {
+      // Ignore unsupported audioSession
+    }
     const next = new AC();
     const mg = next.createGain();
     mg.gain.value = this.getEffectiveLinearGain();
     mg.connect(next.destination);
     this.masterGain = mg;
     next.onstatechange = () => {
-      if ((next.state as string) === 'interrupted' || next.state === 'suspended') {
+      const st = next.state as string;
+      if (st === 'interrupted') {
+        this.needsRebuild = true;
+        this.unlocked = false;
+      } else if (st === 'suspended') {
         this.unlocked = false;
       }
     };
     this.ctx = next;
+    this.needsRebuild = false;
     return next;
   }
 
@@ -280,41 +306,24 @@ class SoundEngine {
       }
       return;
     }
-    // User explicitly turned sound ON: force-recover or recreate AudioContext inside this user gesture
-    const state = this.ctx ? (this.ctx.state as string) : 'none';
-    if (!this.ctx || state === 'closed' || state === 'interrupted') {
-      this.createFreshCtx();
-    }
+    // User explicitly turned sound ON: ALWAYS synchronously rebuild AudioContext inside this user gesture
+    // so zombie iOS Safari CoreAudio sessions (which still report state === 'running') are guaranteed to recover!
+    this.createFreshCtx();
     this.unlocked = false;
     this.unlock();
-    // If still not running after resume attempt (zombie iOS audio session), recreate once
-    if (this.ctx && (this.ctx.state as string) !== 'running') {
-      this.ctx.resume().then(() => {
-        if (this.ctx && (this.ctx.state as string) !== 'running') {
-          this.createFreshCtx();
-          this.unlock();
-        }
-      }).catch(() => {
-        this.createFreshCtx();
-        this.unlock();
-      });
-    }
   }
 
   /** Unlock Web Audio on iOS Safari & Chrome Mobile on first/resumed user gesture */
   public unlock(): void {
-    const ctx = this.ensureCtx();
+    if (!this.enabled) return;
+    if (this.needsRebuild || !this.ctx || (this.ctx.state as string) === 'closed') {
+      this.createFreshCtx();
+    }
+    const ctx = this.ctx;
     if (!ctx) return;
-    const st = ctx.state as string;
-    if (st === 'closed') {
-      const fresh = this.createFreshCtx();
-      if (!fresh) return;
-      fresh.resume().catch(() => {});
-    } else if (st !== 'running') {
+    if ((ctx.state as string) !== 'running') {
       // Handles both 'suspended' and iOS Safari's 'interrupted' state!
-      ctx.resume().catch(() => {
-        this.createFreshCtx();
-      });
+      ctx.resume().catch(() => {});
     }
     if (!this.unlocked && this.ctx) {
       try {
@@ -354,10 +363,14 @@ class SoundEngine {
 
     const promise = (async () => {
       try {
-        const res = await fetch(`/audio/zh/${clipKey}.mp3`, { cache: 'force-cache' });
-        if (!res.ok) return null;
-        const arr = await res.arrayBuffer();
-        const decoded = await ctx.decodeAudioData(arr);
+        let raw = this.rawAudioCache.get(clipKey);
+        if (!raw) {
+          const res = await fetch(`/audio/zh/${clipKey}.mp3`, { cache: 'force-cache' });
+          if (!res.ok) return null;
+          raw = await res.arrayBuffer();
+          this.rawAudioCache.set(clipKey, raw);
+        }
+        const decoded = await ctx.decodeAudioData(raw.slice(0));
         this.bufferCache.set(clipKey, decoded);
         return decoded;
       } catch {
