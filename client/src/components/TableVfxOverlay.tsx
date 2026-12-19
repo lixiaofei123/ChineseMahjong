@@ -568,6 +568,7 @@ export const TableVfxOverlay: React.FC<TableVfxOverlayProps> = ({ activeVfx, low
   if (!activeVfx) return null;
   const charDef = CHARACTER_MAP[activeVfx.characterId] || CHARACTER_MAP.kaiji;
   const gradId = `vfx-grad-${charDef.id}-${activeVfx.id}`;
+  const displayLabel = activeVfx.label || '';
 
   // 1. Center-Screen 1-Second Discard Tile Spotlight (kept intact!)
   if (activeVfx.type === 'discard' && activeVfx.tile) {
@@ -688,7 +689,7 @@ export const TableVfxOverlay: React.FC<TableVfxOverlayProps> = ({ activeVfx, low
               <span>{charDef.vfxName}</span>
             </div>
             <ArtCalligraphyText
-              label={activeVfx.label}
+              label={displayLabel}
               gradId={gradId}
               themeColor={charDef.themeColor}
               accentColor={charDef.accentColor}
@@ -783,11 +784,11 @@ export const TableVfxOverlay: React.FC<TableVfxOverlayProps> = ({ activeVfx, low
           <span>{charDef.vfxName}</span>
         </div>
         <ArtCalligraphyText
-          label={activeVfx.label}
+          label={displayLabel}
           gradId={gradId}
           themeColor={charDef.themeColor}
           accentColor={charDef.accentColor}
-          fontSize={activeVfx.label.length >= 3 ? 68 : 88}
+          fontSize={displayLabel.length >= 3 ? 68 : 88}
         />
         {activeVfx.type === 'hu' && (
           <div
