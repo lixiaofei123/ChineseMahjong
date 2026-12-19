@@ -1,3 +1,4 @@
+import { soundEngine } from './soundEngine';
 import {
   LocalVideoTrack,
   RemoteTrack,
@@ -180,7 +181,12 @@ class VoiceChatClient {
       this.emit();
     });
 
+    room.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
+      soundEngine.setVoiceSpeaking(speakers.length > 0);
+    });
+
     room.on(RoomEvent.Disconnected, () => {
+      soundEngine.resetVoiceDucking();
       this.cleanupAudioEls();
       this.videoTracks.clear();
       this.connected = false;
@@ -287,6 +293,7 @@ class VoiceChatClient {
   }
 
   public async disconnect(): Promise<void> {
+    soundEngine.resetVoiceDucking();
     this.cleanupAudioEls();
     this.videoTracks.clear();
     if (this.room) {

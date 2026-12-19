@@ -9,18 +9,53 @@ const CHAR_VOICE_PROFILE: Record<CharacterId, { pitch: number; rate: number; pla
   hyoudou: { pitch: 0.68, rate: 0.9, playbackRate: 0.88 },
 };
 
+const VOL_STORAGE_KEY = 'gm_sound_volume';
+const SMART_STORAGE_KEY = 'gm_sound_smart_duck';
+const DUCK_RATIO = 0.2;
+const DUCK_HOLD_MS = 1500;
+
+export interface SoundStateSnapshot {
+  volume: number; // 0..100
+  smartDucking: boolean;
+  isDucking: boolean;
+}
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
   private zhVoice: SpeechSynthesisVoice | null = null;
   private bufferCache = new Map<string, AudioBuffer>();
   private loadingCache = new Map<string, Promise<AudioBuffer | null>>();
   private activeVoiceNode: AudioBufferSourceNode | null = null;
   private activeHtmlAudio: HTMLAudioElement | null = null;
   private unlocked = false;
+  private volumePct = 80;
+  private lastNonZeroPct = 80;
+  private smartDucking = true; // default ON
+  private isDucking = false;
+  private duckRestoreTimer: number | null = null;
+  private listeners = new Set<(st: SoundStateSnapshot) => void>();
   public enabled = true;
 
   constructor() {
     if (typeof window !== 'undefined') {
+      try {
+        const savedVol = localStorage.getItem(VOL_STORAGE_KEY);
+        if (savedVol !== null) {
+          const parsed = Number(savedVol);
+          if (Number.isFinite(parsed)) {
+            this.volumePct = Math.max(0, Math.min(100, Math.round(parsed)));
+            if (this.volumePct > 0) this.lastNonZeroPct = this.volumePct;
+            this.enabled = this.volumePct > 0;
+          }
+        }
+        const savedSmart = localStorage.getItem(SMART_STORAGE_KEY);
+        if (savedSmart !== null) {
+          this.smartDucking = savedSmart !== 'false';
+        }
+      } catch {
+        // Ignore storage errors
+      }
       const unlockHandler = () => {
         this.unlock();
       };
@@ -63,6 +98,7 @@ class SoundEngine {
       }
     }
     this.ctx = null;
+    this.masterGain = null;
     this.bufferCache.clear();
     this.loadingCache.clear();
     this.unlocked = false;
@@ -71,6 +107,10 @@ class SoundEngine {
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AC) return null;
     const next = new AC();
+    const mg = next.createGain();
+    mg.gain.value = this.getEffectiveLinearGain();
+    mg.connect(next.destination);
+    this.masterGain = mg;
     next.onstatechange = () => {
       if ((next.state as string) === 'interrupted' || next.state === 'suspended') {
         this.unlocked = false;
@@ -78,6 +118,152 @@ class SoundEngine {
     };
     this.ctx = next;
     return next;
+  }
+
+  private getOutputNode(ctx: AudioContext): AudioNode {
+    if (!this.masterGain || this.masterGain.context !== ctx) {
+      const mg = ctx.createGain();
+      mg.gain.value = this.getEffectiveLinearGain();
+      mg.connect(ctx.destination);
+      this.masterGain = mg;
+    }
+    return this.masterGain;
+  }
+
+  private getEffectiveLinearGain(): number {
+    if (!this.enabled || this.volumePct <= 0) return 0;
+    const base = this.volumePct / 100;
+    return this.smartDucking && this.isDucking ? base * DUCK_RATIO : base;
+  }
+
+  private applyMasterGain(rampSec = 0.05): void {
+    const target = this.getEffectiveLinearGain();
+    if (this.ctx && this.masterGain) {
+      try {
+        const now = this.ctx.currentTime;
+        this.masterGain.gain.cancelScheduledValues(now);
+        this.masterGain.gain.setValueAtTime(this.masterGain.gain.value, now);
+        this.masterGain.gain.linearRampToValueAtTime(target, now + rampSec);
+      } catch {
+        this.masterGain.gain.value = target;
+      }
+    }
+    if (this.activeHtmlAudio) {
+      try {
+        this.activeHtmlAudio.volume = Math.max(0, Math.min(1, target));
+      } catch {}
+    }
+  }
+
+  private notifyListeners(): void {
+    const snap: SoundStateSnapshot = {
+      volume: this.volumePct,
+      smartDucking: this.smartDucking,
+      isDucking: this.smartDucking && this.isDucking,
+    };
+    this.listeners.forEach((cb) => cb(snap));
+  }
+
+  public subscribe(cb: (st: SoundStateSnapshot) => void): () => void {
+    this.listeners.add(cb);
+    return () => {
+      this.listeners.delete(cb);
+    };
+  }
+
+  public getVolume(): number {
+    return this.volumePct;
+  }
+
+  public isSmartDucking(): boolean {
+    return this.smartDucking;
+  }
+
+  public isCurrentlyDucking(): boolean {
+    return this.smartDucking && this.isDucking;
+  }
+
+  public setVolume(pct: number): void {
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    const wasOff = this.volumePct <= 0;
+    this.volumePct = clamped;
+    if (clamped > 0) this.lastNonZeroPct = clamped;
+    try {
+      localStorage.setItem(VOL_STORAGE_KEY, String(clamped));
+    } catch {}
+    if (clamped <= 0) {
+      this.setEnabled(false);
+    } else if (wasOff || !this.enabled) {
+      this.setEnabled(true);
+    }
+    this.applyMasterGain(0.04);
+    this.notifyListeners();
+  }
+
+  public toggleMute(): void {
+    if (this.volumePct > 0) {
+      this.setVolume(0);
+    } else {
+      this.setVolume(this.lastNonZeroPct || 80);
+    }
+  }
+
+  public setSmartDucking(enabled: boolean): void {
+    this.smartDucking = enabled;
+    try {
+      localStorage.setItem(SMART_STORAGE_KEY, enabled ? 'true' : 'false');
+    } catch {}
+    if (!enabled) {
+      if (this.duckRestoreTimer !== null) {
+        window.clearTimeout(this.duckRestoreTimer);
+        this.duckRestoreTimer = null;
+      }
+      this.isDucking = false;
+    }
+    this.applyMasterGain(0.2);
+    this.notifyListeners();
+  }
+
+  /** Called by voiceClient when LiveKit ActiveSpeakersChanged fires or call disconnects */
+  public setVoiceSpeaking(speaking: boolean): void {
+    if (typeof window === 'undefined') return;
+    if (speaking) {
+      if (this.duckRestoreTimer !== null) {
+        window.clearTimeout(this.duckRestoreTimer);
+        this.duckRestoreTimer = null;
+      }
+      if (!this.isDucking) {
+        this.isDucking = true;
+        if (this.smartDucking) {
+          this.applyMasterGain(0.15);
+          this.notifyListeners();
+        }
+      }
+    } else {
+      if (!this.isDucking) return;
+      if (this.duckRestoreTimer !== null) {
+        window.clearTimeout(this.duckRestoreTimer);
+      }
+      this.duckRestoreTimer = window.setTimeout(() => {
+        this.duckRestoreTimer = null;
+        this.isDucking = false;
+        this.applyMasterGain(0.4);
+        this.notifyListeners();
+      }, DUCK_HOLD_MS);
+    }
+  }
+
+  /** Immediate restore when voice call ends */
+  public resetVoiceDucking(): void {
+    if (this.duckRestoreTimer !== null) {
+      window.clearTimeout(this.duckRestoreTimer);
+      this.duckRestoreTimer = null;
+    }
+    if (this.isDucking) {
+      this.isDucking = false;
+      this.applyMasterGain(0.25);
+      this.notifyListeners();
+    }
   }
 
   /** Toggle game sound on/off; turning ON inside a user click rebuilds any stuck/interrupted iOS AudioContext */
@@ -225,7 +411,7 @@ class SoundEngine {
             const gain = this.ctx.createGain();
             gain.gain.value = 1.35;
             src.connect(gain);
-            gain.connect(this.ctx.destination);
+            gain.connect(this.getOutputNode(this.ctx));
             src.onended = () => {
               if (this.activeVoiceNode === src) this.activeVoiceNode = null;
             };
@@ -257,7 +443,7 @@ class SoundEngine {
       }
       const audio = new Audio(`/audio/zh/${clipKey}.mp3`);
       audio.playbackRate = playbackRate;
-      audio.volume = 1.0;
+      audio.volume = Math.max(0, Math.min(1, this.getEffectiveLinearGain()));
       this.activeHtmlAudio = audio;
       audio.play().catch(() => {
         if (fallbackText) this.speak(fallbackText, characterId, true);
@@ -278,7 +464,7 @@ class SoundEngine {
       const profile = CHAR_VOICE_PROFILE[characterId] || { pitch: 1.0, rate: 1.05, playbackRate: 1.0 };
       utter.pitch = profile.pitch;
       utter.rate = profile.rate;
-      utter.volume = 1.0;
+      utter.volume = Math.max(0, Math.min(1, this.getEffectiveLinearGain()));
       window.speechSynthesis.speak(utter);
     } catch {
       // Ignore browser autoplay restrictions before first tap
@@ -305,7 +491,7 @@ class SoundEngine {
     gain.gain.value = 0.28;
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutputNode(ctx));
     noise.start();
   }
 
@@ -333,7 +519,7 @@ class SoundEngine {
     gain.gain.setValueAtTime(gainVal, ctx.currentTime + delay);
     gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + duration);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutputNode(ctx));
     osc.start(ctx.currentTime + delay);
     osc.stop(ctx.currentTime + delay + duration);
   }
@@ -445,7 +631,7 @@ class SoundEngine {
     gain.gain.value = 0.22;
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutputNode(ctx));
     noise.start();
     this.playTone(220, 0.05, 'sine', 0.09, 0);
   }
@@ -478,7 +664,7 @@ class SoundEngine {
     gain.gain.value = 0.24;
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutputNode(ctx));
     noise.start();
     this.playTone(440, 0.12, 'triangle', 0.1, 0.03);
   }
