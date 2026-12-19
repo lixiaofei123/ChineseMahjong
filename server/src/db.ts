@@ -80,6 +80,7 @@ export async function initDatabase(): Promise<void> {
       nickname TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'player',
       coins INTEGER NOT NULL DEFAULT 3000,
+      pachinko_balls INTEGER NOT NULL DEFAULT 0,
       banned INTEGER NOT NULL DEFAULT 0,
       equipped_character TEXT NOT NULL DEFAULT 'kaiji',
       equipped_table_mat TEXT NOT NULL DEFAULT 'mat_emerald_noir',
@@ -175,6 +176,16 @@ export async function initDatabase(): Promise<void> {
       PRIMARY KEY (user_id, announcement_id, read_date)
     );
 
+    CREATE TABLE IF NOT EXISTS pachinko_logs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      balls_delta INTEGER NOT NULL,
+      coins_delta INTEGER NOT NULL,
+      outcome TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS admin_audit_logs (
       id TEXT PRIMARY KEY,
       admin_id TEXT NOT NULL,
@@ -185,6 +196,13 @@ export async function initDatabase(): Promise<void> {
       created_at TEXT NOT NULL
     );
   `);
+
+  // Safe migration for existing DBs
+  try {
+    db.run('ALTER TABLE users ADD COLUMN pachinko_balls INTEGER NOT NULL DEFAULT 0');
+  } catch {
+    // column already exists
+  }
 
   // Seed default system config if absent
   const defaultPrices: Record<string, number> = {};
@@ -198,6 +216,7 @@ export async function initDatabase(): Promise<void> {
     allowRegistration: 'true',
     maintenanceMode: 'false',
     maintenanceMessage: '帝爱地下雀庄正在紧急升级维护，请稍后再试。',
+    pachinkoJackpot: '68500',
     characterPrices: JSON.stringify(defaultPrices),
   };
 

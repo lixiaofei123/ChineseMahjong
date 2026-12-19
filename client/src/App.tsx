@@ -20,8 +20,9 @@ import { GameTablePage } from './pages/GameTablePage';
 import { StatsLeaderboardPage } from './pages/StatsLeaderboardPage';
 import { FanEncyclopediaPage } from './pages/FanEncyclopediaPage';
 import { CharacterShopPage } from './pages/CharacterShopPage';
+import { PachinkoPage } from './pages/PachinkoPage';
 
-type Screen = 'lobby' | 'stats' | 'encyclopedia' | 'shop';
+type Screen = 'lobby' | 'stats' | 'encyclopedia' | 'shop' | 'pachinko';
 
 export const App: React.FC = () => {
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -233,6 +234,13 @@ export const App: React.FC = () => {
         <FanEncyclopediaPage user={user} lowPower={lowPower} onBack={() => setScreen('lobby')} />
       ) : screen === 'shop' ? (
         <CharacterShopPage
+          user={user}
+          lowPower={lowPower}
+          onUserUpdated={setUser}
+          onBack={() => setScreen('lobby')}
+        />
+      ) : screen === 'pachinko' ? (
+        <PachinkoPage
           user={user}
           lowPower={lowPower}
           onUserUpdated={setUser}

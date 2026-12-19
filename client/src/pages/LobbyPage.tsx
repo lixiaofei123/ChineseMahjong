@@ -34,7 +34,7 @@ interface LobbyPageProps {
   onQuickMatch: () => void;
   onCreateRoom: () => void;
   onJoinRoom: (code: string) => void;
-  onNavigate: (page: 'stats' | 'encyclopedia' | 'shop') => void;
+  onNavigate: (page: 'stats' | 'encyclopedia' | 'shop' | 'pachinko') => void;
   onLogout: () => void;
 }
 
@@ -313,6 +313,14 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
             >
               <BookOpen size={15} color="#fbbf24" />
               <span>81番图鉴</span>
+            </button>
+            <button
+              onClick={() => onNavigate('pachinko')}
+              className="kaiji-btn-primary"
+              style={{ padding: '7px 14px', display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, background: 'linear-gradient(135deg, #7c2d12, #dc2626, #fbbf24)' }}
+            >
+              <Zap size={15} />
+              <span>沼泽柏青哥</span>
             </button>
             <button
               onClick={() => onNavigate('shop')}

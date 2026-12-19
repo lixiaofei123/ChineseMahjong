@@ -1,0 +1,24 @@
+{
+  "name": "国标麻将 · 绝命雀局",
+  "short_name": "绝命雀局",
+  "description": "《赌博默示录》风格国标81番麻将与地下沼泽柏青哥",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#09090e",
+  "theme_color": "#09090e",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

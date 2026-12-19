@@ -6,6 +6,7 @@ import fs from 'fs';
 import { initDatabase } from './db';
 import { authRouter } from './routes/authRoutes';
 import { playerRouter } from './routes/playerRoutes';
+import { pachinkoRouter } from './routes/pachinkoRoutes';
 import { createAdminRouter } from './routes/adminRoutes';
 import { GameWsServer } from './wsServer';
 
@@ -33,6 +34,7 @@ async function main() {
 
   app.use('/api', authRouter);
   app.use('/api/player', playerRouter);
+  app.use('/api/pachinko', pachinkoRouter);
   app.use(
     '/api/admin',
     createAdminRouter({
