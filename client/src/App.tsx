@@ -10,7 +10,7 @@ import {
   RoomStateSnapshot,
   TileCode,
   UserProfile,
-} from '@guobiao/shared';
+  CHARACTER_MAP, CharacterId, OnlineUserSummary, RoomInvitePayload } from '@guobiao/shared';
 import { ApiError, apiFetch, gameSocket, getToken, setToken } from './api';
 import { soundEngine } from './audio/soundEngine';
 import { AnnouncementBar, AnnouncementModal } from './components/AnnouncementBar';
@@ -33,6 +33,8 @@ export const App: React.FC = () => {
   const [screen, setScreen] = useState<Screen>('lobby');
   const [room, setRoom] = useState<RoomStateSnapshot | null>(null);
   const [activeGamePrompt, setActiveGamePrompt] = useState<{ roomCode: string; roomId: string; message?: string } | null>(null);
+  const [onlineUsers, setOnlineUsers] = useState<OnlineUserSummary[]>([]);
+  const [pendingInvite, setPendingInvite] = useState<RoomInvitePayload | null>(null);
   const [espoirRoom, setEspoirRoom] = useState<EspoirRoomSnapshot | null>(null);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [annModalMode, setAnnModalMode] = useState<'popup' | 'center' | null>(null);
@@ -149,12 +151,34 @@ export const App: React.FC = () => {
           setActiveVfx((cur) => (cur?.id === vfx.id ? null : cur));
         }, duration);
       } else if (event === 'game:chat') {
-        const msg = payload as { seatIndex: number; nickname: string; text: string };
+        const msg = payload as {
+          seatIndex: number;
+          nickname: string;
+          characterId?: CharacterId;
+          text: string;
+          phraseIndex?: number;
+        };
         const ts = Date.now();
         setChatBubbles((prev) => [...prev.filter((b) => b.seatIndex !== msg.seatIndex), { ...msg, ts }]);
+        const cid = msg.characterId || 'kaiji';
+        const pIdx =
+          typeof msg.phraseIndex === 'number'
+            ? msg.phraseIndex
+            : CHARACTER_MAP[cid]?.quickPhrases.indexOf(msg.text);
+        soundEngine.playQuickChat(cid, pIdx !== undefined && pIdx >= 0 ? pIdx : undefined, msg.text);
         window.setTimeout(() => {
           setChatBubbles((prev) => prev.filter((b) => b.ts !== ts));
         }, 3800);
+      } else if (event === 'social:online_users') {
+        const data = payload as { users?: OnlineUserSummary[] };
+        setOnlineUsers(data.users || []);
+      } else if (event === 'room:invite_received') {
+        setPendingInvite(payload as RoomInvitePayload);
+      } else if (event === 'room:invite_sent') {
+        showToast('邀请已发送，等待对方确认');
+      } else if (event === 'room:invite_declined') {
+        const nick = (payload as { nickname?: string })?.nickname || '对方';
+        showToast(`${nick} 婉拒了你的房间邀请`);
       } else if (event === 'system:announcement') {
         const ann = payload as AnnouncementItem;
         setAnnouncements((prev) => [ann, ...prev.filter((a) => a.id !== ann.id)]);
@@ -229,6 +253,68 @@ export const App: React.FC = () => {
 
       {user && <AnnouncementBar announcements={announcements} compact={Boolean(room && room.status === 'playing')} />}
 
+      {pendingInvite && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 94,
+            background: 'rgba(5,6,12,0.82)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <div className="kaiji-panel" style={{ width: 400, maxWidth: '92vw', padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ fontSize: 18, fontWeight: 900, color: '#fde047' }}>收到麻将房邀请</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <img
+                src={(CHARACTER_MAP[pendingInvite.fromCharacterId] || CHARACTER_MAP.kaiji).avatarUrl}
+                alt={pendingInvite.fromNickname}
+                style={{ width: 46, height: 46, objectFit: 'cover', objectPosition: 'top', borderRadius: 4, border: '1.5px solid #fbbf24' }}
+              />
+              <div style={{ fontSize: 13, color: '#e2e8f0', lineHeight: 1.55 }}>
+                <b style={{ color: '#fef08a' }}>{pendingInvite.fromNickname}</b> 邀请你加入房间 <b style={{ color: '#38bdf8' }}>{pendingInvite.roomCode}</b>
+                <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>
+                  规则：{pendingInvite.rules.minFan}番起胡 · 底分{pendingInvite.rules.baseBet} · {pendingInvite.rules.turnTimeoutSec}秒思考
+                </div>
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
+              <button
+                onClick={() => {
+                  gameSocket.send('room:invite_response', {
+                    roomCode: pendingInvite.roomCode,
+                    accept: true,
+                    fromUserId: pendingInvite.fromUserId,
+                  });
+                  setPendingInvite(null);
+                }}
+                className="kaiji-btn-primary"
+                style={{ flex: 1, padding: '9px 0', fontSize: 14 }}
+              >
+                同意加入房间
+              </button>
+              <button
+                onClick={() => {
+                  gameSocket.send('room:invite_response', {
+                    roomCode: pendingInvite.roomCode,
+                    accept: false,
+                    fromUserId: pendingInvite.fromUserId,
+                  });
+                  setPendingInvite(null);
+                }}
+                className="kaiji-btn-secondary"
+                style={{ padding: '9px 18px', fontSize: 13 }}
+              >
+                拒绝
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {activeGamePrompt && !room && (
         <div
           style={{
@@ -277,6 +363,9 @@ export const App: React.FC = () => {
           <RoomPrepPage
             room={room}
             lowPower={lowPower}
+            onlineUsers={onlineUsers}
+            onRequestOnlineUsers={() => gameSocket.send('social:online_users')}
+            onInviteUser={(targetUserId: string) => gameSocket.send('room:invite', { targetUserId })}
             onLeave={() => gameSocket.send('room:leave')}
             onAddOrUpdateBot={(seatIndex: number, difficulty: AiDifficulty) =>
               gameSocket.send('room:add_bot', { seatIndex, difficulty })
@@ -304,8 +393,9 @@ export const App: React.FC = () => {
               gameSocket.send('game:claim', { actionType, tiles })
             }
             onReadyNext={() => gameSocket.send('game:ready_next')}
+            onSetReady={(ready: boolean) => gameSocket.send('game:set_ready', { ready })}
             onToggleAutoManage={(enabled: boolean) => gameSocket.send('game:auto_manage', { enabled })}
-            onSendChat={(text: string) => gameSocket.send('game:chat', { text })}
+            onSendChat={(text: string, phraseIndex?: number) => gameSocket.send('game:chat', { text, phraseIndex })}
             onMinimize={() => gameSocket.send('room:minimize')}
             onLeave={() => gameSocket.send('room:leave')}
           />

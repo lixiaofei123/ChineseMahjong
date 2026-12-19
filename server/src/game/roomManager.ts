@@ -32,7 +32,7 @@ export class RoomManager {
   public getActiveGameForUser(userId: string): MahjongRoom | null {
     const room = this.getRoomForUser(userId);
     if (!room) return null;
-    if (room.status === 'playing' || room.status === 'round_end') {
+    if (room.status === 'ready_check' || room.status === 'playing' || room.status === 'round_end') {
       return room;
     }
     return null;
@@ -121,7 +121,7 @@ export class RoomManager {
     for (let s = 1; s <= 3; s++) {
       room.addOrUpdateBot(0, s, diffs[s - 1]);
     }
-    room.startGame(0);
+    room.startGame(0, true);
     return { ok: true, room };
   }
 

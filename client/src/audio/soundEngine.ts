@@ -419,6 +419,15 @@ class SoundEngine {
       this.playTone(440, 0.16, 'sine', 0.1, 0.12);
     }
   }
+
+  /** Play pre-recorded neural Chinese voice for a character's quick-chat phrase */
+  public playQuickChat(characterId: CharacterId = 'kaiji', phraseIndex?: number, fallbackText?: string): void {
+    if (phraseIndex !== undefined && phraseIndex >= 0 && phraseIndex <= 3) {
+      this.playVoiceClip(`chat_${characterId}_${phraseIndex}`, characterId, fallbackText);
+    } else if (fallbackText) {
+      this.speak(fallbackText, characterId, true);
+    }
+  }
 }
 
 export const soundEngine = new SoundEngine();

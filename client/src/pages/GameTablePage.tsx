@@ -42,8 +42,9 @@ interface GameTablePageProps {
   onSelfAction: (actionType: 'hu' | 'kong_concealed' | 'kong_added', tile: TileCode) => void;
   onClaim: (actionType: ClaimActionType, tiles?: TileCode[]) => void;
   onReadyNext: () => void;
+  onSetReady: (ready: boolean) => void;
   onToggleAutoManage: (enabled: boolean) => void;
-  onSendChat: (text: string) => void;
+  onSendChat: (text: string, phraseIndex?: number) => void;
   onMinimize: () => void;
   onLeave: () => void;
 }
@@ -138,6 +139,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
   onSelfAction,
   onClaim,
   onReadyNext,
+  onSetReady,
   onToggleAutoManage,
   onSendChat,
   onMinimize,
@@ -430,6 +432,29 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
               display: 'block',
             }}
           />
+          {/* 准备中 / 未准备 badge on non-AI human avatars during ready_check or round_end */}
+          {(room.status === 'ready_check' || room.status === 'round_end') && !p.isBot && (
+            <div
+              style={{
+                position: 'absolute',
+                top: -8,
+                left: -6,
+                padding: '1px 5px',
+                borderRadius: 999,
+                background: p.ready ? 'linear-gradient(135deg, #15803d, #22c55e)' : 'rgba(51,65,85,0.95)',
+                border: p.ready ? '1px solid #bbf7d0' : '1px solid #94a3b8',
+                color: '#fff',
+                fontSize: 9,
+                fontWeight: 900,
+                whiteSpace: 'nowrap',
+                boxShadow: p.ready ? '0 0 8px rgba(34,197,94,0.8)' : '0 2px 6px rgba(0,0,0,0.6)',
+                zIndex: 6,
+              }}
+            >
+              {p.ready ? '准备中' : '未准备'}
+            </div>
+          )}
+
           {/* Glowing 听 badge on player avatar when in Ting state */}
           {p.isTing && (
             <div
@@ -1096,11 +1121,12 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
           }}
         >
           <div style={{ fontSize: 12, fontWeight: 900, color: '#fde047' }}>快捷台词（{myChar.name}）</div>
-          {myChar.quickPhrases.map((phrase) => (
+          {myChar.quickPhrases.map((phrase, pIdx) => (
             <button
               key={phrase}
               onClick={() => {
-                onSendChat(phrase);
+                soundEngine.unlock();
+                onSendChat(phrase, pIdx);
                 setChatOpen(false);
               }}
               style={{
@@ -1166,6 +1192,75 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
               style={{ padding: '6px 0', fontSize: 12 }}
             >
               取消，继续打牌
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Ready-Check Center Overlay (All non-AI players must set Ready to start!) */}
+      {room.status === 'ready_check' && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 48,
+            pointerEvents: 'none',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <div
+            className="kaiji-panel"
+            style={{
+              pointerEvents: 'auto',
+              padding: '18px 28px',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 12,
+              border: '2px solid #fbbf24',
+              boxShadow: '0 0 36px rgba(251,191,36,0.45), 0 12px 32px rgba(0,0,0,0.85)',
+            }}
+          >
+            <div style={{ fontSize: 18, fontWeight: 900, color: '#fde047', letterSpacing: 1 }}>
+              牌局准备确认
+            </div>
+            <div style={{ fontSize: 12, color: '#cbd5e1' }}>
+              所有真人玩家均点击「准备」后，牌局正式开始（AI 已自动准备）
+            </div>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
+              {room.players
+                .filter((p) => !p.isBot)
+                .map((p) => (
+                  <div
+                    key={p.seatIndex}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: 6,
+                      background: p.ready ? 'rgba(22,163,74,0.28)' : 'rgba(51,65,85,0.65)',
+                      border: `1px solid ${p.ready ? '#4ade80' : '#94a3b8'}`,
+                      fontSize: 12,
+                      fontWeight: 800,
+                      color: '#fff',
+                    }}
+                  >
+                    {p.nickname} · <span style={{ color: p.ready ? '#4ade80' : '#fbbf24' }}>{p.ready ? '准备中' : '未准备'}</span>
+                  </div>
+                ))}
+            </div>
+            <button
+              onClick={() => onSetReady(!me.ready)}
+              className={me.ready ? 'kaiji-btn-secondary' : 'kaiji-btn-primary'}
+              style={{
+                padding: '10px 34px',
+                fontSize: 16,
+                fontWeight: 900,
+                marginTop: 2,
+                boxShadow: me.ready ? undefined : '0 0 22px rgba(225,29,72,0.75)',
+              }}
+            >
+              {me.ready ? '已准备（点击取消准备）' : '点击准备，开始牌局'}
             </button>
           </div>
         </div>

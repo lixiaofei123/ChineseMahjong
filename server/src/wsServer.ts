@@ -104,7 +104,7 @@ export class GameWsServer {
     // If user has an active game in progress, notify client so they can choose to re-enter (and block new rooms)
     const existingRoom = this.roomManager.getRoomForUser(payload.userId);
     if (existingRoom) {
-      if (existingRoom.status === 'playing' || existingRoom.status === 'round_end') {
+      if (existingRoom.status === 'ready_check' || existingRoom.status === 'playing' || existingRoom.status === 'round_end') {
         this.sendRaw(ws, 'room:active_game_notice', {
           roomCode: existingRoom.roomCode,
           roomId: existingRoom.roomId,
@@ -325,6 +325,69 @@ export class GameWsServer {
         room.readyForNextRound(userId);
         break;
       }
+      case 'game:set_ready': {
+        const room = this.roomManager.getRoomForUser(userId);
+        if (!room) return;
+        room.setPlayerReady(userId, Boolean(payload.ready));
+        break;
+      }
+      case 'social:online_users': {
+        const list = this.getOnlineUsersList(userId);
+        this.sendRaw(conn.ws, 'social:online_users', { users: list });
+        break;
+      }
+      case 'room:invite': {
+        const room = this.roomManager.getRoomForUser(userId);
+        if (!room || room.status !== 'waiting') {
+          this.sendRaw(conn.ws, 'error', { message: '只有在等待中的麻将房间内才能邀请好友' });
+          break;
+        }
+        const targetId = String(payload.targetUserId || '');
+        if (!targetId || targetId === userId) break;
+        const targetConn = this.clientsByUserId.get(targetId);
+        if (!targetConn || targetConn.ws.readyState !== WebSocket.OPEN) {
+          this.sendRaw(conn.ws, 'error', { message: '对方当前不在线' });
+          break;
+        }
+        const targetStatus = this.getUserPresenceStatus(targetId);
+        if (targetStatus === 'in_game') {
+          this.sendRaw(conn.ws, 'error', { message: '对方正在游戏中，暂时无法邀请' });
+          break;
+        }
+        this.sendToUser(targetId, 'room:invite_received', {
+          roomCode: room.roomCode,
+          fromUserId: profile.id,
+          fromNickname: profile.nickname,
+          fromCharacterId: profile.equippedCharacter,
+          rules: room.rules,
+        });
+        this.sendRaw(conn.ws, 'room:invite_sent', { targetUserId: targetId });
+        break;
+      }
+      case 'room:invite_response': {
+        const roomCode = String(payload.roomCode || '');
+        const accept = Boolean(payload.accept);
+        const fromUserId = String(payload.fromUserId || '');
+        if (!accept) {
+          if (fromUserId) {
+            this.sendToUser(fromUserId, 'room:invite_declined', { nickname: profile.nickname });
+          }
+          break;
+        }
+        const res = this.roomManager.joinByCode(playerInfo, roomCode);
+        if (!res.ok) {
+          if (res.activeRoomCode) {
+            this.sendRaw(conn.ws, 'room:active_game_conflict', {
+              roomCode: res.activeRoomCode,
+              roomId: res.activeRoomId,
+              message: '您有正在进行的麻将游戏，无法加入其他房间',
+            });
+          } else {
+            this.sendRaw(conn.ws, 'error', { message: res.error || '加入房间失败' });
+          }
+        }
+        break;
+      }
       case 'game:auto_manage': {
         const room = this.roomManager.getRoomForUser(userId);
         if (!room) return;
@@ -346,6 +409,7 @@ export class GameWsServer {
           nickname: profile.nickname,
           characterId: profile.equippedCharacter,
           text,
+          phraseIndex: typeof payload.phraseIndex === 'number' ? payload.phraseIndex : undefined,
         });
         break;
       }
@@ -452,6 +516,45 @@ export class GameWsServer {
       conn.ws.close(4003, reason);
       this.clientsByUserId.delete(userId);
     }
+  }
+
+  private getUserPresenceStatus(uid: string): 'idle' | 'in_room' | 'in_game' {
+    const mjRoom = this.roomManager.getRoomForUser(uid);
+    if (mjRoom) {
+      if (mjRoom.status === 'ready_check' || mjRoom.status === 'playing' || mjRoom.status === 'round_end') {
+        return 'in_game';
+      }
+      if (mjRoom.status === 'waiting') return 'in_room';
+    }
+    const esRoom = this.espoirManager.getRoomForUser(uid);
+    if (esRoom) {
+      if (esRoom.status === 'playing' || esRoom.status === 'revealing') return 'in_game';
+      if (esRoom.status === 'waiting') return 'in_room';
+    }
+    return 'idle';
+  }
+
+  public getOnlineUsersList(excludeUserId?: string) {
+    const list: {
+      userId: string;
+      nickname: string;
+      characterId: string;
+      coins: number;
+      status: 'idle' | 'in_room' | 'in_game';
+    }[] = [];
+    for (const [uid, c] of this.clientsByUserId.entries()) {
+      if (uid === excludeUserId || c.ws.readyState !== WebSocket.OPEN) continue;
+      const p = buildUserProfile(uid);
+      if (!p) continue;
+      list.push({
+        userId: p.id,
+        nickname: p.nickname,
+        characterId: p.equippedCharacter,
+        coins: p.coins,
+        status: this.getUserPresenceStatus(uid),
+      });
+    }
+    return list;
   }
 
   public getOnlineCount(): number {

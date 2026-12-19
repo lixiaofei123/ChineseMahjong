@@ -52,6 +52,7 @@ export interface PublicPlayerState {
   score: number;
   wind: Wind;
   connected: boolean;
+  ready: boolean;
   isAutoManaged: boolean;
   isTing: boolean;
   handCount: number;
@@ -117,7 +118,7 @@ export interface RoomStateSnapshot {
   roomId: string;
   roomCode: string;
   hostSeat: number;
-  status: 'waiting' | 'playing' | 'round_end' | 'finished';
+  status: 'waiting' | 'ready_check' | 'playing' | 'round_end' | 'finished';
   rules: RoomRules;
   roundWind: Wind;    // 圈风 0..3
   dealerSeat: number; // 庄家座位 0..3
@@ -254,4 +255,20 @@ export interface EspoirRoomSnapshot {
   mySeat: number;
   lastRoundResult: EspoirRoundResult | null;
   settlement: EspoirSettlement | null;
+}
+
+export interface OnlineUserSummary {
+  userId: string;
+  nickname: string;
+  characterId: CharacterId;
+  coins: number;
+  status: 'idle' | 'in_room' | 'in_game';
+}
+
+export interface RoomInvitePayload {
+  roomCode: string;
+  fromUserId: string;
+  fromNickname: string;
+  fromCharacterId: CharacterId;
+  rules: RoomRules;
 }

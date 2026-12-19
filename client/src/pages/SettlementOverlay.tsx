@@ -229,8 +229,21 @@ export const SettlementOverlay: React.FC<SettlementOverlayProps> = ({
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontWeight: 800 }}>
-                      {WIND_NAMES[p.wind]} · {p.nickname}
+                    <span style={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <span>{WIND_NAMES[p.wind]} · {p.nickname}</span>
+                      {!settlement.isMatchOver && !p.isBot && (
+                        <span
+                          style={{
+                            fontSize: 10,
+                            padding: '0 5px',
+                            borderRadius: 999,
+                            background: p.ready ? 'rgba(22,163,74,0.85)' : 'rgba(71,85,105,0.85)',
+                            color: '#fff',
+                          }}
+                        >
+                          {p.ready ? '准备中' : '未准备'}
+                        </span>
+                      )}
                     </span>
                     <span style={{ fontWeight: 900, color: delta >= 0 ? '#4ade80' : '#f87171' }}>
                       {delta >= 0 ? `+${delta}` : delta} 金币
@@ -278,11 +291,19 @@ export const SettlementOverlay: React.FC<SettlementOverlayProps> = ({
             <button className="kaiji-btn-secondary" style={{ padding: '7px 20px', fontSize: 13 }} onClick={onBackToLobby}>
               退出返回大厅
             </button>
-            {!settlement.isMatchOver && (
-              <button className="kaiji-btn-primary" style={{ padding: '7px 24px', fontSize: 13 }} onClick={onNextRound}>
-                开始下一局 ({countdown}s)
-              </button>
-            )}
+            {!settlement.isMatchOver && (() => {
+              const myReady = Boolean(room.players[room.mySeat]?.ready);
+              return (
+                <button
+                  className={myReady ? 'kaiji-btn-secondary' : 'kaiji-btn-primary'}
+                  disabled={myReady}
+                  style={{ padding: '7px 24px', fontSize: 13, opacity: myReady ? 0.78 : 1 }}
+                  onClick={onNextRound}
+                >
+                  {myReady ? '已准备 · 等待其他真人玩家…' : '准备下一局'}
+                </button>
+              );
+            })()}
           </div>
         </div>
       </div>

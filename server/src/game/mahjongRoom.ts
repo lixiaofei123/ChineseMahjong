@@ -74,7 +74,7 @@ export class MahjongRoom {
   public readonly roomId: string;
   public readonly roomCode: string;
   public hostSeat = 0;
-  public status: 'waiting' | 'playing' | 'round_end' | 'finished' = 'waiting';
+  public status: 'waiting' | 'ready_check' | 'playing' | 'round_end' | 'finished' = 'waiting';
   public rules: RoomRules;
   public roundWind: Wind = 0;
   public dealerSeat = 0;
@@ -370,7 +370,7 @@ export class MahjongRoom {
     if (nextOnline !== -1) this.hostSeat = nextOnline;
   }
 
-  public startGame(requesterSeat: number): { ok: boolean; error?: string } {
+  public startGame(requesterSeat: number, skipReadyCheck = false): { ok: boolean; error?: string } {
     if (this.status !== 'waiting') return { ok: false, error: '牌局已开始' };
     if (requesterSeat !== this.hostSeat) return { ok: false, error: '只有房主可以开始牌局' };
 
@@ -384,9 +384,25 @@ export class MahjongRoom {
     this.handNumber = 0;
     this.roundWind = 0;
     this.dealerSeat = 0;
-    for (const s of this.seats) s.score = 0;
+    for (const s of this.seats) {
+      s.score = 0;
+      s.hand = [];
+      s.melds = [];
+      s.discards = [];
+      s.flowers = [];
+      s.isTing = false;
+      s.ready = s.isBot ? true : skipReadyCheck;
+    }
 
-    this.startNextHand();
+    if (skipReadyCheck) {
+      this.startNextHand();
+      return { ok: true };
+    }
+
+    // Enter ready_check on the table: all non-AI humans must mark themselves ready before hand 1 starts
+    this.status = 'ready_check';
+    this.settlement = null;
+    this.syncAll();
     return { ok: true };
   }
 
@@ -1382,18 +1398,13 @@ export class MahjongRoom {
       finalCoins: this.seats.map((s) => s.coins),
       bankruptcyEvents,
       isMatchOver,
-      nextRoundCountdownSec: isMatchOver ? 0 : 15,
+      nextRoundCountdownSec: 0,
     };
 
-    this.syncAll();
-
-    if (!isMatchOver) {
-      this.nextRoundTimer = setTimeout(() => {
-        if (this.status === 'round_end') {
-          this.startNextHand();
-        }
-      }, 15000);
+    for (const s of this.seats) {
+      s.ready = s.isBot;
     }
+    this.syncAll();
   }
 
   private finishRoundAsDraw(): void {
@@ -1501,19 +1512,22 @@ export class MahjongRoom {
     }
   }
 
-  public readyForNextRound(userId: string): void {
-    if (this.status !== 'round_end') return;
+  public setPlayerReady(userId: string, ready: boolean): void {
+    if (this.status !== 'ready_check' && this.status !== 'round_end') return;
     const idx = this.findSeatByUserId(userId);
     if (idx === -1) return;
-    this.seats[idx].ready = true;
-    const allHumansReady = this.seats
-      .filter((s) => !s.isBot && s.userId && s.connected)
-      .every((s) => s.ready);
+    this.seats[idx].ready = ready;
+    const humans = this.seats.filter((s) => !s.isBot && s.userId !== null);
+    const allHumansReady = humans.length > 0 && humans.every((s) => s.ready);
     if (allHumansReady) {
       this.startNextHand();
     } else {
       this.syncAll();
     }
+  }
+
+  public readyForNextRound(userId: string): void {
+    this.setPlayerReady(userId, true);
   }
 
   /** Strict info isolation: ONLY populate hand/lastDrawn for viewerSeat! */
@@ -1532,6 +1546,7 @@ export class MahjongRoom {
         score: s.score,
         wind: s.wind,
         connected: s.connected,
+        ready: s.ready,
         isAutoManaged: s.isAutoManaged,
         isTing: s.isTing,
         handCount: s.hand.length,
