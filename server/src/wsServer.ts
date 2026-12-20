@@ -791,11 +791,13 @@ export class GameWsServer {
         if (!activeRoom) break;
         const res = activeRoom.leaveVoiceSession(userId);
         if (res.ended) {
-          const seats = mjRoom ? mjRoom.seats : esRoom!.seats.filter((x): x is NonNullable<typeof x> => Boolean(x));
-          for (const seat of seats) {
-            if (seat.userId && seat.connected && !seat.isBot) {
-              this.sendToUser(seat.userId, 'voice:ended', { reason: '房间语音通话已结束' });
-            }
+          const targetIds: string[] = mjRoom
+            ? mjRoom.seats.filter((s) => s.userId && s.connected && !s.isBot).map((s) => s.userId!)
+            : esRoom
+            ? esRoom.seats.filter((x): x is NonNullable<typeof x> => Boolean(x && x.connected && !x.isBot)).map((x) => x.userId)
+            : brRoom!.players.filter((p) => p.connected).map((p) => p.userId);
+          for (const uid of targetIds) {
+            this.sendToUser(uid, 'voice:ended', { reason: '房间语音通话已结束' });
           }
         }
         activeRoom.syncAll();
@@ -812,11 +814,13 @@ export class GameWsServer {
           this.sendRaw(conn.ws, 'error', { message: res.error });
           break;
         }
-        const seats = mjRoom ? mjRoom.seats : esRoom!.seats.filter((x): x is NonNullable<typeof x> => Boolean(x));
-        for (const seat of seats) {
-          if (seat.userId && seat.connected && !seat.isBot) {
-            this.sendToUser(seat.userId, 'voice:ended', { reason: `${profile.nickname} 已关闭房间语音` });
-          }
+        const targetIds: string[] = mjRoom
+          ? mjRoom.seats.filter((s) => s.userId && s.connected && !s.isBot).map((s) => s.userId!)
+          : esRoom
+          ? esRoom.seats.filter((x): x is NonNullable<typeof x> => Boolean(x && x.connected && !x.isBot)).map((x) => x.userId)
+          : brRoom!.players.filter((p) => p.connected).map((p) => p.userId);
+        for (const uid of targetIds) {
+          this.sendToUser(uid, 'voice:ended', { reason: `${profile.nickname} 已关闭房间语音` });
         }
         activeRoom.syncAll();
         break;

@@ -63,6 +63,7 @@ interface BraveRoadPageProps {
   onJoinVoice: () => void;
   onDeclineVoice: () => void;
   onLeaveVoice: () => void;
+  onEndVoice: () => void;
   onToggleVoiceMic: () => void;
   onToggleVoiceSpeaker: () => void;
 }
@@ -165,6 +166,9 @@ function useBraveSfx() {
         window.setTimeout(() => playTone(f, 0.25, 'triangle', 0.18), i * 90);
       });
     },
+    tick: (urgent = false) => {
+      playTone(urgent ? 980 : 740, 0.08, 'square', urgent ? 0.14 : 0.08);
+    },
   };
 }
 
@@ -193,6 +197,7 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
   onJoinVoice,
   onDeclineVoice,
   onLeaveVoice,
+  onEndVoice,
   onToggleVoiceMic,
   onToggleVoiceSpeaker,
 }) => {
@@ -212,6 +217,10 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
   const [toast, setToast] = useState<{ text: string; color: string } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [fallPips, setFallPips] = useState<FallPipItem[]>([]);
+  const [voicePanelOpen, setVoicePanelOpen] = useState(false);
+  const [voiceRejoinConfirmOpen, setVoiceRejoinConfirmOpen] = useState(false);
+  const [prepWalkTick, setPrepWalkTick] = useState(0);
+  const lastCountdownSecBeepRef = useRef<number>(99);
 
   // On-demand sprite cache for all characters present in current room + self
   const spriteCacheRef = useRef<Record<string, HTMLImageElement>>({});
@@ -244,12 +253,30 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
     }
   }, [ensureCharSprites, room, user.equippedCharacter]);
 
-  // Live countdown ticker
+  // Prep-room animated walking loop for occupied seats
   useEffect(() => {
-    if (!room || room.status !== 'playing' || !room.countdownEndsAt) return;
-    const t = window.setInterval(() => setNowMs(Date.now()), 100);
+    if (!room || room.status !== 'waiting') return;
+    const t = window.setInterval(() => setPrepWalkTick((v) => (v + 1) % 4), 240);
     return () => window.clearInterval(t);
-  }, [room?.status, room?.countdownEndsAt]);
+  }, [room?.status]);
+
+  // Live countdown ticker + urgent final-5s beep
+  useEffect(() => {
+    if (!room || room.status !== 'playing' || !room.countdownEndsAt) {
+      lastCountdownSecBeepRef.current = 99;
+      return;
+    }
+    const t = window.setInterval(() => {
+      const now = Date.now();
+      setNowMs(now);
+      const secLeft = Math.ceil((room.countdownEndsAt! - now) / 1000);
+      if (secLeft >= 1 && secLeft <= 5 && secLeft < lastCountdownSecBeepRef.current) {
+        lastCountdownSecBeepRef.current = secLeft;
+        sfx.tick(secLeft <= 3);
+      }
+    }, 100);
+    return () => window.clearInterval(t);
+  }, [room?.status, room?.countdownEndsAt, sfx]);
 
   // Clean up expired Fall-Cam PiP windows after 3.0s
   useEffect(() => {
@@ -858,87 +885,205 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
     return () => cancelAnimationFrame(rafId);
   }, [isTablet, onWindIdle, sfx, triggerFlash, user.id]);
 
-  // Helper: Audio-Only Persistent Voice Control Pill (NO video button!)
+  // Helper: Mahjong-Room-Style Audio-Only Persistent Voice Button + Dropdown (NO video!)
   const renderAudioOnlyVoiceBar = () => {
     if (!room?.voiceEnabled) return null;
     const hasSession = Boolean(room.voiceSession?.active);
     const inVoice = voiceConnected || Boolean(room.voiceSession?.participantIds.includes(user.id));
+    const isVoiceHost = Boolean(room.voiceSession?.hostUserId === user.id);
+    const count = room.voiceSession?.participantIds.length ?? 0;
 
     return (
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-        {!inVoice ? (
-          <button
-            onClick={hasSession ? onJoinVoice : onStartVoice}
+      <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+        <button
+          onClick={() => {
+            if (inVoice) {
+              setVoicePanelOpen((v) => !v);
+            } else if (hasSession) {
+              // Room already has an active voice session -> prompt whether to join!
+              setVoiceRejoinConfirmOpen(true);
+            } else {
+              onStartVoice();
+            }
+          }}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 5,
+            padding: isTablet ? '8px 13px' : '6px 10px',
+            borderRadius: 10,
+            background: inVoice
+              ? 'rgba(16,185,129,0.28)'
+              : hasSession
+              ? 'rgba(250,204,21,0.2)'
+              : 'rgba(15, 28, 34, 0.9)',
+            border: `1px solid ${inVoice ? '#34d399' : hasSession ? '#facc15' : 'rgba(56,189,248,0.45)'}`,
+            color: inVoice ? '#6ee7b7' : hasSession ? '#fef08a' : '#e0f2fe',
+            fontSize: isTablet ? 13 : 11.5,
+            fontWeight: 800,
+            cursor: 'pointer',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {inVoice ? (voiceMicOn ? <Mic size={14} /> : <MicOff size={14} color="#fb7185" />) : <Phone size={14} />}
+          <span>
+            {inVoice ? `语音中 (${count})` : hasSession ? `语音室 (${count})` : '发起语音'}
+          </span>
+        </button>
+
+        {/* Mahjong-style dropdown control menu when in voice */}
+        {inVoice && voicePanelOpen && (
+          <div
             style={{
+              position: 'absolute',
+              top: 'calc(100% + 8px)',
+              right: 0,
+              zIndex: 80,
+              width: 196,
+              background: 'rgba(13, 18, 32, 0.97)',
+              border: '1.5px solid rgba(52, 211, 153, 0.6)',
+              borderRadius: 12,
+              padding: 10,
+              boxShadow: '0 14px 36px rgba(0,0,0,0.75)',
               display: 'flex',
-              alignItems: 'center',
-              gap: 5,
-              padding: isTablet ? '8px 13px' : '6px 10px',
-              borderRadius: 10,
-              background: hasSession ? 'rgba(16,185,129,0.25)' : 'rgba(15, 28, 34, 0.9)',
-              border: `1px solid ${hasSession ? '#34d399' : 'rgba(56,189,248,0.45)'}`,
-              color: hasSession ? '#6ee7b7' : '#e0f2fe',
-              fontSize: isTablet ? 13 : 11.5,
-              fontWeight: 800,
-              cursor: 'pointer',
-              whiteSpace: 'nowrap',
+              flexDirection: 'column',
+              gap: 7,
             }}
           >
-            <Phone size={14} />
-            <span>{hasSession ? `加入语音 (${room.voiceSession?.participantIds.length})` : '开启语音'}</span>
-          </button>
-        ) : (
-          <>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, color: '#94a3b8', paddingBottom: 4, borderBottom: '1px solid rgba(148,163,184,0.2)' }}>
+              <span>房间纯语音 · {count} 人在聊</span>
+              <button onClick={() => setVoicePanelOpen(false)} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: 0 }}>
+                <X size={13} />
+              </button>
+            </div>
             <button
               onClick={onToggleVoiceMic}
-              title={voiceMicOn ? '关闭麦克风' : '开启麦克风'}
               style={{
-                padding: isTablet ? '8px 10px' : '6px 8px',
-                borderRadius: 9,
-                background: voiceMicOn ? 'rgba(16,185,129,0.28)' : 'rgba(244,63,94,0.28)',
-                border: `1px solid ${voiceMicOn ? '#34d399' : '#fb7185'}`,
-                color: '#fff',
-                cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
+                gap: 8,
+                padding: '7px 10px',
+                borderRadius: 8,
+                border: `1px solid ${voiceMicOn ? 'rgba(52,211,153,0.45)' : 'rgba(244,63,94,0.5)'}`,
+                background: voiceMicOn ? 'rgba(16,185,129,0.18)' : 'rgba(244,63,94,0.2)',
+                color: '#fff',
+                fontSize: 12.5,
+                fontWeight: 700,
+                cursor: 'pointer',
               }}
             >
-              {voiceMicOn ? <Mic size={15} /> : <MicOff size={15} />}
+              {voiceMicOn ? <Mic size={14} color="#34d399" /> : <MicOff size={14} color="#fb7185" />}
+              <span>{voiceMicOn ? '关闭麦克风' : '开启麦克风'}</span>
             </button>
             <button
               onClick={onToggleVoiceSpeaker}
-              title={voiceSpeakerOn ? '静音扬声器' : '开启扬声器'}
               style={{
-                padding: isTablet ? '8px 10px' : '6px 8px',
-                borderRadius: 9,
-                background: voiceSpeakerOn ? 'rgba(56,189,248,0.24)' : 'rgba(100,116,139,0.35)',
-                border: `1px solid ${voiceSpeakerOn ? '#38bdf8' : '#94a3b8'}`,
-                color: '#fff',
-                cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
+                gap: 8,
+                padding: '7px 10px',
+                borderRadius: 8,
+                border: '1px solid rgba(56,189,248,0.4)',
+                background: voiceSpeakerOn ? 'rgba(56,189,248,0.16)' : 'rgba(100,116,139,0.28)',
+                color: '#fff',
+                fontSize: 12.5,
+                fontWeight: 700,
+                cursor: 'pointer',
               }}
             >
-              {voiceSpeakerOn ? <Volume2 size={15} /> : <VolumeX size={15} />}
+              {voiceSpeakerOn ? <Volume2 size={14} color="#38bdf8" /> : <VolumeX size={14} color="#94a3b8" />}
+              <span>{voiceSpeakerOn ? '静音扬声器' : '开启扬声器'}</span>
             </button>
             <button
-              onClick={onLeaveVoice}
-              title="退出语音（不离开房间）"
+              onClick={() => {
+                setVoicePanelOpen(false);
+                if (isVoiceHost) {
+                  onEndVoice();
+                } else {
+                  onLeaveVoice();
+                }
+              }}
               style={{
-                padding: isTablet ? '8px 10px' : '6px 8px',
-                borderRadius: 9,
-                background: 'rgba(225,29,72,0.32)',
-                border: '1px solid #fb7185',
-                color: '#fecdd3',
-                cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
+                gap: 8,
+                padding: '7px 10px',
+                borderRadius: 8,
+                border: '1px solid rgba(244,63,94,0.6)',
+                background: 'rgba(225,29,72,0.28)',
+                color: '#fecdd3',
+                fontSize: 12.5,
+                fontWeight: 800,
+                cursor: 'pointer',
               }}
             >
-              <PhoneOff size={15} />
+              <PhoneOff size={14} />
+              <span>{isVoiceHost ? '关闭全房语音' : '退出语音'}</span>
             </button>
-          </>
+          </div>
         )}
+      </div>
+    );
+  };
+
+  // Top-right incoming voice invite card (matches Mahjong room UX across waiting, playing & finished!)
+  const renderTopRightVoiceInvite = () => {
+    if (!voiceInvite || voiceConnected) return null;
+    return (
+      <div
+        style={{
+          position: 'fixed',
+          top: isTablet ? 74 : 58,
+          right: isTablet ? 24 : 14,
+          zIndex: 90,
+          width: isTablet ? 268 : 232,
+          background: 'rgba(13, 18, 32, 0.97)',
+          border: '1.5px solid #34d399',
+          borderRadius: 12,
+          padding: '10px 12px',
+          boxShadow: '0 12px 32px rgba(0,0,0,0.78)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 8,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 800, color: '#6ee7b7' }}>
+          <Phone size={14} />
+          <span>{voiceInvite.hostNickname} 发起了语音聊天</span>
+        </div>
+        <div style={{ fontSize: 11, color: '#cbd5e1' }}>是否接受并加入当前房间纯语音聊天？</div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <button
+            onClick={onDeclineVoice}
+            style={{
+              padding: '6px 0',
+              borderRadius: 8,
+              border: '1px solid rgba(148,163,184,0.4)',
+              background: 'rgba(30,41,59,0.85)',
+              color: '#cbd5e1',
+              fontSize: 12,
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            暂不加入
+          </button>
+          <button
+            onClick={onJoinVoice}
+            style={{
+              padding: '6px 0',
+              borderRadius: 8,
+              border: '1px solid #6ee7b7',
+              background: 'linear-gradient(135deg, #059669, #10b981)',
+              color: '#fff',
+              fontSize: 12,
+              fontWeight: 800,
+              cursor: 'pointer',
+            }}
+          >
+            接受语音
+          </button>
+        </div>
       </div>
     );
   };
@@ -1363,38 +1508,98 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
                   );
                 }
                 const lowCoins = p.coins < tierSpec.fee;
+                const walkSeq = ['walk_a', 'stand', 'walk_b', 'stand'] as const;
+                const activePose = walkSeq[(prepWalkTick + slot) % 4];
+                const charName = CHARACTER_MAP[p.characterId]?.name || '开司';
                 return (
                   <div
                     key={p.userId}
                     style={{
                       position: 'relative',
-                      borderRadius: 11,
-                      border: p.userId === user.id ? '1.5px solid #facc15' : '1px solid rgba(148,163,184,0.35)',
-                      background: 'linear-gradient(160deg, rgba(22,30,48,0.92), rgba(12,16,28,0.95))',
-                      padding: isTablet ? '10px 8px' : '6px 6px',
+                      borderRadius: 12,
+                      border: p.userId === user.id ? '1.5px solid #facc15' : '1px solid rgba(148,163,184,0.38)',
+                      background:
+                        'radial-gradient(ellipse at 50% 22%, rgba(250,204,21,0.16), rgba(14,19,34,0.96) 72%)',
+                      boxShadow: p.userId === user.id ? 'inset 0 0 18px rgba(250,204,21,0.14)' : 'none',
+                      overflow: 'hidden',
                       display: 'flex',
                       flexDirection: 'column',
-                      alignItems: 'center',
                       justifyContent: 'space-between',
-                      gap: 3,
                     }}
                   >
-                    {p.userId === room.hostUserId && (
-                      <div style={{ position: 'absolute', top: 4, right: 5, color: '#facc15', display: 'flex', alignItems: 'center', gap: 2, fontSize: 10, fontWeight: 800 }}>
-                        <Crown size={11} />
-                        <span>房主</span>
-                      </div>
-                    )}
-                    <img
-                      src={`/assets/brave/${p.characterId}_stand.png`}
-                      alt={p.nickname}
-                      style={{ height: isTablet ? 64 : 46, width: 'auto', objectFit: 'contain' }}
-                    />
-                    <div style={{ fontSize: isTablet ? 13 : 11.5, fontWeight: 800, color: '#fff', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {p.nickname}
+                    {/* Top Corner Tags */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '5px 7px 0', zIndex: 2 }}>
+                      <span style={{ fontSize: 9.5, fontWeight: 800, color: '#94a3b8', background: 'rgba(15,23,42,0.8)', padding: '1px 6px', borderRadius: 5 }}>
+                        #{slot + 1} {charName}
+                      </span>
+                      {p.userId === room.hostUserId ? (
+                        <span style={{ color: '#facc15', display: 'flex', alignItems: 'center', gap: 2, fontSize: 10, fontWeight: 900 }}>
+                          <Crown size={11} />
+                          <span>房主</span>
+                        </span>
+                      ) : p.userId === user.id ? (
+                        <span style={{ fontSize: 9.5, fontWeight: 800, color: '#38bdf8' }}>我</span>
+                      ) : null}
                     </div>
-                    <div style={{ fontSize: 10.5, fontWeight: 700, color: lowCoins ? '#fb7185' : '#fde047' }}>
-                      {lowCoins ? '金币不足' : `🪙 ${p.coins.toLocaleString()}`}
+
+                    {/* Center Mini Steel Beam Walking Stage */}
+                    <div
+                      style={{
+                        position: 'relative',
+                        flex: 1,
+                        minHeight: 0,
+                        display: 'flex',
+                        alignItems: 'flex-end',
+                        justifyContent: 'center',
+                        paddingBottom: 7,
+                      }}
+                    >
+                      {/* Animated Mini Electrified Steel Beam under feet */}
+                      <div
+                        style={{
+                          position: 'absolute',
+                          left: 0,
+                          right: 0,
+                          bottom: 3,
+                          height: 7,
+                          background: 'linear-gradient(180deg, #94a3b8 0%, #334155 55%, #64748b 100%)',
+                          borderTop: '1.5px solid #38bdf8',
+                          boxShadow: '0 0 8px rgba(56,189,248,0.55)',
+                        }}
+                      />
+                      <img
+                        src={`/assets/brave/${p.characterId}_${activePose}.png`}
+                        alt={p.nickname}
+                        style={{
+                          position: 'relative',
+                          zIndex: 2,
+                          height: isTablet ? '92%' : '88%',
+                          maxHeight: isTablet ? 114 : 80,
+                          width: 'auto',
+                          objectFit: 'contain',
+                          filter: 'drop-shadow(0 4px 8px rgba(0,0,0,0.7))',
+                        }}
+                      />
+                    </div>
+
+                    {/* Bottom Compact Info Strip */}
+                    <div
+                      style={{
+                        background: 'rgba(8, 12, 22, 0.88)',
+                        borderTop: '1px solid rgba(148,163,184,0.18)',
+                        padding: isTablet ? '5px 8px' : '4px 6px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 4,
+                      }}
+                    >
+                      <span style={{ fontSize: isTablet ? 12.5 : 11, fontWeight: 800, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {p.nickname}
+                      </span>
+                      <span style={{ fontSize: isTablet ? 11.5 : 10, fontWeight: 800, color: lowCoins ? '#fb7185' : '#fde047', whiteSpace: 'nowrap' }}>
+                        {lowCoins ? '金币不足' : `🪙 ${p.coins.toLocaleString()}`}
+                      </span>
                     </div>
                   </div>
                 );
@@ -1527,35 +1732,19 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
           </div>
         </div>
 
-        {/* Voice Invite Banner inside Prep Room */}
-        {voiceInvite && !voiceConnected && (
-          <div
-            style={{
-              position: 'absolute',
-              bottom: 18,
-              left: '50%',
-              transform: 'translateX(-50%)',
-              zIndex: 30,
-              background: 'rgba(13, 18, 32, 0.96)',
-              border: '1.5px solid #34d399',
-              borderRadius: 12,
-              padding: '10px 16px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 12,
-              boxShadow: '0 10px 30px rgba(0,0,0,0.7)',
+        {renderTopRightVoiceInvite()}
+        {voiceRejoinConfirmOpen && room.voiceSession?.active && (
+          <ConfirmModal
+            title="加入房间语音聊天室？"
+            message={`「${room.voiceSession.hostNickname}」已开启房间纯语音聊天（当前 ${room.voiceSession.participantIds.length} 人在聊），是否进入该语音聊天室？`}
+            confirmLabel="加入语音"
+            cancelLabel="暂不"
+            onConfirm={() => {
+              setVoiceRejoinConfirmOpen(false);
+              onJoinVoice();
             }}
-          >
-            <span style={{ fontSize: 13, fontWeight: 800, color: '#6ee7b7' }}>
-              📞 {voiceInvite.hostNickname} 发起了房间语音通话
-            </span>
-            <button onClick={onJoinVoice} style={{ padding: '5px 12px', borderRadius: 8, background: '#10b981', border: 'none', color: '#fff', fontWeight: 800, cursor: 'pointer' }}>
-              加入语音
-            </button>
-            <button onClick={onDeclineVoice} style={{ padding: '5px 10px', borderRadius: 8, background: 'rgba(100,116,139,0.4)', border: 'none', color: '#e2e8f0', fontWeight: 700, cursor: 'pointer' }}>
-              暂不
-            </button>
-          </div>
+            onCancel={() => setVoiceRejoinConfirmOpen(false)}
+          />
         )}
 
         {/* Friend Invite Modal */}
@@ -1945,12 +2134,115 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
         </div>
       )}
 
+      {/* Escalating Center-Top Finish Countdown Banner (gets more urgent as time runs out!) */}
+      {room.status === 'playing' && countdownLeftSec !== null && (() => {
+        const isCritical = countdownLeftSec <= 5;
+        const isUrgent = countdownLeftSec <= 15 && !isCritical;
+        return (
+          <>
+            {isCritical && (
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  pointerEvents: 'none',
+                  zIndex: 5,
+                  boxShadow: 'inset 0 0 85px rgba(225, 29, 72, 0.72)',
+                  animation: 'braveUrgentEdge 0.45s ease-in-out infinite alternate',
+                }}
+              />
+            )}
+            <div
+              style={{
+                position: 'absolute',
+                top: isTablet ? 86 : 66,
+                left: '50%',
+                transform: 'translateX(-50%)',
+                zIndex: 9,
+                padding: isCritical
+                  ? isTablet ? '8px 26px' : '6px 20px'
+                  : isTablet ? '6px 20px' : '5px 16px',
+                borderRadius: 14,
+                background: isCritical
+                  ? 'linear-gradient(90deg, rgba(136,19,55,0.96), rgba(225,29,72,0.98), rgba(136,19,55,0.96))'
+                  : isUrgent
+                  ? 'linear-gradient(90deg, rgba(154,52,18,0.94), rgba(220,38,38,0.94), rgba(154,52,18,0.94))'
+                  : 'rgba(15, 23, 42, 0.92)',
+                border: isCritical
+                  ? '2px solid #fef08a'
+                  : isUrgent
+                  ? '1.5px solid #fb923c'
+                  : '1.5px solid rgba(250,204,21,0.75)',
+                boxShadow: isCritical
+                  ? '0 0 34px rgba(244,63,94,0.9)'
+                  : isUrgent
+                  ? '0 0 22px rgba(234,88,12,0.65)'
+                  : '0 6px 20px rgba(0,0,0,0.55)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                whiteSpace: 'nowrap',
+                animation: isCritical
+                  ? 'braveCountdownCritical 0.42s ease-in-out infinite alternate'
+                  : isUrgent
+                  ? 'braveCountdownUrgent 0.85s ease-in-out infinite alternate'
+                  : undefined,
+              }}
+            >
+              <span style={{ fontSize: isTablet ? 14 : 12, fontWeight: 800, color: isCritical ? '#fef08a' : '#fed7aa' }}>
+                {isCritical ? '🚨 极限冲线！' : '⏱ 有人已抵达 · 剩余时间'}
+              </span>
+              <span
+                style={{
+                  fontSize: isCritical ? (isTablet ? 28 : 22) : isUrgent ? (isTablet ? 22 : 18) : (isTablet ? 18 : 15),
+                  fontWeight: 900,
+                  fontVariantNumeric: 'tabular-nums',
+                  color: isCritical ? '#ffffff' : isUrgent ? '#fef08a' : '#facc15',
+                  textShadow: isCritical ? '0 0 14px #fde047' : 'none',
+                }}
+              >
+                {countdownLeftSec.toFixed(1)}s
+              </span>
+            </div>
+            <style>{`
+              @keyframes braveCountdownUrgent {
+                from { transform: translateX(-50%) scale(1); }
+                to { transform: translateX(-50%) scale(1.05); }
+              }
+              @keyframes braveCountdownCritical {
+                from { transform: translateX(-50%) scale(1); }
+                to { transform: translateX(-50%) scale(1.13); }
+              }
+              @keyframes braveUrgentEdge {
+                from { opacity: 0.45; }
+                to { opacity: 1; }
+              }
+            `}</style>
+          </>
+        );
+      })()}
+
+      {renderTopRightVoiceInvite()}
+      {voiceRejoinConfirmOpen && room.voiceSession?.active && (
+        <ConfirmModal
+          title="加入房间语音聊天室？"
+          message={`「${room.voiceSession.hostNickname}」已开启房间纯语音聊天（当前 ${room.voiceSession.participantIds.length} 人在聊），是否进入该语音聊天室？`}
+          confirmLabel="加入语音"
+          cancelLabel="暂不"
+          onConfirm={() => {
+            setVoiceRejoinConfirmOpen(false);
+            onJoinVoice();
+          }}
+          onCancel={() => setVoiceRejoinConfirmOpen(false)}
+        />
+      )}
+
       {/* Strong Wind Banner */}
       {inWind && (
         <div
           style={{
             position: 'absolute',
-            top: isTablet ? 86 : 68,
+            top: countdownLeftSec !== null ? (isTablet ? 142 : 114) : (isTablet ? 86 : 68),
             left: '50%',
             transform: 'translateX(-50%)',
             zIndex: 7,

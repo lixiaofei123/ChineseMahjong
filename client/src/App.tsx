@@ -796,6 +796,10 @@ export const App: React.FC = () => {
             voiceClient.disconnect().catch(() => {});
             gameSocket.send('voice:leave');
           }}
+          onEndVoice={() => {
+            voiceClient.disconnect().catch(() => {});
+            gameSocket.send('voice:end');
+          }}
           onToggleVoiceMic={() => voiceClient.setMicEnabled(!voiceMicOn)}
           onToggleVoiceSpeaker={() => voiceClient.setSpeakerEnabled(!voiceSpeakerOn)}
         />

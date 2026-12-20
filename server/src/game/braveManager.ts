@@ -132,6 +132,11 @@ export class BraveRoom {
 
   public leaveVoiceSession(userId: string): { ended: boolean } {
     if (!this.voiceSession) return { ended: false };
+    // If the initiator leaves voice, close the entire room voice session!
+    if (this.voiceSession.hostUserId === userId) {
+      this.voiceSession = null;
+      return { ended: true };
+    }
     this.voiceSession.participantIds = this.voiceSession.participantIds.filter((id) => id !== userId);
     if (this.voiceSession.participantIds.length === 0) {
       this.voiceSession = null;
@@ -426,7 +431,14 @@ export class BraveRoom {
     if (idx === -1) return false;
     const p = this.players[idx];
 
-    this.leaveVoiceSession(userId);
+    const voiceRes = this.leaveVoiceSession(userId);
+    if (voiceRes.ended) {
+      for (const pl of this.players) {
+        if (pl.userId !== userId && pl.connected) {
+          this.broadcaster.sendToUser(pl.userId, 'voice:ended', { reason: '发起人已退出，房间语音通话已结束' });
+        }
+      }
+    }
 
     if (this.status === 'playing' && (p.status === 'walking' || p.status === 'wind' || p.status === 'shocked')) {
       p.status = 'forfeit';
