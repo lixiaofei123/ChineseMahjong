@@ -1,6 +1,7 @@
 {
   "name": "guobiao-mahjong",
   "version": "1.0.0",
+  "license": "MIT",
   "private": true,
   "workspaces": [
     "shared",
