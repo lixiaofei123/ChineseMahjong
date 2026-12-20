@@ -372,6 +372,7 @@ export interface BravePlayerPublicState {
   characterId: CharacterId;
   coins: number;
   connected: boolean;
+  ready: boolean;
   status: BravePlayerStatus;
   step: number;
   mistakes: number;

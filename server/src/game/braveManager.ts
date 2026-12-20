@@ -33,6 +33,7 @@ interface BravePlayerInternal {
   characterId: CharacterId;
   coins: number;
   connected: boolean;
+  ready: boolean;
   status: BravePlayerStatus;
   step: number;
   mistakes: number;
@@ -81,6 +82,7 @@ export class BraveRoom {
       characterId: host.characterId,
       coins: host.coins,
       connected: true,
+      ready: true,
       status: 'waiting',
       step: 0,
       mistakes: 0,
@@ -179,6 +181,7 @@ export class BraveRoom {
       characterId: info.characterId,
       coins: info.coins,
       connected: true,
+      ready: false,
       status: 'waiting',
       step: 0,
       mistakes: 0,
@@ -205,10 +208,23 @@ export class BraveRoom {
     return { ok: true };
   }
 
+  public setReady(userId: string, ready: boolean): { ok: true } | { ok: false; error: string } {
+    if (this.status !== 'waiting') return { ok: false, error: '挑战进行中无需准备' };
+    const p = this.getPlayer(userId);
+    if (!p) return { ok: false, error: '你不在该房间内' };
+    p.ready = Boolean(ready);
+    this.syncAll();
+    return { ok: true };
+  }
+
   public startGame(userId: string): { ok: true } | { ok: false; error: string } {
     if (this.hostUserId !== userId) return { ok: false, error: '只有房主可以开始挑战' };
     if (this.status === 'playing') return { ok: false, error: '当前正在挑战中' };
     if (this.players.length < 1) return { ok: false, error: '房间内没有玩家' };
+    const unready = this.players.filter((pl) => pl.userId !== this.hostUserId && !pl.ready);
+    if (unready.length > 0) {
+      return { ok: false, error: `还有 ${unready.length} 位玩家未准备，需所有人类玩家准备后才能开局` };
+    }
 
     const tierSpec = BRAVE_TIERS[this.tier];
     // Refresh latest DB coin balance & verify every player can afford entry fee
@@ -277,6 +293,7 @@ export class BraveRoom {
       const row = queryOne<{ coins: number }>('SELECT coins FROM users WHERE id = ?', [p.userId]);
       if (row) p.coins = row.coins;
       p.status = 'waiting';
+      p.ready = p.userId === this.hostUserId;
       p.step = 0;
       p.mistakes = 0;
       p.windHits = 0;
@@ -475,6 +492,7 @@ export class BraveRoom {
 
     if (this.hostUserId === userId) {
       this.hostUserId = this.players[0].userId;
+      this.players[0].ready = true;
     }
 
     if (this.status === 'playing') {
@@ -559,6 +577,7 @@ export class BraveRoom {
         characterId: p.characterId,
         coins: p.coins,
         connected: p.connected,
+        ready: p.ready,
         status: p.status,
         step: p.step,
         mistakes: p.mistakes,

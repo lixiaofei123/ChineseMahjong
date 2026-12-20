@@ -991,6 +991,13 @@ export class GameWsServer {
         if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
         break;
       }
+      case 'brave:set_ready': {
+        const br = this.braveManager.getRoomForUser(userId);
+        if (!br) return;
+        const res = br.setReady(userId, Boolean(payload.ready));
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
       case 'brave:start': {
         const br = this.braveManager.getRoomForUser(userId);
         if (!br) return;

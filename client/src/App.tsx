@@ -789,6 +789,7 @@ export const App: React.FC = () => {
           onJoinRoom={(roomCode) => gameSocket.send('brave:join', { roomCode })}
           onSetTier={(tier: BraveTierKey) => gameSocket.send('brave:set_tier', { tier })}
           onStartGame={() => gameSocket.send('brave:start')}
+          onSetReady={(ready: boolean) => gameSocket.send('brave:set_ready', { ready })}
           onClickAction={(pl) => gameSocket.send('brave:click', pl)}
           onWindIdle={() => gameSocket.send('brave:wind_idle')}
           onReturnWaiting={() => gameSocket.send('brave:return_waiting')}

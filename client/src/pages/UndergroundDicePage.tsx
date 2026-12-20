@@ -114,6 +114,22 @@ const CHAR_VFX_THEME: Record<
   },
 };
 
+/** Teiai Underground Perica Banknote Currency Icon */
+const PericaIcon: React.FC<{ size?: number }> = ({ size = 18 }) => (
+  <img
+    src="/assets/dice/perica_icon.png"
+    alt="贝利卡"
+    style={{
+      width: size,
+      height: size,
+      objectFit: 'contain',
+      display: 'inline-block',
+      verticalAlign: 'middle',
+      flexShrink: 0,
+    }}
+  />
+);
+
 const MINI_DIE_PIPS: Record<number, [number, number][]> = {
   1: [[12, 12]],
   2: [[7, 7], [17, 17]],
@@ -292,6 +308,7 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
   const chargeRef = useRef({ active: false, startedPerf: 0, angleDeg: 0 });
 
   // Staged Plaque & V3 VFX state (strictly buffered AFTER dice stop — never rushed!)
+  const [pendingRevealUserId, setPendingRevealUserId] = useState<string | null>(null);
   const [plaque, setPlaque] = useState<{
     stamp: string;
     text: string;
@@ -392,6 +409,7 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
 
     clearPendingUiTimers();
     setPlaque(null);
+    setPendingRevealUserId(ev.userId);
 
     const schedule = (fn: () => void, ms: number) => {
       const id = window.setTimeout(fn, ms);
@@ -476,6 +494,7 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
           d.flyOut = false;
           d.settled = true;
         });
+        setPendingRevealUserId(null);
         showRollPlaque();
         const resultCall = getDiceVoiceCallout(ev.hand, { isReversal: ev.isReversal });
         playDiceVoiceClip(resultCall.clipKey, resultCall.text, 'ohtsuki');
@@ -507,6 +526,7 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
 
       // 1.70s (1.25s physics + 0.45s STILL PIPS VIEWING BUFFER!): NOW show plaque, voice & V3 VFX!
       schedule(() => {
+        setPendingRevealUserId(null);
         showRollPlaque();
         const isFinalMiss = (ev.hand.kind === 'menashi' || ev.hand.kind === 'shonben') && ev.attempt >= 3;
         const callout = getDiceVoiceCallout(ev.hand, {
@@ -1341,7 +1361,7 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
 
                     <div style={{ background: 'rgba(8,12,22,0.9)', borderTop: '1px solid rgba(148,163,184,0.2)', padding: '3px 6px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <span style={{ fontSize: 11, fontWeight: 800, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.nickname}</span>
-                      <span style={{ fontSize: 10, fontWeight: 800, color: '#fde047', whiteSpace: 'nowrap' }}>🪙 {p.coins.toLocaleString()}</span>
+                      <span style={{ fontSize: 10, fontWeight: 800, color: '#fde047', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 3 }}><PericaIcon size={15} /> {p.coins.toLocaleString()}</span>
                     </div>
                   </div>
                 );
@@ -1527,8 +1547,11 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
       (room.phase === 'dealer_offer' && p.seatIndex === room.dealerOfferSeat) ||
       ((room.phase === 'dealer_rolling' || room.phase === 'players_rolling') && p.seatIndex === room.activeRollSeat);
     const charMeta = CHARACTER_MAP[p.characterId] || CHARACTER_MAP.kaiji;
-    const statusText = p.finalHand
+    const hideHand = pendingRevealUserId === p.userId && room.phase !== 'round_settlement';
+    const statusText = p.finalHand && !hideHand
       ? p.finalHand.label
+      : hideHand
+      ? '掷骰中...'
       : isDealer
       ? `庄家 · 第${room.dealerRoundCount}/2轮`
       : p.betLocked
@@ -1595,8 +1618,8 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
           <div style={{ fontSize: isTablet ? 13 : 11.5, fontWeight: 900, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {p.nickname}
           </div>
-          <div style={{ fontSize: isTablet ? 12 : 10.5, fontWeight: 800, color: '#fde047' }}>
-            🪙 {p.coins.toLocaleString()}
+          <div style={{ fontSize: isTablet ? 12 : 10.5, fontWeight: 800, color: '#fde047', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <PericaIcon size={17} /> <span>{p.coins.toLocaleString()}</span>
           </div>
           <div style={{ fontSize: isTablet ? 11 : 9.5, fontWeight: 800, color: p.finalHand ? '#6ee7b7' : '#94a3b8', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {statusText}
@@ -1825,7 +1848,7 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
                     opacity: disabled ? 0.38 : 1,
                   }}
                 >
-                  🪙 {amt.toLocaleString()}
+                  <PericaIcon size={16} /> {amt.toLocaleString()}
                 </button>
               );
             })}

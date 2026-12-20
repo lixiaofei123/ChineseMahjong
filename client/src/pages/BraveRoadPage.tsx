@@ -48,6 +48,7 @@ interface BraveRoadPageProps {
   onJoinRoom: (roomCode: string) => void;
   onSetTier: (tier: BraveTierKey) => void;
   onStartGame: () => void;
+  onSetReady: (ready: boolean) => void;
   onClickAction: (payload: { dtMs: number; clientPos: number; startPos: number }) => void;
   onWindIdle: () => void;
   onReturnWaiting: () => void;
@@ -196,6 +197,7 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
   onJoinRoom,
   onSetTier,
   onStartGame,
+  onSetReady,
   onClickAction,
   onWindIdle,
   onReturnWaiting,
@@ -1550,9 +1552,21 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
                           <Crown size={11} />
                           <span>房主</span>
                         </span>
-                      ) : p.userId === user.id ? (
-                        <span style={{ fontSize: 9.5, fontWeight: 800, color: '#38bdf8' }}>我</span>
-                      ) : null}
+                      ) : (
+                        <span
+                          style={{
+                            fontSize: 9.5,
+                            fontWeight: 900,
+                            padding: '1px 5px',
+                            borderRadius: 4,
+                            background: p.ready ? 'rgba(16,185,129,0.28)' : 'rgba(148,163,184,0.2)',
+                            border: `1px solid ${p.ready ? '#34d399' : 'rgba(148,163,184,0.4)'}`,
+                            color: p.ready ? '#6ee7b7' : '#cbd5e1',
+                          }}
+                        >
+                          {p.ready ? '已准备' : '未准备'}
+                        </span>
+                      )}
                     </div>
 
                     {/* Center Mini Steel Beam Walking Stage */}
@@ -1701,47 +1715,58 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
               </div>
             </div>
 
-            {isHost ? (
-              <button
-                disabled={!allCanAfford}
-                onClick={onStartGame}
-                style={{
-                  width: '100%',
-                  height: isTablet ? 50 : 42,
-                  borderRadius: 11,
-                  border: '1.5px solid #fef08a',
-                  background: 'linear-gradient(90deg, #e11d48 0%, #ea580c 55%, #f59e0b 100%)',
-                  boxShadow: '0 6px 20px rgba(225,29,72,0.5)',
-                  color: '#fff',
-                  fontSize: isTablet ? 17 : 14.5,
-                  fontWeight: 900,
-                  cursor: allCanAfford ? 'pointer' : 'not-allowed',
-                  opacity: allCanAfford ? 1 : 0.45,
-                }}
-              >
-                {allCanAfford
-                  ? `▶ 开始挑战（每人扣 ${tierSpec.fee.toLocaleString()} 金 · 冠军赢 ${rank1Payout.toLocaleString()} 金）`
-                  : '有玩家金币不足，无法开局'}
-              </button>
-            ) : (
-              <div
-                style={{
-                  width: '100%',
-                  height: isTablet ? 48 : 40,
-                  borderRadius: 11,
-                  border: '1px solid rgba(250,204,21,0.35)',
-                  background: 'rgba(15,23,42,0.85)',
-                  color: '#fde047',
-                  fontSize: 13.5,
-                  fontWeight: 800,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                等待房主开始挑战...
-              </div>
-            )}
+            {isHost ? (() => {
+              const allReady = room.players.every((pl) => pl.userId === room.hostUserId || pl.ready);
+              const readyCount = room.players.filter((pl) => pl.userId === room.hostUserId || pl.ready).length;
+              const startOk = allCanAfford && allReady;
+              return (
+                <button
+                  disabled={!startOk}
+                  onClick={onStartGame}
+                  style={{
+                    width: '100%',
+                    height: isTablet ? 50 : 42,
+                    borderRadius: 11,
+                    border: '1.5px solid #fef08a',
+                    background: 'linear-gradient(90deg, #e11d48 0%, #ea580c 55%, #f59e0b 100%)',
+                    boxShadow: '0 6px 20px rgba(225,29,72,0.5)',
+                    color: '#fff',
+                    fontSize: isTablet ? 17 : 14.5,
+                    fontWeight: 900,
+                    cursor: startOk ? 'pointer' : 'not-allowed',
+                    opacity: startOk ? 1 : 0.45,
+                  }}
+                >
+                  {!allCanAfford
+                    ? '有玩家金币不足，无法开局'
+                    : !allReady
+                    ? `等待全员准备 (${readyCount}/${room.players.length})`
+                    : `▶ 开始挑战（每人扣 ${tierSpec.fee.toLocaleString()} 金 · 冠军赢 ${rank1Payout.toLocaleString()} 金）`}
+                </button>
+              );
+            })() : (() => {
+              const amReady = Boolean(myPlayer?.ready);
+              return (
+                <button
+                  onClick={() => onSetReady(!amReady)}
+                  style={{
+                    width: '100%',
+                    height: isTablet ? 48 : 40,
+                    borderRadius: 11,
+                    border: amReady ? '1.5px solid #34d399' : '1.5px solid #fef08a',
+                    background: amReady
+                      ? 'linear-gradient(90deg, #065f46, #0f766e)'
+                      : 'linear-gradient(90deg, #e11d48, #ea580c, #f59e0b)',
+                    color: '#fff',
+                    fontSize: 14,
+                    fontWeight: 900,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {amReady ? '✓ 已准备（点击取消）' : '点击准备'}
+                </button>
+              );
+            })()}
           </div>
         </div>
 
