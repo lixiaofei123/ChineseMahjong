@@ -1127,7 +1127,8 @@ export class GameWsServer {
         if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
         break;
       }
-      case 'dice:bet': {
+      case 'dice:bet':
+      case 'dice:place_bet': {
         const dr = this.diceManager.getRoomForUser(userId);
         if (!dr) return;
         const res = dr.placeBet(userId, Number(payload.amount || 100));

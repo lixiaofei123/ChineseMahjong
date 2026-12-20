@@ -188,6 +188,15 @@ function useBraveSfx() {
 
 const POSES = ['stand', 'walk_a', 'walk_b', 'cry', 'wind', 'shock', 'fall', 'win'] as const;
 
+const BRAVE_VICTORY_SHOUTS: Record<CharacterId, string> = {
+  kaiji: '活下来了！！跨越 74 米！！',
+  endou: '哼，这笔暴利归我了！！',
+  ohtsuki: '哈哈哈！！轻松过关！！',
+  tonegawa: '区区高空钢梁，不过如此！！',
+  ichijou: '完美抵达！！胜利属于我！！',
+  hyoudou: '愚蠢的游戏，本帝王轻松踏破！！',
+};
+
 export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
   user,
   room,
@@ -231,6 +240,23 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
   const [flash, setFlash] = useState<'none' | 'shock' | 'wind'>('none');
   const [toast, setToast] = useState<{ text: string; color: string } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [victoryCutscene, setVictoryCutscene] = useState<{
+    characterId: CharacterId;
+    nickname: string;
+    rank: number;
+    quote: string;
+  } | null>(null);
+  const [settlementDelayActive, setSettlementDelayActive] = useState(false);
+  const victoryTimersRef = useRef<number[]>([]);
+  const lastVictoryKeyRef = useRef<string>('');
+
+  const clearVictoryTimers = useCallback(() => {
+    victoryTimersRef.current.forEach((id) => window.clearTimeout(id));
+    victoryTimersRef.current = [];
+  }, []);
+
+  useEffect(() => clearVictoryTimers, [clearVictoryTimers]);
+
   const [fallPips, setFallPips] = useState<FallPipItem[]>([]);
   const [voicePanelOpen, setVoicePanelOpen] = useState(false);
   const [voiceRejoinConfirmOpen, setVoiceRejoinConfirmOpen] = useState(false);
@@ -375,7 +401,7 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
       let vis = playersVisRef.current.get(p.userId);
       const targetX =
         p.status === 'finished'
-          ? totalLen + 46
+          ? totalLen + 56
           : p.step === 0
           ? -38
           : p.step * STEP_PX;
@@ -445,8 +471,16 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
       if (!activeIds.has(id)) playersVisRef.current.delete(id);
     }
 
-    // Sync self timing segment & SFX
-    if (myPlayer && room.status === 'playing') {
+    // Reset victory cutscene state when returning to waiting room
+    if (room.status === 'waiting') {
+      clearVictoryTimers();
+      setVictoryCutscene(null);
+      setSettlementDelayActive(false);
+      lastVictoryKeyRef.current = '';
+    }
+
+    // Sync self timing segment & SFX (include 'finished' so final step victory triggers even in solo / last-finisher!)
+    if (myPlayer && (room.status === 'playing' || room.status === 'finished')) {
       const eventChanged = Boolean(myPlayer.lastEventAt && myPlayer.lastEventAt !== tRef.lastEventAt);
       const segmentChanged =
         myPlayer.step !== tRef.lastStep ||
@@ -487,10 +521,36 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
             triggerFlash('wind', 650);
             showToast('失足坠落！挑战失败！', '#f43f5e', 1300);
             break;
-          case 'finish':
-            sfx.win();
-            showToast(`🏆 第 ${myPlayer.finishRank} 名抵达终点！`, '#facc15', 1400);
+          case 'finish': {
+            const vKey = `${room.seed}_${myPlayer.lastEventAt}`;
+            if (lastVictoryKeyRef.current !== vKey) {
+              lastVictoryKeyRef.current = vKey;
+              clearVictoryTimers();
+              setSettlementDelayActive(true);
+              showToast(`🏆 踏上终点楼顶！`, '#facc15', 900);
+              const cid = myPlayer.characterId;
+              const nick = myPlayer.nickname;
+              const rk = myPlayer.finishRank || 1;
+              // Step 1 (0 ~ 850ms): Let character walk completely onto the right rooftop!
+              const t1 = window.setTimeout(() => {
+                sfx.win();
+                setVictoryCutscene({
+                  characterId: cid,
+                  nickname: nick,
+                  rank: rk,
+                  quote: BRAVE_VICTORY_SHOUTS[cid] || '跨越 74 米！！活下来了！！',
+                });
+                // Step 2 (3000ms): Display dynamic celebrating/shouting character cutscene, then reveal settlement!
+                const t2 = window.setTimeout(() => {
+                  setVictoryCutscene(null);
+                  setSettlementDelayActive(false);
+                }, 3000);
+                victoryTimersRef.current.push(t2);
+              }, 850);
+              victoryTimersRef.current.push(t1);
+            }
             break;
+          }
         }
       }
 
@@ -509,7 +569,7 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
       tRef.lastStatus = '';
       tRef.lastWindHits = -1;
     }
-  }, [myPlayer, room, sfx, showToast, triggerFlash, user.id]);
+  }, [clearVictoryTimers, myPlayer, room, sfx, showToast, triggerFlash, user.id]);
 
   // User clicks circular button or presses Spacebar -> send deterministic {dtMs, clientPos, startPos} to server!
   const triggerLocalClick = useCallback(() => {
@@ -725,37 +785,126 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
             ctx.textAlign = 'left';
           }
 
-          // Zoomed-out Right Destination Building Rooftop
-          if (beamEndX < cw + 20) {
+          // Zoomed-out Right Destination Building Rooftop (matching Left Building's architectural craft!)
+          if (beamEndX < cw + 40) {
             const bLeft = beamEndX - 3;
-            const bW = Math.max(240, cw - bLeft + 40);
-            ctx.fillStyle = '#111827';
-            ctx.fillRect(bLeft, beamY - 104, bW, ch - beamY + 124);
-            ctx.strokeStyle = 'rgba(250,204,21,0.42)';
-            ctx.lineWidth = 1.6;
-            ctx.strokeRect(bLeft, beamY - 104, bW, ch - beamY + 124);
+            const bW = Math.max(320, cw - bLeft + 60);
 
-            ctx.fillStyle = '#475569';
-            ctx.fillRect(bLeft - 3, beamY - 8, bW, 8);
+            // Main skyscraper concrete facade below rooftop (matches Left Start Building)
+            const facadeGrad = ctx.createLinearGradient(bLeft, beamY, bLeft + bW, ch);
+            facadeGrad.addColorStop(0, '#111827');
+            facadeGrad.addColorStop(1, '#090d16');
+            ctx.fillStyle = facadeGrad;
+            ctx.fillRect(bLeft, beamY - 3, bW, ch - beamY + 24);
+
+            // Rooftop concrete parapet & steel trim (identical elevation to Left Start Building)
+            ctx.fillStyle = '#334155';
+            ctx.fillRect(bLeft - 3, beamY - 8, bW + 3, 8);
+            ctx.fillStyle = '#64748b';
+            ctx.fillRect(bLeft - 3, beamY - 8, bW + 3, 2);
+
+            // Emerald-gold finish landing safety curb right at beam junction
             ctx.fillStyle = '#10b981';
-            ctx.fillRect(bLeft - 2, beamY - 8, 16, 5);
+            ctx.fillRect(bLeft - 2, beamY - 8, 18, 5);
+            ctx.fillStyle = '#fde047';
+            ctx.fillRect(bLeft + 18, beamY - 8, 10, 5);
 
-            const doorX = bLeft + 34;
-            const doorW = 40;
-            const doorH = 68;
-            ctx.save();
-            ctx.fillStyle = 'rgba(250,204,21,0.72)';
-            ctx.shadowColor = '#facc15';
-            ctx.shadowBlur = 18;
-            ctx.fillRect(doorX, beamY - doorH - 8, doorW, doorH);
-            ctx.restore();
-            ctx.strokeStyle = '#fef08a';
+            // Illuminated skyscraper window grid below rooftop (matches Left Building with warm VIP glow!)
+            for (let row = 0, wy = beamY + 14; wy < ch; row++, wy += 28) {
+              for (let col = 0, wx = bLeft + 16; wx < bLeft + bW - 12; col++, wx += 44) {
+                const isLit = (row + col) % 3 === 0;
+                ctx.fillStyle = isLit ? 'rgba(253, 224, 71, 0.24)' : 'rgba(148, 163, 184, 0.14)';
+                ctx.fillRect(wx, wy, 28, 14);
+                if (isLit) {
+                  ctx.strokeStyle = 'rgba(250, 204, 21, 0.35)';
+                  ctx.lineWidth = 0.8;
+                  ctx.strokeRect(wx, wy, 28, 14);
+                }
+              }
+            }
+
+            // Steel rooftop safety railing behind the landing pad
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.52)';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(bLeft + 14, beamY - 22);
+            ctx.lineTo(bLeft + 92, beamY - 22);
+            ctx.moveTo(bLeft + 14, beamY - 15);
+            ctx.lineTo(bLeft + 92, beamY - 15);
+            for (let rx = bLeft + 16; rx <= bLeft + 92; rx += 19) {
+              ctx.moveTo(rx, beamY - 8);
+              ctx.lineTo(rx, beamY - 22);
+            }
+            ctx.stroke();
+
+            // Set-back Architectural Glass VIP Rooftop Pavilion (leaves spacious landing deck for character!)
+            const pavX = bLeft + 94;
+            const pavW = Math.max(150, bW - 94);
+            const pavH = 82;
+            const pavY = beamY - 8 - pavH;
+
+            // Pavilion steel structure & dark glass facade
+            const glassGrad = ctx.createLinearGradient(pavX, pavY, pavX, beamY - 8);
+            glassGrad.addColorStop(0, '#1e293b');
+            glassGrad.addColorStop(0.55, '#0f172a');
+            glassGrad.addColorStop(1, '#1e1b2e');
+            ctx.fillStyle = glassGrad;
+            ctx.fillRect(pavX, pavY, pavW, pavH);
+
+            // Warm interior VIP lounge glow behind panoramic glass mullions
+            const loungeGrad = ctx.createLinearGradient(pavX + 10, pavY + 14, pavX + 10, beamY - 12);
+            loungeGrad.addColorStop(0, 'rgba(250, 204, 21, 0.16)');
+            loungeGrad.addColorStop(0.65, 'rgba(251, 191, 36, 0.32)');
+            loungeGrad.addColorStop(1, 'rgba(245, 158, 11, 0.42)');
+            ctx.fillStyle = loungeGrad;
+            ctx.fillRect(pavX + 10, pavY + 14, pavW - 20, pavH - 18);
+
+            // Glass vertical mullions & diagonal reflection streaks
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+            ctx.lineWidth = 1.4;
+            for (let mx = pavX + 10; mx < pavX + pavW - 8; mx += 32) {
+              ctx.beginPath();
+              ctx.moveTo(mx, pavY + 14);
+              ctx.lineTo(mx, beamY - 8);
+              ctx.stroke();
+            }
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            ctx.moveTo(pavX + 26, pavY + 14);
+            ctx.lineTo(pavX + 14, beamY - 10);
+            ctx.moveTo(pavX + 74, pavY + 14);
+            ctx.lineTo(pavX + 62, beamY - 10);
+            ctx.stroke();
+
+            // Pavilion cantilevered roof slab & golden neon crown trim
+            ctx.fillStyle = '#334155';
+            ctx.fillRect(pavX - 6, pavY - 7, pavW + 6, 9);
+            ctx.fillStyle = '#facc15';
+            ctx.fillRect(pavX - 6, pavY + 1, pavW + 6, 2);
+
+            // Pulsing red rooftop aviation beacon
+            const beaconAlpha = 0.45 + 0.55 * Math.sin(timeSec * 4.2);
+            ctx.strokeStyle = '#64748b';
             ctx.lineWidth = 1.6;
-            ctx.strokeRect(doorX, beamY - doorH - 8, doorW, doorH);
+            ctx.beginPath();
+            ctx.moveTo(pavX + 22, pavY - 7);
+            ctx.lineTo(pavX + 22, pavY - 26);
+            ctx.stroke();
+            ctx.save();
+            ctx.fillStyle = `rgba(244, 63, 94, ${beaconAlpha.toFixed(2)})`;
+            ctx.shadowColor = '#f43f5e';
+            ctx.shadowBlur = 12;
+            ctx.beginPath();
+            ctx.arc(pavX + 22, pavY - 27, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
 
-            ctx.fillStyle = '#fef08a';
-            ctx.font = '900 11px sans-serif';
-            ctx.fillText('终点大楼', bLeft + 14, beamY - doorH - 16);
+            // Crisp architectural label matching Left Building ('起点楼顶 · 74m')
+            ctx.fillStyle = '#fde047';
+            ctx.font = '800 10.5px sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText('终点楼顶 · 74m', bLeft + 10, beamY - 29);
           }
 
           // Render ALL players (others first, SELF last on top so self is never occluded!)
@@ -787,7 +936,7 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
               const showSkeleton = isShocked && Math.floor(timeSec * 22) % 2 === 0;
 
               let poseKey = 'stand';
-              if (isFinished) poseKey = 'win';
+              if (isFinished) poseKey = vis.stepAnim < 0.94 ? (Math.floor(vis.stepAnim * 6) % 2 === 0 ? 'walk_a' : 'walk_b') : 'win';
               else if (isFallen) poseKey = 'fall';
               else if (showSkeleton) poseKey = 'shock';
               else if (inWind) poseKey = 'wind';
@@ -2510,7 +2659,136 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
       )}
 
       {/* ==================== 4. MULTIPLAYER RANKING SETTLEMENT SCREEN ==================== */}
-      {room.status === 'finished' && myPlayer && (
+      {/* ==================== 3-SECOND DYNAMIC CELEBRATING / SHOUTING CHARACTER CUTSCENE ==================== */}
+      {victoryCutscene && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 27,
+            overflow: 'hidden',
+            pointerEvents: 'none',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            background: 'radial-gradient(circle at 50% 48%, rgba(250,204,21,0.28) 0%, rgba(15,23,42,0.82) 58%, rgba(4,6,14,0.94) 100%)',
+          }}
+        >
+          {/* Rotating Golden Sunburst Rays */}
+          <div
+            style={{
+              position: 'absolute',
+              width: '160vmax',
+              height: '160vmax',
+              background: 'repeating-conic-gradient(from 0deg, rgba(250,204,21,0.22) 0deg 8deg, transparent 8deg 20deg)',
+              animation: 'braveVictorySpin 9s linear infinite',
+            }}
+          />
+
+          {/* Dynamic Shouting / Celebrating Character Showcase */}
+          <div
+            style={{
+              position: 'relative',
+              zIndex: 2,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: isTablet ? 36 : 20,
+              padding: '0 24px',
+              animation: 'braveVictoryPop 0.36s cubic-bezier(0.22, 1.32, 0.36, 1) forwards',
+            }}
+          >
+            {/* Dynamic Bouncing Celebrating Character Artwork */}
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+              <img
+                src={(CHARACTER_MAP[victoryCutscene.characterId] || CHARACTER_MAP.kaiji).portraitUrl}
+                alt={victoryCutscene.nickname}
+                style={{
+                  height: isTablet ? 'min(420px, 76vh)' : 'min(290px, 78vh)',
+                  objectFit: 'contain',
+                  filter: 'drop-shadow(0 0 28px rgba(250,204,21,0.75)) drop-shadow(0 12px 24px rgba(0,0,0,0.9))',
+                  animation: 'braveVictoryShout 0.42s ease-in-out infinite alternate',
+                }}
+              />
+              {/* Jumping Mini Celebrating Sprite Accent */}
+              <img
+                src={`/assets/brave/${victoryCutscene.characterId}_win.png`}
+                alt=""
+                style={{
+                  position: 'absolute',
+                  right: isTablet ? -26 : -18,
+                  bottom: 6,
+                  height: isTablet ? 124 : 88,
+                  objectFit: 'contain',
+                  filter: 'drop-shadow(0 6px 14px rgba(0,0,0,0.85))',
+                  animation: 'braveVictoryJump 0.5s ease-in-out infinite alternate',
+                }}
+              />
+            </div>
+
+            {/* Dramatic Slanted Victory Shout Banner */}
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 10, maxWidth: isTablet ? 440 : 320 }}>
+              <div
+                style={{
+                  transform: 'skewX(-12deg)',
+                  padding: '4px 16px',
+                  borderRadius: 6,
+                  background: 'linear-gradient(90deg, #991b1b, #e11d48, #f59e0b)',
+                  border: '1.5px solid #fef08a',
+                  boxShadow: '0 0 22px rgba(250,204,21,0.7)',
+                }}
+              >
+                <span style={{ display: 'inline-block', transform: 'skewX(12deg)', fontSize: isTablet ? 15 : 12.5, fontWeight: 900, color: '#fff', letterSpacing: 1.5 }}>
+                  🏆 第 {victoryCutscene.rank} 名 · 成功抵达终点楼顶！
+                </span>
+              </div>
+
+              <div
+                style={{
+                  fontSize: isTablet ? 36 : 25,
+                  fontWeight: 900,
+                  lineHeight: 1.2,
+                  color: '#fef08a',
+                  textShadow: '0 3px 0 #7c2d12, 0 0 26px rgba(250,204,21,0.95)',
+                  letterSpacing: 1.5,
+                  animation: 'braveShoutShake 0.24s ease-in-out infinite alternate',
+                }}
+              >
+                「{victoryCutscene.quote}」
+              </div>
+
+              <div style={{ fontSize: isTablet ? 15 : 12.5, fontWeight: 800, color: '#e2e8f0' }}>
+                {victoryCutscene.nickname} · 征服 74 米高空钢梁
+              </div>
+            </div>
+          </div>
+
+          <style>{`
+            @keyframes braveVictorySpin {
+              from { transform: rotate(0deg); }
+              to { transform: rotate(360deg); }
+            }
+            @keyframes braveVictoryPop {
+              from { transform: scale(0.76); opacity: 0; }
+              to { transform: scale(1); opacity: 1; }
+            }
+            @keyframes braveVictoryShout {
+              from { transform: scale(1) translateY(0px) rotate(-1deg); }
+              to { transform: scale(1.06) translateY(-10px) rotate(1.5deg); }
+            }
+            @keyframes braveVictoryJump {
+              from { transform: translateY(0px) scale(1); }
+              to { transform: translateY(-14px) scale(1.08); }
+            }
+            @keyframes braveShoutShake {
+              from { transform: translateX(-2px) skewX(-4deg); }
+              to { transform: translateX(2px) skewX(-4deg); }
+            }
+          `}</style>
+        </div>
+      )}
+
+      {room.status === 'finished' && myPlayer && !settlementDelayActive && (
         <div
           style={{
             position: 'absolute',

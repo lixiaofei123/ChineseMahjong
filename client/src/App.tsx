@@ -841,7 +841,7 @@ export const App: React.FC = () => {
           onStartGame={() => gameSocket.send('dice:start')}
           onSetReady={(ready: boolean) => gameSocket.send('dice:set_ready', { ready })}
           onDealerRespond={(accept: boolean) => gameSocket.send('dice:dealer_respond', { accept })}
-          onPlaceBet={(amount: number) => gameSocket.send('dice:place_bet', { amount })}
+          onPlaceBet={(amount: number) => gameSocket.send('dice:bet', { amount })}
           onRoll={(releaseAngleDeg: number, chargePower: number) =>
             gameSocket.send('dice:roll', { releaseAngleDeg, chargePower })
           }
