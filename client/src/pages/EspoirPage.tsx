@@ -11,6 +11,7 @@ import { soundEngine } from '../audio/soundEngine';
 import { voiceClient } from '../audio/voiceClient';
 import { useIsTablet } from '../hooks/useIsTablet';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { PlayerProfileModal } from '../components/PlayerProfileModal';
 import { ArrowLeft, Bot, CheckCircle2, Coins, Copy, Mic, MicOff, PhoneCall, PhoneOff, Play, RefreshCw, ShieldAlert, Star, UserPlus, Video, VideoOff, Volume2, VolumeX, X } from 'lucide-react';
 
 interface EspoirPageProps {
@@ -109,6 +110,7 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
 }) => {
   const [joinCode, setJoinCode] = useState('');
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [profileUserId, setProfileUserId] = useState<string | null>(null);
   const isTablet = useIsTablet();
   const [forfeitConfirmOpen, setForfeitConfirmOpen] = useState(false);
   const [endVoiceConfirmOpen, setEndVoiceConfirmOpen] = useState(false);
@@ -286,7 +288,9 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
                             <img
                               src={cdef.avatarUrl}
                               alt={cdef.name}
-                              style={{ width: 54, height: 54, objectFit: 'cover', objectPosition: 'top', borderRadius: 4, border: `1.5px solid ${cdef.accentColor}` }}
+                              title={!p.isBot ? '点击查看玩家战绩' : undefined}
+                              onClick={!p.isBot ? () => setProfileUserId(p.userId) : undefined}
+                              style={{ width: 54, height: 54, objectFit: 'cover', objectPosition: 'top', borderRadius: 4, border: `1.5px solid ${cdef.accentColor}`, cursor: !p.isBot ? 'pointer' : undefined }}
                             />
                             <div style={{ fontWeight: 900, fontSize: 13, color: '#fff' }}>
                               {p.nickname} {idx === room.hostSeat ? '(房主)' : ''}
@@ -755,6 +759,8 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
               <EspoirAvatarVideo userId={me.userId} isSelf={true} />
             ) : (
               <img
+                onClick={() => setProfileUserId(me.userId)}
+                title="点击查看玩家战绩"
                 src={myChar.portraitUrl}
                 alt={myChar.name}
                 style={{ width: '100%', height: '100%', objectFit: 'contain', objectPosition: 'bottom center' }}
@@ -998,6 +1004,8 @@ export const EspoirPage: React.FC<EspoirPageProps> = ({
               <EspoirAvatarVideo userId={opp.userId} isSelf={false} />
             ) : (
               <img
+                onClick={opp && !opp.isBot ? () => setProfileUserId(opp.userId) : undefined}
+                title={opp && !opp.isBot ? '点击查看玩家战绩' : undefined}
                 src={oppChar.portraitUrl}
                 alt={oppChar.name}
                 style={{ width: '100%', height: '100%', objectFit: 'contain', objectPosition: 'bottom center' }}

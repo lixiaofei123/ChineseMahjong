@@ -35,6 +35,7 @@ import {
 import { soundEngine } from '../audio/soundEngine';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { DiceReplayModal } from '../components/DiceReplayModal';
+import { PlayerProfileModal } from '../components/PlayerProfileModal';
 import { VolumeControlButton } from '../components/VolumeControlButton';
 import { DICE_TARGET_ANGLES, drawSeamless3DDie } from '../components/dice3dRenderer';
 import { useIsTablet } from '../hooks/useIsTablet';
@@ -296,6 +297,7 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
   const [inviteOpen, setInviteOpen] = useState(false);
   const [invitedIds, setInvitedIds] = useState<string[]>([]);
   const [replayOpen, setReplayOpen] = useState(false);
+  const [profileUserId, setProfileUserId] = useState<string | null>(null);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [voicePanelOpen, setVoicePanelOpen] = useState(false);
   const [voiceRejoinConfirmOpen, setVoiceRejoinConfirmOpen] = useState(false);
@@ -1185,6 +1187,7 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
         </div>
 
         {replayOpen && <DiceReplayModal onClose={() => setReplayOpen(false)} />}
+        {profileUserId && <PlayerProfileModal userId={profileUserId} onClose={() => setProfileUserId(null)} />}
       </div>
     );
   }
@@ -1356,7 +1359,7 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
                     </div>
 
                     <div style={{ flex: 1, minHeight: 0, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
-                      <img src={charMeta.portraitUrl} alt={p.nickname} style={{ height: '94%', maxHeight: isTablet ? 118 : 76, objectFit: 'contain' }} />
+                      <img src={charMeta.portraitUrl} alt={p.nickname} onClick={!p.isBot ? () => setProfileUserId(p.userId) : undefined} title={!p.isBot ? "点击查看玩家战绩" : undefined} style={{ height: '94%', maxHeight: isTablet ? 118 : 76, objectFit: 'contain', cursor: !p.isBot ? 'pointer' : undefined }} />
                     </div>
 
                     <div style={{ background: 'rgba(8,12,22,0.9)', borderTop: '1px solid rgba(148,163,184,0.2)', padding: '3px 6px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1471,6 +1474,7 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
           />
         )}
         {replayOpen && <DiceReplayModal onClose={() => setReplayOpen(false)} />}
+        {profileUserId && <PlayerProfileModal userId={profileUserId} onClose={() => setProfileUserId(null)} />}
 
         {/* Friend Invite Modal (Zero Scrollbar — Top 5 Online Friends) */}
         {inviteOpen && (
@@ -1612,7 +1616,7 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
             flexShrink: 0,
           }}
         >
-          <img src={charMeta.avatarUrl} alt={p.nickname} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: '50% 10%' }} />
+          <img src={charMeta.avatarUrl} alt={p.nickname} onClick={!p.isBot ? () => setProfileUserId(p.userId) : undefined} title={!p.isBot ? "点击查看玩家战绩" : undefined} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: '50% 10%', cursor: !p.isBot ? 'pointer' : undefined }} />
         </div>
         <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
           <div style={{ fontSize: isTablet ? 13 : 11.5, fontWeight: 900, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -2316,6 +2320,7 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
         />
       )}
       {replayOpen && <DiceReplayModal onClose={() => setReplayOpen(false)} />}
+        {profileUserId && <PlayerProfileModal userId={profileUserId} onClose={() => setProfileUserId(null)} />}
     </div>
   );
 };

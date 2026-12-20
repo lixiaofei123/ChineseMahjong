@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { PlayerProfileModal } from '../components/PlayerProfileModal';
 import { VolumeControlButton } from '../components/VolumeControlButton';
 import { useIsTablet } from '../hooks/useIsTablet';
 
@@ -235,6 +236,7 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
   const [joinCode, setJoinCode] = useState('');
   const [copied, setCopied] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [profileUserId, setProfileUserId] = useState<string | null>(null);
   const [invitedIds, setInvitedIds] = useState<string[]>([]);
   const [abandonOpen, setAbandonOpen] = useState(false);
   const [btnPressed, setBtnPressed] = useState(false);
@@ -1882,6 +1884,8 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
                       <img
                         src={`/assets/brave/${p.characterId}_${activePose}.png`}
                         alt={p.nickname}
+                        title="点击查看玩家战绩"
+                        onClick={() => setProfileUserId(p.userId)}
                         style={{
                           position: 'relative',
                           zIndex: 2,
@@ -1890,6 +1894,7 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
                           width: 'auto',
                           objectFit: 'contain',
                           filter: 'drop-shadow(0 4px 8px rgba(0,0,0,0.7))',
+                          cursor: 'pointer',
                         }}
                       />
                     </div>
@@ -2069,6 +2074,8 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
             onCancel={() => setVoiceRejoinConfirmOpen(false)}
           />
         )}
+
+        {profileUserId && <PlayerProfileModal userId={profileUserId} onClose={() => setProfileUserId(null)} />}
 
         {/* Friend Invite Modal */}
         {inviteOpen && (

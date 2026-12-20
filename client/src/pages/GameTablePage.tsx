@@ -25,6 +25,7 @@ import { voiceClient } from '../audio/voiceClient';
 import { useIsTablet } from '../hooks/useIsTablet';
 import { TableVfxOverlay } from '../components/TableVfxOverlay';
 import { RoomHistoryModal } from '../components/RoomHistoryModal';
+import { PlayerProfileModal } from '../components/PlayerProfileModal';
 import { HuBufferOverlay } from '../components/HuBufferOverlay';
 import { SettlementOverlay } from './SettlementOverlay';
 import { Bot, LogOut, MessageSquare, Mic, MicOff, PhoneCall, PhoneOff, Send, Video, VideoOff, Volume2, VolumeX , Trophy } from 'lucide-react';
@@ -219,6 +220,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
   const [voiceModePickerOpen, setVoiceModePickerOpen] = useState(false);
   const [huBufferDoneKey, setHuBufferDoneKey] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [profileUserId, setProfileUserId] = useState<string | null>(null);
   const [freshRightTile, setFreshRightTile] = useState<TileCode | null>(null);
   const [markedNewTile, setMarkedNewTile] = useState<TileCode | null>(null);
   const lastDrawnKeyRef = useRef<string>('');
@@ -577,6 +579,8 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
             <img
               src={isTablet ? cdef.portraitUrl : cdef.avatarUrl}
               alt={cdef.name}
+              title={!p.isBot && p.userId ? '点击查看玩家战绩' : undefined}
+              onClick={!p.isBot && p.userId ? () => setProfileUserId(p.userId!) : undefined}
               style={{
                 width: isTablet ? 120 : 34,
                 height: isTablet ? 184 : 34,
@@ -2017,6 +2021,8 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
           onOpenRoomHistory={() => setHistoryOpen(true)}
         />
       )}
+
+      {profileUserId && <PlayerProfileModal userId={profileUserId} onClose={() => setProfileUserId(null)} />}
 
       {historyOpen && (
         <RoomHistoryModal

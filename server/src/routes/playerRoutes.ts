@@ -61,6 +61,56 @@ playerRouter.get('/stats', (req: AuthedRequest, res) => {
   });
 });
 
+playerRouter.get('/profile/:userId', (req: AuthedRequest, res) => {
+  const targetId = String(req.params.userId || '').trim();
+  if (!targetId || targetId.startsWith('bot_')) {
+    res.status(404).json({ error: '仅支持查看真人玩家数据' });
+    return;
+  }
+  const u = queryOne<{
+    id: string;
+    nickname: string;
+    coins: number;
+    total_games: number;
+    total_wins: number;
+    self_draw_wins: number;
+    highest_fan: number;
+    highest_fan_name: string | null;
+    equipped_character: CharacterId;
+    created_at: string;
+  }>(
+    `SELECT id, nickname, coins, total_games, total_wins, self_draw_wins,
+            highest_fan, highest_fan_name, equipped_character, created_at
+     FROM users
+     WHERE id = ? AND banned = 0`,
+    [targetId]
+  );
+  if (!u) {
+    res.status(404).json({ error: '未找到该玩家档案' });
+    return;
+  }
+  const winRate = u.total_games > 0 ? Number(((u.total_wins / u.total_games) * 100).toFixed(1)) : 0;
+  const selfDrawRate = u.total_wins > 0 ? Number(((u.self_draw_wins / u.total_wins) * 100).toFixed(1)) : 0;
+
+  res.json({
+    profile: {
+      userId: u.id,
+      nickname: u.nickname,
+      characterId: u.equipped_character || 'kaiji',
+      rankName: getRankName(u.coins, u.total_wins),
+      coins: u.coins,
+      totalGames: u.total_games,
+      totalWins: u.total_wins,
+      selfDrawWins: u.self_draw_wins,
+      winRate,
+      selfDrawRate,
+      highestFan: u.highest_fan,
+      highestFanName: u.highest_fan_name || '暂无',
+      createdAt: u.created_at,
+    },
+  });
+});
+
 playerRouter.get('/history', (req: AuthedRequest, res) => {
   const userId = req.auth!.userId;
   const rows = queryAll<{
