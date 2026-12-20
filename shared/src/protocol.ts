@@ -425,6 +425,7 @@ export interface DiceRollEvent {
   dice: [number, number, number];
   isOutOfBowl: boolean;
   ohtsukiSkillTriggered: boolean;
+  greenBoostTriggered?: boolean;
   chargePower: number; // 0..1
   hand: import('./diceEngine').DiceHandResult;
   isReversal?: boolean;
@@ -439,12 +440,20 @@ export interface DicePlayerPublicState {
   isBot: boolean;
   coins: number;
   connected: boolean;
+  ready: boolean;
   bet: number;
   betLocked: boolean;
   attemptsUsed: number;
   finalHand: import('./diceEngine').DiceHandResult | null;
   lastRoundDelta: number;
   lastRoundMult: number;
+}
+
+export interface DiceRollAttemptSummary {
+  dice: [number, number, number];
+  isOutOfBowl: boolean;
+  ohtsukiSkill?: boolean;
+  greenBoost?: boolean;
 }
 
 export interface DiceRoundSettlementRow {
@@ -454,6 +463,7 @@ export interface DiceRoundSettlementRow {
   isDealer: boolean;
   bet: number;
   hand: import('./diceEngine').DiceHandResult | null;
+  rollHistory: DiceRollAttemptSummary[];
   delta: number;
   mult: number;
   coinsAfter: number;
@@ -482,6 +492,10 @@ export interface DiceRoomSnapshot {
   activeRollSeat: number;
   /** Random 5% (18°) danger zone start angle on the circular charge button for the current turn */
   dangerStartDeg: number;
+  /** Random short green lucky arc start angle (non-overlapping with red) */
+  greenStartDeg: number;
+  /** Green lucky arc angular span (7.2° normal, 10.8° for Hyoudou 1.5x passive) */
+  greenSpanDeg: number;
   turnDeadlineAt: number | null;
   players: DicePlayerPublicState[];
   lastRoll: DiceRollEvent | null;

@@ -50,6 +50,7 @@ interface UndergroundDicePageProps {
   onRemoveBot: (botUserId?: string) => void;
   onSetMaxBet: (maxBet: number) => void;
   onStartGame: () => void;
+  onSetReady: (ready: boolean) => void;
   onDealerRespond: (accept: boolean) => void;
   onPlaceBet: (amount: number) => void;
   onRoll: (releaseAngleDeg: number, chargePower: number) => void;
@@ -113,10 +114,49 @@ const CHAR_VFX_THEME: Record<
   },
 };
 
+const MINI_DIE_PIPS: Record<number, [number, number][]> = {
+  1: [[12, 12]],
+  2: [[7, 7], [17, 17]],
+  3: [[7, 7], [12, 12], [17, 17]],
+  4: [[7, 7], [17, 7], [7, 17], [17, 17]],
+  5: [[7, 7], [17, 7], [12, 12], [7, 17], [17, 17]],
+  6: [[7, 6.5], [17, 6.5], [7, 12], [17, 12], [7, 17.5], [17, 17.5]],
+};
+
+/** Crisp mini visual SVG die for settlement screen (never raw digits!) */
+const MiniDieFace: React.FC<{ value: number; emerald?: boolean; foul?: boolean; size?: number }> = ({
+  value,
+  emerald = false,
+  foul = false,
+  size = 20,
+}) => {
+  const pips = MINI_DIE_PIPS[value] || MINI_DIE_PIPS[1];
+  const fill = emerald ? '#a7f3d0' : foul ? '#ffe4e6' : '#fffdf7';
+  const stroke = emerald ? '#059669' : foul ? '#e11d48' : '#334155';
+  const pipColor = emerald ? '#064e3b' : value === 1 || value === 4 ? '#dc2626' : '#0f172a';
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" style={{ flexShrink: 0, display: 'block' }}>
+      <rect x="1.5" y="1.5" width="21" height="21" rx="5" fill={fill} stroke={stroke} strokeWidth="2" />
+      {pips.map(([cx, cy], idx) => (
+        <circle key={idx} cx={cx} cy={cy} r={value === 1 ? 3.2 : 2.15} fill={pipColor} />
+      ))}
+    </svg>
+  );
+};
+
 function useDiceSfx() {
   const ctxRef = useRef<AudioContext | null>(null);
+  useEffect(() => {
+    return () => {
+      if (ctxRef.current) {
+        ctxRef.current.close().catch(() => {});
+        ctxRef.current = null;
+      }
+    };
+  }, []);
+
   const getCtx = useCallback(() => {
-    if (soundEngine.getVolume() <= 0) return null;
+    if (soundEngine.getEffectiveGain() <= 0) return null;
     if (!ctxRef.current) {
       const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AC) ctxRef.current = new AC();
@@ -126,54 +166,49 @@ function useDiceSfx() {
     }
     return ctxRef.current;
   }, []);
+
   return useMemo(() => {
-    const scale = () => Math.max(0, Math.min(1, soundEngine.getVolume() / 100));
     return {
-    clack: (intensity = 0.8) => {
-      const ctx = getCtx();
-      if (!ctx) return;
-      const o = ctx.createOscillator();
-      const g = ctx.createGain();
-      o.type = 'triangle';
-      o.frequency.setValueAtTime(1050 + Math.random() * 480, ctx.currentTime);
-      o.frequency.exponentialRampToValueAtTime(260, ctx.currentTime + 0.045);
-      g.gain.setValueAtTime(Math.max(0.001, Math.min(0.2, intensity * 0.16) * scale()), ctx.currentTime);
-      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.05);
-      o.connect(g);
-      g.connect(ctx.destination);
-      o.start();
-      o.stop(ctx.currentTime + 0.055);
-    },
-    vfxBoom: (high = false) => {
-      const ctx = getCtx();
-      if (!ctx) return;
-      const o = ctx.createOscillator();
-      const g = ctx.createGain();
-      o.type = 'sawtooth';
-      o.frequency.setValueAtTime(high ? 230 : 170, ctx.currentTime);
-      o.frequency.exponentialRampToValueAtTime(high ? 640 : 480, ctx.currentTime + 0.25);
-      g.gain.setValueAtTime(Math.max(0.001, 0.16 * scale()), ctx.currentTime);
-      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.36);
-      o.connect(g);
-      g.connect(ctx.destination);
-      o.start();
-      o.stop(ctx.currentTime + 0.38);
-    },
+      clack: (intensity = 0.8) => {
+        const ctx = getCtx();
+        const gain = soundEngine.getEffectiveGain();
+        if (!ctx || gain <= 0) return;
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(1050 + Math.random() * 480, ctx.currentTime);
+        o.frequency.exponentialRampToValueAtTime(260, ctx.currentTime + 0.045);
+        g.gain.setValueAtTime(Math.max(0.001, Math.min(0.2, intensity * 0.16) * gain), ctx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.05);
+        o.connect(g);
+        g.connect(ctx.destination);
+        o.start();
+        o.stop(ctx.currentTime + 0.055);
+      },
+      vfxBoom: (high = false) => {
+        const ctx = getCtx();
+        const gain = soundEngine.getEffectiveGain();
+        if (!ctx || gain <= 0) return;
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(high ? 230 : 170, ctx.currentTime);
+        o.frequency.exponentialRampToValueAtTime(high ? 640 : 480, ctx.currentTime + 0.25);
+        g.gain.setValueAtTime(Math.max(0.001, 0.16 * gain), ctx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.36);
+        o.connect(g);
+        g.connect(ctx.destination);
+        o.start();
+        o.stop(ctx.currentTime + 0.38);
+      },
     };
   }, [getCtx]);
 }
 
-/** Speak Chinese callout respecting soundEngine global volume & smart ducking */
-function speakDiceChinese(
-  text: string,
-  characterId: CharacterId,
-  opts?: { rate?: number; pitch?: number; interrupt?: boolean }
-) {
-  if (soundEngine.getVolume() <= 0) return;
-  soundEngine.speak(text, characterId, opts?.interrupt ?? true, {
-    rate: opts?.rate,
-    pitch: opts?.pitch,
-  });
+/** Play studio-recorded Chinese voice MP3 (with WebSpeech fallback), respecting volume & ducking */
+function playDiceVoiceClip(clipKey: string, fallbackText: string, characterId: CharacterId) {
+  if (soundEngine.getEffectiveGain() <= 0) return;
+  soundEngine.playDiceVoice(clipKey, fallbackText, characterId);
 }
 
 /** Build SVG arc path for circular charge ring (0° at top 12 o'clock, clockwise) */
@@ -217,6 +252,7 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
   onRemoveBot,
   onSetMaxBet,
   onStartGame,
+  onSetReady,
   onDealerRespond,
   onPlaceBet,
   onRoll,
@@ -340,7 +376,7 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
       if (myPlayer.attemptsUsed === 0) {
         const cid = myPlayer.characterId;
         const tid = window.setTimeout(() => {
-          speakDiceChinese('轮到你掷骰！', cid, { rate: 1.06, pitch: 1.04, interrupt: false });
+          playDiceVoiceClip('dice_your_turn', '轮到你掷骰！', cid);
         }, 480);
         return () => window.clearTimeout(tid);
       }
@@ -374,11 +410,17 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
         ? 'high'
         : 'normal';
 
-      const retrySuffix = h.kind === 'menashi' && ev.attempt < 3 ? `（还剩 ${3 - ev.attempt} 次）` : '';
+      const isRetryable = (h.kind === 'menashi' || h.kind === 'shonben') && ev.attempt < 3;
+      const retryLabel =
+        h.kind === 'shonben' && isRetryable
+          ? `出碗 · 消耗1次（还剩 ${3 - ev.attempt} 次）`
+          : h.kind === 'menashi' && isRetryable
+          ? `${h.label}（还剩 ${3 - ev.attempt} 次）`
+          : h.label;
       setPlaque({
-        stamp: ev.ohtsukiSkillTriggered ? '456 专属' : h.stamp,
-        text: `${h.label}${retrySuffix}`,
-        tier,
+        stamp: ev.ohtsukiSkillTriggered ? '456 专属' : ev.greenBoostTriggered ? '绿区加持' : h.stamp,
+        text: retryLabel,
+        tier: ev.greenBoostTriggered && tier === 'normal' ? 'emerald' : tier,
       });
     };
 
@@ -387,7 +429,7 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
       // 0.0s: Emerald V3 Slash + 3 Huge Emerald 3D Dice spinning wildly & slamming to stop (2.6s)
       sfx.vfxBoom(true);
       const skillCall = getDiceVoiceCallout(ev.hand, { isOhtsukiSkill: true });
-      speakDiceChinese(skillCall.text, 'ohtsuki', { rate: skillCall.rate, pitch: skillCall.pitch });
+      playDiceVoiceClip(skillCall.clipKey, skillCall.text, 'ohtsuki');
 
       vfxAnimRef.current = {
         active: true,
@@ -436,11 +478,14 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
         });
         showRollPlaque();
         const resultCall = getDiceVoiceCallout(ev.hand, { isReversal: ev.isReversal });
-        speakDiceChinese(resultCall.text, 'ohtsuki', { rate: resultCall.rate, pitch: resultCall.pitch });
+        playDiceVoiceClip(resultCall.clipKey, resultCall.text, 'ohtsuki');
       }, 2600);
     } else {
       // === NORMAL / OUT-OF-BOWL 3D PHYSICS TIMELINE ===
       // 0.0s ~ 1.25s: Launch 3D rounded dice into top-down bowl with collisions!
+      if (ev.greenBoostTriggered) {
+        playDiceVoiceClip('dice_green_boost', '精准发力！', ev.characterId);
+      }
       const cx = 181, cy = 181;
       const pwr = 0.75 + ev.chargePower * 0.55;
       bowlDiceRef.current.forEach((d, i) => {
@@ -463,12 +508,12 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
       // 1.70s (1.25s physics + 0.45s STILL PIPS VIEWING BUFFER!): NOW show plaque, voice & V3 VFX!
       schedule(() => {
         showRollPlaque();
-        const isFinalMiss = ev.hand.kind === 'menashi' && ev.attempt >= 3;
+        const isFinalMiss = (ev.hand.kind === 'menashi' || ev.hand.kind === 'shonben') && ev.attempt >= 3;
         const callout = getDiceVoiceCallout(ev.hand, {
           isFinalMiss,
           isReversal: ev.isReversal,
         });
-        speakDiceChinese(callout.text, ev.characterId, { rate: callout.rate, pitch: callout.pitch });
+        playDiceVoiceClip(callout.clipKey, callout.text, ev.characterId);
 
         if (ev.hand.isSpecialVfx) {
           sfx.vfxBoom(ev.hand.kind !== 'hifumi');
@@ -1260,7 +1305,7 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 6px 0', zIndex: 2 }}>
                       <span style={{ fontSize: 9.5, fontWeight: 800, color: p.characterId === 'ohtsuki' ? '#6ee7b7' : '#94a3b8' }}>
-                        {p.characterId === 'ohtsuki' ? '★ 456技能' : `#${slot + 1}`}
+                        {p.characterId === 'ohtsuki' ? '★ 456技能' : p.characterId === 'hyoudou' ? '★ 绿区1.5×' : `#${slot + 1}`}
                       </span>
                       {p.userId === room.hostUserId ? (
                         <span style={{ color: '#facc15', fontSize: 10, fontWeight: 900, display: 'flex', alignItems: 'center', gap: 2 }}>
@@ -1273,7 +1318,21 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
                         >
                           <Trash2 size={10} /> 移
                         </button>
-                      ) : null}
+                      ) : (
+                        <span
+                          style={{
+                            fontSize: 9.5,
+                            fontWeight: 900,
+                            padding: '1px 5px',
+                            borderRadius: 4,
+                            background: p.ready ? 'rgba(16,185,129,0.28)' : 'rgba(148,163,184,0.2)',
+                            border: `1px solid ${p.ready ? '#34d399' : 'rgba(148,163,184,0.4)'}`,
+                            color: p.ready ? '#6ee7b7' : '#cbd5e1',
+                          }}
+                        >
+                          {p.ready ? '已准备' : '未准备'}
+                        </span>
+                      )}
                     </div>
 
                     <div style={{ flex: 1, minHeight: 0, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
@@ -1324,34 +1383,58 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
 
             <div style={{ borderRadius: 10, background: 'rgba(15,23,42,0.82)', border: '1px solid rgba(148,163,184,0.22)', padding: isTablet ? '12px 14px' : '8px 10px', fontSize: isTablet ? 12 : 10.5, color: '#cbd5e1', lineHeight: 1.55 }}>
               <div>• <strong style={{ color: '#fde047' }}>2 轮坐庄制</strong>：可自由跳过不接庄；接庄须连坐 2 轮，仅第 1 轮出 1 点/无目/1-2-3/出碗提前下庄。</div>
-              <div>• <strong style={{ color: '#fda4af' }}>5% 环形出碗区</strong>：按住右下角圆形骰子按钮蓄力，松手踩中红色 5% 危险区即出碗判负！</div>
-              <div>• <strong style={{ color: '#6ee7b7' }}>大槻 456 技能</strong>：装备班长大槻时有 15% 几率发动翡翠 456 特制骰子。</div>
+              <div>• <strong style={{ color: '#fda4af' }}>红区出碗 / 绿区高点</strong>：踩红区出碗消耗 1 次机会（共 3 次）；踩短绿区大幅提升大点数概率（30s 超时自动掷出）。</div>
+              <div>• <strong style={{ color: '#6ee7b7' }}>专属技能</strong>：班长大槻 15% 发动翡翠 456 骰；<strong style={{ color: '#fde047' }}>兵藤和尊</strong> 绿色高点区为他人 1.5 倍！</div>
             </div>
 
-            {isHost ? (
+            {isHost ? (() => {
+              const allOthersReady = room.players.every((pl) => pl.userId === room.hostUserId || pl.isBot || pl.ready);
+              const readyTotal = room.players.filter((pl) => pl.userId === room.hostUserId || pl.isBot || pl.ready).length;
+              const startEnabled = canStart && allOthersReady;
+              return (
+                <button
+                  disabled={!startEnabled}
+                  onClick={() => { soundEngine.unlock(); onStartGame(); }}
+                  style={{
+                    width: '100%',
+                    height: isTablet ? 50 : 42,
+                    borderRadius: 11,
+                    border: '1.5px solid #fef08a',
+                    background: 'linear-gradient(90deg, #991b1b 0%, #e11d48 48%, #f59e0b 100%)',
+                    boxShadow: '0 6px 20px rgba(225,29,72,0.5)',
+                    color: '#fff',
+                    fontSize: isTablet ? 17 : 14.5,
+                    fontWeight: 900,
+                    cursor: startEnabled ? 'pointer' : 'not-allowed',
+                    opacity: startEnabled ? 1 : 0.48,
+                  }}
+                >
+                  {!canStart
+                    ? '请至少添加 1 位 AI 或邀请 1 位好友'
+                    : !allOthersReady
+                    ? `等待全员准备 (${readyTotal}/${room.players.length})`
+                    : `▶ 全员已准备 · 开始牌局（${room.players.length} 人）`}
+                </button>
+              );
+            })() : (
               <button
-                disabled={!canStart}
-                onClick={onStartGame}
+                onClick={() => { soundEngine.unlock(); onSetReady(!myPlayer?.ready); }}
                 style={{
                   width: '100%',
-                  height: isTablet ? 50 : 42,
+                  height: isTablet ? 48 : 40,
                   borderRadius: 11,
-                  border: '1.5px solid #fef08a',
-                  background: 'linear-gradient(90deg, #991b1b 0%, #e11d48 48%, #f59e0b 100%)',
-                  boxShadow: '0 6px 20px rgba(225,29,72,0.5)',
+                  border: myPlayer?.ready ? '1.5px solid #34d399' : '1.5px solid #fef08a',
+                  background: myPlayer?.ready
+                    ? 'linear-gradient(90deg, #065f46, #0f766e)'
+                    : 'linear-gradient(90deg, #991b1b, #e11d48, #f59e0b)',
                   color: '#fff',
-                  fontSize: isTablet ? 17 : 14.5,
+                  fontSize: 14,
                   fontWeight: 900,
-                  cursor: canStart ? 'pointer' : 'not-allowed',
-                  opacity: canStart ? 1 : 0.45,
+                  cursor: 'pointer',
                 }}
               >
-                {canStart ? `▶ 开局开掷（${room.players.length} 人）` : '请至少添加 1 位 AI 或邀请 1 位好友'}
+                {myPlayer?.ready ? '✓ 已准备（点击取消）' : '点击准备'}
               </button>
-            ) : (
-              <div style={{ width: '100%', height: isTablet ? 48 : 40, borderRadius: 11, border: '1px solid rgba(250,204,21,0.35)', background: 'rgba(15,23,42,0.85)', color: '#fde047', fontSize: 13.5, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                等待房主开始牌局...
-              </div>
             )}
           </div>
         </div>
@@ -1525,7 +1608,7 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
 
   const turnSecLeft = room.turnDeadlineAt ? Math.max(0, Math.ceil((room.turnDeadlineAt - nowMs) / 1000)) : null;
   const isMyDealerOffer = room.phase === 'dealer_offer' && myPlayer?.seatIndex === room.dealerOfferSeat;
-  const isMyBetting = room.phase === 'betting' && myPlayer && myPlayer.seatIndex !== room.dealerSeat && !myPlayer.betLocked;
+  const isMyBetting = room.phase === 'betting' && myPlayer && myPlayer.seatIndex !== room.dealerSeat;
   const bowlSize = isTablet ? 276 : 210;
   const btnSize = isTablet ? 114 : 92;
 
@@ -1747,7 +1830,7 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
               );
             })}
             <button
-              onClick={() => onPlaceBet(selectedBet)}
+              onClick={() => { soundEngine.unlock(); onPlaceBet(selectedBet); }}
               style={{
                 padding: isTablet ? '8px 18px' : '6px 14px',
                 borderRadius: 10,
@@ -1760,7 +1843,7 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
                 whiteSpace: 'nowrap',
               }}
             >
-              锁定下注 {turnSecLeft !== null ? `(${turnSecLeft}s)` : ''}
+              {myPlayer?.betLocked ? '✓ 已确认 · 修改' : '确认下注'} {turnSecLeft !== null ? `(${turnSecLeft}s)` : ''}
             </button>
           </div>
         ) : (
@@ -1768,9 +1851,9 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
             {room.phase === 'dealer_offer'
               ? `等待「${room.players[room.dealerOfferSeat]?.nickname}」决定是否坐庄...`
               : room.phase === 'betting'
-              ? `等待其余闲家锁定下注${turnSecLeft !== null ? ` (${turnSecLeft}s)` : ''}...`
+              ? `等待其余闲家确认下注${turnSecLeft !== null ? ` (${turnSecLeft}s)` : ''}...`
               : isMyRollTurn
-              ? `轮到你掷骰（第 ${(myPlayer?.attemptsUsed ?? 0) + 1}/3 次）· 按住右下角圆钮蓄力，避开红区！`
+              ? `轮到你掷骰（第 ${(myPlayer?.attemptsUsed ?? 0) + 1}/3 次）· 瞄准绿区高点，避开红区！`
               : `「${room.players[room.activeRollSeat]?.nickname}」正在掷骰...`}
           </div>
         )}
@@ -1809,6 +1892,16 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
               strokeLinecap="butt"
             />
           )}
+          {/* Short Glowing Emerald Green Lucky Boost Arc (1.5x wider for Hyoudou!) */}
+          {isMyRollTurn && (
+            <path
+              d={describeArc(60, 60, 54, room.greenStartDeg ?? 200, (room.greenStartDeg ?? 200) + (room.greenSpanDeg ?? 7.2))}
+              fill="none"
+              stroke="#10b981"
+              strokeWidth="9"
+              strokeLinecap="butt"
+            />
+          )}
           {/* Live Charge Arc while holding */}
           {charging && chargeDeg > 1 && (
             <path
@@ -1832,11 +1925,36 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
           )}
         </svg>
 
+        {/* Fixed 30s Mahjong-style Roll Countdown Badge above circular button */}
+        {isMyRollTurn && turnSecLeft !== null && (
+          <div
+            style={{
+              position: 'absolute',
+              top: -28,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              padding: '2px 10px',
+              borderRadius: 99,
+              background: turnSecLeft <= 5 ? 'rgba(190,18,60,0.95)' : turnSecLeft <= 10 ? 'rgba(180,83,9,0.95)' : 'rgba(15,23,42,0.92)',
+              border: `1.5px solid ${turnSecLeft <= 5 ? '#fda4af' : '#facc15'}`,
+              color: '#fef08a',
+              fontSize: 12,
+              fontWeight: 900,
+              fontVariantNumeric: 'tabular-nums',
+              whiteSpace: 'nowrap',
+              pointerEvents: 'none',
+            }}
+          >
+            ⏱ {turnSecLeft}s{myPlayer?.characterId === 'hyoudou' ? ' · 绿区×1.5' : ''}
+          </div>
+        )}
+
         {/* Sculpted Metallic Circular Dice Button */}
         <button
           disabled={!isMyRollTurn}
           onPointerDown={(e) => {
             e.preventDefault();
+            soundEngine.unlock();
             startCharge();
           }}
           onPointerUp={(e) => {
@@ -2037,46 +2155,116 @@ export const UndergroundDicePage: React.FC<UndergroundDicePageProps> = ({
                 </button>
               </div>
 
-              <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateRows: `repeat(${room.settlement.rows.length}, 1fr)`, gap: 5 }}>
-                {room.settlement.rows.map((r) => (
-                  <div
-                    key={r.userId}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '0 10px',
-                      borderRadius: 9,
-                      background: r.userId === user.id ? 'rgba(250,204,21,0.14)' : 'rgba(15,23,42,0.82)',
-                      border: r.userId === user.id ? '1px solid rgba(250,204,21,0.6)' : '1px solid rgba(148,163,184,0.2)',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span style={{ fontSize: 12.5, fontWeight: 800, color: '#fff' }}>
-                        {r.isDealer ? '【庄】' : ''}{r.nickname}
-                      </span>
-                      <span style={{ fontSize: 11, color: '#94a3b8' }}>
-                        {r.hand?.label || '未掷'}
-                      </span>
+              <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateRows: `repeat(${room.settlement.rows.length}, 1fr)`, gap: 5, overflow: 'hidden' }}>
+                {room.settlement.rows.map((r) => {
+                  const pl = room.players.find((x) => x.userId === r.userId);
+                  const isReady = pl ? pl.isBot || pl.ready : false;
+                  const attempts = r.rollHistory && r.rollHistory.length > 0
+                    ? r.rollHistory
+                    : r.hand
+                    ? [{ dice: r.hand.dice, isOutOfBowl: r.hand.kind === 'shonben' }]
+                    : [];
+                  const dieSz = room.settlement!.rows.length >= 5 ? (isTablet ? 18 : 15) : (isTablet ? 21 : 17);
+                  return (
+                    <div
+                      key={r.userId}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        padding: '0 10px',
+                        borderRadius: 9,
+                        background: r.userId === user.id ? 'rgba(250,204,21,0.14)' : 'rgba(15,23,42,0.82)',
+                        border: r.userId === user.id ? '1px solid rgba(250,204,21,0.6)' : '1px solid rgba(148,163,184,0.2)',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: '0 1 auto' }}>
+                        <span style={{ fontSize: isTablet ? 12.5 : 11.5, fontWeight: 800, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: isTablet ? 120 : 88 }}>
+                          {r.isDealer ? '【庄】' : ''}{r.nickname}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: 9.5,
+                            fontWeight: 900,
+                            padding: '1px 5px',
+                            borderRadius: 4,
+                            background: isReady ? 'rgba(16,185,129,0.25)' : 'rgba(148,163,184,0.18)',
+                            color: isReady ? '#6ee7b7' : '#94a3b8',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {isReady ? '已准备' : '未准备'}
+                        </span>
+                      </div>
+
+                      {/* Visual Dice History for EVERY roll attempt (NO raw digits!) */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, flex: 1, justifyContent: 'center', overflow: 'hidden' }}>
+                        {attempts.map((att, aIdx) => (
+                          <React.Fragment key={aIdx}>
+                            {aIdx > 0 && <span style={{ color: '#64748b', fontSize: 11, fontWeight: 900 }}>›</span>}
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 2,
+                                padding: '2px 4px',
+                                borderRadius: 5,
+                                background: att.isOutOfBowl ? 'rgba(225,29,72,0.22)' : att.ohtsukiSkill ? 'rgba(16,185,129,0.22)' : 'rgba(2,6,23,0.55)',
+                                border: `1px solid ${att.isOutOfBowl ? 'rgba(244,63,94,0.65)' : att.ohtsukiSkill ? 'rgba(52,211,153,0.65)' : 'rgba(148,163,184,0.25)'}`,
+                              }}
+                              title={att.isOutOfBowl ? '出碗' : att.ohtsukiSkill ? '456骰子' : ''}
+                            >
+                              {att.dice.map((v, dIdx) => (
+                                <MiniDieFace key={dIdx} value={v} emerald={Boolean(att.ohtsukiSkill)} foul={att.isOutOfBowl} size={dieSz} />
+                              ))}
+                            </div>
+                          </React.Fragment>
+                        ))}
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                        <span style={{ fontSize: 10.5, color: '#94a3b8', whiteSpace: 'nowrap' }}>余 {r.coinsAfter.toLocaleString()}</span>
+                        <span style={{ fontSize: isTablet ? 13.5 : 12.5, fontWeight: 900, minWidth: 64, textAlign: 'right', color: r.delta > 0 ? '#fde047' : r.delta < 0 ? '#fb7185' : '#94a3b8' }}>
+                          {r.delta > 0 ? `+${r.delta.toLocaleString()}` : r.delta.toLocaleString()}
+                        </span>
+                      </div>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                      <span style={{ fontSize: 11, color: '#94a3b8' }}>余 {r.coinsAfter.toLocaleString()}</span>
-                      <span style={{ fontSize: 13.5, fontWeight: 900, minWidth: 74, textAlign: 'right', color: r.delta > 0 ? '#fde047' : r.delta < 0 ? '#fb7185' : '#94a3b8' }}>
-                        {r.delta > 0 ? `+${r.delta.toLocaleString()}` : r.delta.toLocaleString()}
-                      </span>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.3fr', gap: 10 }}>
-                <button onClick={onLeaveRoom} style={{ height: isTablet ? 44 : 38, borderRadius: 10, border: '1px solid rgba(52,211,153,0.5)', background: 'rgba(15,36,38,0.9)', color: '#e2e8f0', fontSize: 13.5, fontWeight: 800, cursor: 'pointer' }}>
-                  离开房间
-                </button>
-                <button onClick={onNextRound} style={{ height: isTablet ? 44 : 38, borderRadius: 10, border: '1.5px solid #fef08a', background: 'linear-gradient(90deg, #e11d48, #ea580c, #f59e0b)', color: '#fff', fontSize: 14, fontWeight: 900, cursor: 'pointer' }}>
-                  下一轮（自动继续）
-                </button>
-              </div>
+              {(() => {
+                const readyCount = room.players.filter((pl) => pl.isBot || pl.ready).length;
+                const amReady = Boolean(myPlayer?.ready);
+                return (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.5fr', gap: 10 }}>
+                    <button onClick={onLeaveRoom} style={{ height: isTablet ? 44 : 36, borderRadius: 10, border: '1px solid rgba(52,211,153,0.5)', background: 'rgba(15,36,38,0.9)', color: '#e2e8f0', fontSize: 13.5, fontWeight: 800, cursor: 'pointer' }}>
+                      离开房间
+                    </button>
+                    <button
+                      onClick={() => { soundEngine.unlock(); onSetReady(!amReady); }}
+                      style={{
+                        height: isTablet ? 44 : 36,
+                        borderRadius: 10,
+                        border: amReady ? '1.5px solid #34d399' : '1.5px solid #fef08a',
+                        background: amReady
+                          ? 'linear-gradient(90deg, #065f46, #0f766e)'
+                          : 'linear-gradient(90deg, #e11d48, #ea580c, #f59e0b)',
+                        color: '#fff',
+                        fontSize: 13.5,
+                        fontWeight: 900,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {amReady
+                        ? `✓ 已准备下一局 · 等待其他人 (${readyCount}/${room.players.length})`
+                        : `准备下一局 (${readyCount}/${room.players.length})`}
+                    </button>
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>

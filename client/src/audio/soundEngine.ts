@@ -194,6 +194,10 @@ class SoundEngine {
     return this.volumePct;
   }
 
+  public getEffectiveGain(): number {
+    return this.enabled ? Math.max(0, Math.min(1, this.getEffectiveLinearGain())) : 0;
+  }
+
   public isSmartDucking(): boolean {
     return this.smartDucking;
   }
@@ -702,6 +706,17 @@ class SoundEngine {
   }
 
   /** Play pre-recorded neural Chinese voice for a character's quick-chat phrase */
+  /** Play studio-recorded Underground Dice Chinese voice MP3 (with WebSpeech fallback) */
+  public playDiceVoice(
+    clipKey: string,
+    fallbackText: string,
+    characterId: CharacterId = 'kaiji'
+  ): void {
+    if (!this.enabled || this.volumePct <= 0) return;
+    this.unlock();
+    this.playVoiceClip(clipKey, characterId, fallbackText);
+  }
+
   public playQuickChat(characterId: CharacterId = 'kaiji', phraseIndex?: number, fallbackText?: string): void {
     if (phraseIndex !== undefined && phraseIndex >= 0 && phraseIndex <= 3) {
       this.playVoiceClip(`chat_${characterId}_${phraseIndex}`, characterId, fallbackText);

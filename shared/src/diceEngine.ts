@@ -21,7 +21,34 @@ export interface DiceHandResult {
 
 export const DICE_BET_OPTIONS = [100, 500, 2000, 5000, 20000] as const;
 export const DICE_MAX_BET_CHOICES = [2000, 5000, 20000] as const;
-export const DICE_DANGER_SPAN_DEG = 18; // 5% of 360° circle
+export const DICE_DANGER_SPAN_DEG = 18; // 5% of 360° circle (red out-of-bowl danger arc)
+export const DICE_GREEN_SPAN_DEG_NORMAL = 7.2; // 2% of 360° circle (short green lucky high-roll arc)
+export const DICE_GREEN_SPAN_DEG_HYOUDOU = 10.8; // 3% of 360° circle (Hyoudou passive: 1.5x green arc!)
+
+export function getDiceGreenSpanDeg(characterId: string): number {
+  return characterId === 'hyoudou' ? DICE_GREEN_SPAN_DEG_HYOUDOU : DICE_GREEN_SPAN_DEG_NORMAL;
+}
+
+/** Pick a random green arc start angle with at least 40° clearance from the red danger arc */
+export function pickNonOverlappingGreenStart(dangerStartDeg: number, greenSpanDeg: number): number {
+  const minGap = 40;
+  const usableSpan = 360 - DICE_DANGER_SPAN_DEG - greenSpanDeg - minGap * 2;
+  const offset = minGap + Math.floor(Math.random() * Math.max(1, usableSpan));
+  return Math.floor((dangerStartDeg + DICE_DANGER_SPAN_DEG + offset) % 360);
+}
+
+/** Roll 3 dice; if greenBoost is true, roll two independent sets and take the stronger hand */
+export function rollChinchirorinDice(greenBoost: boolean): [number, number, number] {
+  const randOne = (): [number, number, number] => [
+    1 + Math.floor(Math.random() * 6),
+    1 + Math.floor(Math.random() * 6),
+    1 + Math.floor(Math.random() * 6),
+  ];
+  const a = randOne();
+  if (!greenBoost) return a;
+  const b = randOne();
+  return evaluateChinchirorin(b, false).rank > evaluateChinchirorin(a, false).rank ? b : a;
+}
 
 export function evaluateChinchirorin(
   dice: [number, number, number],
@@ -212,58 +239,61 @@ export function isChargeInDangerZone(
 
 export interface DiceVoiceCallout {
   key: string;
+  clipKey: string;
   text: string;
   rate: number;
   pitch: number;
 }
 
-/** 18 distinct Chinese voice callouts tailored to each hand & emotional tone */
+/** 19+ distinct studio-recorded Chinese voice callouts tailored to each hand & emotional tone */
 export function getDiceVoiceCallout(
   hand: DiceHandResult,
   opts?: { isFinalMiss?: boolean; isOhtsukiSkill?: boolean; isReversal?: boolean }
 ): DiceVoiceCallout {
   if (opts?.isOhtsukiSkill) {
-    return { key: 'ohtsuki_456', text: '嘿嘿，看好了！四五六骰子！', rate: 1.05, pitch: 0.92 };
-  }
-  if (opts?.isReversal) {
-    return { key: 'reversal', text: '漂亮！逆转反杀！', rate: 1.15, pitch: 1.16 };
+    return { key: 'ohtsuki_456', clipKey: 'dice_ohtsuki_456', text: '呵呵，四五六骰子！', rate: 1.05, pitch: 0.92 };
   }
   switch (hand.kind) {
     case 'pinzoro':
-      return { key: 'pinzoro', text: '三连一！五倍绝杀！', rate: 1.14, pitch: 1.18 };
+      return { key: 'pinzoro', clipKey: 'dice_pinzoro', text: '三连一！五倍绝杀！', rate: 1.14, pitch: 1.18 };
     case 'arashi': {
       const map: Record<number, string> = {
-        6: '六豹子！三倍通杀！',
+        6: '六豹子！三倍！',
         5: '五豹子！三倍！',
         4: '四豹子！三倍！',
         3: '三豹子！三倍！',
         2: '二豹子！三倍！',
       };
-      return { key: `arashi_${hand.point}`, text: map[hand.point] || '豹子！三倍！', rate: 1.1, pitch: 1.12 };
+      const pt = hand.point >= 2 && hand.point <= 6 ? hand.point : 6;
+      return { key: `arashi_${pt}`, clipKey: `dice_arashi_${pt}`, text: map[pt] || '豹子！三倍！', rate: 1.1, pitch: 1.12 };
     }
     case 'shigoro':
-      return { key: 'shigoro', text: '四五六！双倍！', rate: 1.1, pitch: 1.1 };
+      return { key: 'shigoro', clipKey: 'dice_shigoro', text: '四五六！两倍！', rate: 1.1, pitch: 1.1 };
     case 'point': {
       const map: Record<number, { text: string; rate: number; pitch: number }> = {
         6: { text: '六点！压顶！', rate: 1.08, pitch: 1.08 },
-        5: { text: '五点，不错！', rate: 1.04, pitch: 1.03 },
-        4: { text: '四点！', rate: 1.02, pitch: 1.0 },
-        3: { text: '三点！', rate: 1.0, pitch: 0.98 },
-        2: { text: '两点，有点悬！', rate: 0.96, pitch: 0.92 },
+        5: { text: '五点！稳了！', rate: 1.04, pitch: 1.03 },
+        4: { text: '四点。', rate: 1.02, pitch: 1.0 },
+        3: { text: '三点。', rate: 1.0, pitch: 0.98 },
+        2: { text: '两点……有点悬。', rate: 0.96, pitch: 0.92 },
         1: { text: '一点……完了！', rate: 0.88, pitch: 0.82 },
       };
-      const entry = map[hand.point] || { text: `${hand.point}点`, rate: 1, pitch: 1 };
-      return { key: `point_${hand.point}`, ...entry };
+      const pt = hand.point >= 1 && hand.point <= 6 ? hand.point : 4;
+      const entry = map[pt] || { text: `${pt}点`, rate: 1, pitch: 1 };
+      return { key: `point_${pt}`, clipKey: `dice_point_${pt}`, ...entry };
     }
     case 'shonben':
-      return { key: 'shonben', text: '哎呀，出碗了！直接判负！', rate: 1.04, pitch: 0.88 };
+      if (opts?.isFinalMiss) {
+        return { key: 'shonben_final', clipKey: 'dice_shonben_final', text: '出碗了！犯规判负！', rate: 1.02, pitch: 0.86 };
+      }
+      return { key: 'shonben_retry', clipKey: 'dice_shonben_retry', text: '出碗了！不算，重扔！', rate: 1.1, pitch: 1.02 };
     case 'hifumi':
-      return { key: 'hifumi', text: '一二三！惨赔两倍！', rate: 1.08, pitch: 0.84 };
+      return { key: 'hifumi', clipKey: 'dice_hifumi', text: '一二三！惨赔两倍！', rate: 1.08, pitch: 0.84 };
     case 'menashi':
     default:
       if (opts?.isFinalMiss) {
-        return { key: 'menashi_final', text: '三次没点，直接判负！', rate: 0.92, pitch: 0.82 };
+        return { key: 'menashi_final', clipKey: 'dice_menashi_final', text: '没点，判负！', rate: 0.92, pitch: 0.82 };
       }
-      return { key: 'menashi_retry', text: '没点！再来！', rate: 1.12, pitch: 1.02 };
+      return { key: 'menashi_retry', clipKey: 'dice_menashi_retry', text: '没点，重扔！', rate: 1.12, pitch: 1.02 };
   }
 }

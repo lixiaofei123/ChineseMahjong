@@ -94,10 +94,22 @@ interface RemoteVisualState {
 
 function useBraveSfx() {
   const ctxRef = useRef<AudioContext | null>(null);
+  const timersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    return () => {
+      timersRef.current.forEach((id) => window.clearTimeout(id));
+      timersRef.current = [];
+      if (ctxRef.current) {
+        ctxRef.current.close().catch(() => {});
+        ctxRef.current = null;
+      }
+    };
+  }, []);
 
   const getCtx = useCallback(() => {
-    const vol = soundEngine.getVolume();
-    if (vol <= 0) return null;
+    const gain = soundEngine.getEffectiveGain();
+    if (gain <= 0) return null;
     if (!ctxRef.current) {
       const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AC) ctxRef.current = new AC();
@@ -108,17 +120,16 @@ function useBraveSfx() {
     return ctxRef.current;
   }, []);
 
-  const scale = () => Math.max(0, Math.min(1, soundEngine.getVolume() / 100));
-
   const playTone = useCallback((freq: number, dur: number, type: OscillatorType, vol: number, slideTo?: number) => {
     const ctx = getCtx();
-    if (!ctx) return;
+    const gain = soundEngine.getEffectiveGain();
+    if (!ctx || gain <= 0) return;
     const o = ctx.createOscillator();
     const g = ctx.createGain();
     o.type = type;
     o.frequency.setValueAtTime(freq, ctx.currentTime);
     if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, ctx.currentTime + dur);
-    g.gain.setValueAtTime(Math.max(0.001, vol * scale()), ctx.currentTime);
+    g.gain.setValueAtTime(Math.max(0.001, vol * gain), ctx.currentTime);
     g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
     o.connect(g);
     g.connect(ctx.destination);
@@ -128,7 +139,8 @@ function useBraveSfx() {
 
   const playNoise = useCallback((dur: number, vol: number, filterFreq: number) => {
     const ctx = getCtx();
-    if (!ctx) return;
+    const gain = soundEngine.getEffectiveGain();
+    if (!ctx || gain <= 0) return;
     const bufSize = Math.floor(ctx.sampleRate * dur);
     const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
     const data = buf.getChannelData(0);
@@ -139,7 +151,7 @@ function useBraveSfx() {
     flt.type = 'bandpass';
     flt.frequency.value = filterFreq;
     const g = ctx.createGain();
-    g.gain.setValueAtTime(Math.max(0.001, vol * scale()), ctx.currentTime);
+    g.gain.setValueAtTime(Math.max(0.001, vol * gain), ctx.currentTime);
     g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
     src.connect(flt);
     flt.connect(g);
@@ -147,7 +159,7 @@ function useBraveSfx() {
     src.start();
   }, [getCtx]);
 
-  return {
+  return useMemo(() => ({
     step: () => {
       playTone(155, 0.11, 'triangle', 0.22, 90);
       playTone(540, 0.09, 'sine', 0.1, 740);
@@ -163,13 +175,14 @@ function useBraveSfx() {
     },
     win: () => {
       [523, 659, 784, 1046].forEach((f, i) => {
-        window.setTimeout(() => playTone(f, 0.25, 'triangle', 0.18), i * 90);
+        const tid = window.setTimeout(() => playTone(f, 0.25, 'triangle', 0.18), i * 90);
+        timersRef.current.push(tid);
       });
     },
     tick: (urgent = false) => {
       playTone(urgent ? 980 : 740, 0.08, 'square', urgent ? 0.14 : 0.08);
     },
-  };
+  }), [playTone, playNoise]);
 }
 
 const POSES = ['stand', 'walk_a', 'walk_b', 'cry', 'wind', 'shock', 'fall', 'win'] as const;
@@ -1766,8 +1779,7 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
               onClick={(e) => e.stopPropagation()}
               style={{
                 width: 'min(440px, 94vw)',
-                maxHeight: '80vh',
-                overflowY: 'auto',
+                overflow: 'hidden',
                 background: 'linear-gradient(165deg, #111827, #090d16)',
                 border: '1.5px solid rgba(250,204,21,0.6)',
                 borderRadius: 14,
@@ -1790,6 +1802,7 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
               ) : (
                 friends
                   .filter((f) => f.status !== 'offline')
+                  .slice(0, 5)
                   .map((f) => {
                     const alreadyIn = room.players.some((p) => p.userId === f.userId);
                     const sent = invitedIds.includes(f.userId);
@@ -2045,8 +2058,8 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
         <div
           style={{
             position: 'absolute',
-            top: isTablet ? 78 : 60,
-            right: isTablet ? 24 : 14,
+            top: isTablet ? 78 : 58,
+            left: isTablet ? 24 : 14,
             zIndex: 12,
             display: 'flex',
             flexDirection: 'column',
@@ -2159,9 +2172,9 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
                 left: '50%',
                 transform: 'translateX(-50%)',
                 zIndex: 9,
-                padding: isCritical
-                  ? isTablet ? '8px 26px' : '6px 20px'
-                  : isTablet ? '6px 20px' : '5px 16px',
+                padding: isTablet ? '6px 22px' : '5px 16px',
+                minWidth: isTablet ? 270 : 216,
+                justifyContent: 'center',
                 borderRadius: 14,
                 background: isCritical
                   ? 'linear-gradient(90deg, rgba(136,19,55,0.96), rgba(225,29,72,0.98), rgba(136,19,55,0.96))'
@@ -2194,7 +2207,7 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
               </span>
               <span
                 style={{
-                  fontSize: isCritical ? (isTablet ? 28 : 22) : isUrgent ? (isTablet ? 22 : 18) : (isTablet ? 18 : 15),
+                  fontSize: isTablet ? 22 : 18,
                   fontWeight: 900,
                   fontVariantNumeric: 'tabular-nums',
                   color: isCritical ? '#ffffff' : isUrgent ? '#fef08a' : '#facc15',
@@ -2206,12 +2219,12 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
             </div>
             <style>{`
               @keyframes braveCountdownUrgent {
-                from { transform: translateX(-50%) scale(1); }
-                to { transform: translateX(-50%) scale(1.05); }
+                from { opacity: 0.92; }
+                to { opacity: 1; }
               }
               @keyframes braveCountdownCritical {
-                from { transform: translateX(-50%) scale(1); }
-                to { transform: translateX(-50%) scale(1.13); }
+                from { opacity: 0.88; box-shadow: 0 0 18px rgba(244,63,94,0.75); }
+                to { opacity: 1; box-shadow: 0 0 36px rgba(244,63,94,1); }
               }
               @keyframes braveUrgentEdge {
                 from { opacity: 0.45; }
@@ -2242,7 +2255,7 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
         <div
           style={{
             position: 'absolute',
-            top: countdownLeftSec !== null ? (isTablet ? 142 : 114) : (isTablet ? 86 : 68),
+            top: isTablet ? 136 : 108,
             left: '50%',
             transform: 'translateX(-50%)',
             zIndex: 7,
@@ -2550,7 +2563,7 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
                 {renderAudioOnlyVoiceBar()}
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: isTablet ? 260 : 168, overflowY: 'auto' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: sortedRanking.length > 3 ? 'repeat(2, 1fr)' : '1fr', gap: 6, overflow: 'hidden' }}>
                 {sortedRanking.map((p, idx) => {
                   const statusLabel =
                     p.status === 'finished'

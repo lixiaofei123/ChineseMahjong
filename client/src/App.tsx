@@ -838,6 +838,7 @@ export const App: React.FC = () => {
           onRemoveBot={(botUserId?: string) => gameSocket.send('dice:remove_bot', { botUserId })}
           onSetMaxBet={(maxBet: number) => gameSocket.send('dice:set_max_bet', { maxBet })}
           onStartGame={() => gameSocket.send('dice:start')}
+          onSetReady={(ready: boolean) => gameSocket.send('dice:set_ready', { ready })}
           onDealerRespond={(accept: boolean) => gameSocket.send('dice:dealer_respond', { accept })}
           onPlaceBet={(amount: number) => gameSocket.send('dice:place_bet', { amount })}
           onRoll={(releaseAngleDeg: number, chargePower: number) =>

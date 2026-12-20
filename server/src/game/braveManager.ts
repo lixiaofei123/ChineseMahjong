@@ -41,6 +41,7 @@ interface BravePlayerInternal {
   windCleared: number;
   remainingWindSteps: number[];
   segmentStartedAt: number;
+  lastWindIdleAt: number;
   finishRank: number | null;
   finishTimeMs: number | null;
   payout: number;
@@ -88,6 +89,7 @@ export class BraveRoom {
       windCleared: 0,
       remainingWindSteps: [],
       segmentStartedAt: 0,
+      lastWindIdleAt: 0,
       finishRank: null,
       finishTimeMs: null,
       payout: 0,
@@ -185,6 +187,7 @@ export class BraveRoom {
       windCleared: 0,
       remainingWindSteps: [],
       segmentStartedAt: 0,
+      lastWindIdleAt: 0,
       finishRank: null,
       finishTimeMs: null,
       payout: 0,
@@ -219,7 +222,7 @@ export class BraveRoom {
 
     // Deduct entry fee from every player in room
     for (const p of this.players) {
-      runSql('UPDATE users SET coins = coins - ? WHERE id = ?', [tierSpec.fee, p.userId], false);
+      runSql('UPDATE users SET coins = MAX(0, coins - ?) WHERE id = ? AND coins >= ?', [tierSpec.fee, p.userId, tierSpec.fee], false);
       p.coins -= tierSpec.fee;
     }
     saveDb();
@@ -246,6 +249,7 @@ export class BraveRoom {
       p.windCleared = 0;
       p.remainingWindSteps = [...windSteps];
       p.segmentStartedAt = now;
+      p.lastWindIdleAt = 0;
       p.finishRank = null;
       p.finishTimeMs = null;
       p.payout = 0;
@@ -260,6 +264,9 @@ export class BraveRoom {
   public returnToWaiting(userId: string): { ok: true } | { ok: false; error: string } {
     if (!this.getPlayer(userId)) return { ok: false, error: '你不在该房间内' };
     if (this.status === 'playing') return { ok: false, error: '当前对局尚未结束' };
+    if (this.players.length > 1 && this.hostUserId !== userId) {
+      return { ok: false, error: '仅房主可开启下一局准备' };
+    }
     this.clearTimers();
     this.status = 'waiting';
     this.seed = 0;
@@ -275,6 +282,8 @@ export class BraveRoom {
       p.windHits = 0;
       p.windIdle = 0;
       p.windCleared = 0;
+      p.remainingWindSteps = [];
+      p.lastWindIdleAt = 0;
       p.finishRank = null;
       p.finishTimeMs = null;
       p.payout = 0;
@@ -416,6 +425,13 @@ export class BraveRoom {
     const p = this.getPlayer(userId);
     if (!p || p.status !== 'wind') return;
     const now = Date.now();
+    const cfg = getBraveStepConfig(this.seed, this.tier, p.step, true, p.windHits);
+    const minSweepIntervalMs = Math.max(450, Math.floor((1 / Math.max(0.2, cfg.speed)) * 480));
+    const refTime = Math.max(p.segmentStartedAt, p.lastWindIdleAt);
+    if (now < refTime + minSweepIntervalMs) {
+      return; // ignore premature or spammed wind_idle events
+    }
+    p.lastWindIdleAt = now;
     p.windIdle += 1;
     if (p.windIdle >= 3) {
       p.status = 'fallen';

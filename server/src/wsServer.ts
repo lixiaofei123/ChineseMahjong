@@ -1033,6 +1033,10 @@ export class GameWsServer {
           this.sendRaw(conn.ws, 'error', { message: '你当前不在勇敢者之路房间中' });
           break;
         }
+        if (br.status !== 'waiting') {
+          this.sendRaw(conn.ws, 'error', { message: '房间已开始挑战，无法继续邀请好友' });
+          break;
+        }
         const targetId = String(payload.targetUserId || '');
         if (!targetId || !areFriends(profile.id, targetId)) {
           this.sendRaw(conn.ws, 'error', { message: '只能邀请好友加入房间' });
@@ -1130,6 +1134,13 @@ export class GameWsServer {
         if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
         break;
       }
+      case 'dice:set_ready': {
+        const dr = this.diceManager.getRoomForUser(userId);
+        if (!dr) return;
+        const res = dr.setReady(userId, Boolean(payload.ready));
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
       case 'dice:next_round': {
         const dr = this.diceManager.getRoomForUser(userId);
         if (!dr) return;
@@ -1145,6 +1156,10 @@ export class GameWsServer {
         const dr = this.diceManager.getRoomForUser(userId);
         if (!dr) {
           this.sendRaw(conn.ws, 'error', { message: '你当前不在地下骰子房间中' });
+          break;
+        }
+        if (dr.phase !== 'waiting') {
+          this.sendRaw(conn.ws, 'error', { message: '房间已开始对局，无法继续邀请好友' });
           break;
         }
         const targetId = String(payload.targetUserId || '');

@@ -8,13 +8,17 @@ import {
   DiceMatchReplayData,
   DicePhase,
   DicePlayerPublicState,
+  DiceRollAttemptSummary,
   DiceRollEvent,
   DiceRoomSnapshot,
   DiceRoundSettlement,
   DiceRoundSettlementRow,
   VoiceSessionState,
   evaluateChinchirorin,
+  getDiceGreenSpanDeg,
   isChargeInDangerZone,
+  pickNonOverlappingGreenStart,
+  rollChinchirorinDice,
   settlePlayerVsDealer,
   shouldDealerEndAfterRound1,
 } from '@guobiao/shared';
@@ -39,10 +43,12 @@ interface DicePlayerInternal {
   isBot: boolean;
   coins: number;
   connected: boolean;
+  ready: boolean;
   bet: number;
   betLocked: boolean;
   attemptsUsed: number;
   finalHand: DiceHandResult | null;
+  rollHistory: DiceRollAttemptSummary[];
   lastRoundDelta: number;
   lastRoundMult: number;
 }
@@ -64,6 +70,8 @@ export class DiceRoom {
   public dealerOfferSkippedCount = 0;
   public activeRollSeat = 0;
   public dangerStartDeg = 60;
+  public greenStartDeg = 200;
+  public greenSpanDeg = 7.2;
   public turnDeadlineAt: number | null = null;
   public players: DicePlayerInternal[] = [];
   public lastRoll: DiceRollEvent | null = null;
@@ -91,10 +99,12 @@ export class DiceRoom {
       isBot: false,
       coins: host.coins,
       connected: true,
+      ready: true,
       bet: 0,
       betLocked: false,
       attemptsUsed: 0,
       finalHand: null,
+      rollHistory: [],
       lastRoundDelta: 0,
       lastRoundMult: 0,
     });
@@ -185,10 +195,12 @@ export class DiceRoom {
       isBot: false,
       coins: info.coins,
       connected: true,
+      ready: false,
       bet: 0,
       betLocked: false,
       attemptsUsed: 0,
       finalHand: null,
+      rollHistory: [],
       lastRoundDelta: 0,
       lastRoundMult: 0,
     });
@@ -215,10 +227,12 @@ export class DiceRoom {
       isBot: true,
       coins: 30000,
       connected: true,
+      ready: true,
       bet: 0,
       betLocked: false,
       attemptsUsed: 0,
       finalHand: null,
+      rollHistory: [],
       lastRoundDelta: 0,
       lastRoundMult: 0,
     });
@@ -254,10 +268,40 @@ export class DiceRoom {
   }
 
   // ==================== GAME FLOW STATE MACHINE ====================
+  public setReady(userId: string, ready: boolean): { ok: true } | { ok: false; error: string } {
+    const p = this.getPlayer(userId);
+    if (!p) return { ok: false, error: '你不在房间内' };
+    if (this.phase !== 'waiting' && this.phase !== 'round_settlement') {
+      return { ok: false, error: '当前阶段无需准备' };
+    }
+    p.ready = Boolean(ready);
+    this.syncAll();
+
+    if (this.phase === 'round_settlement') {
+      this.checkAllReadyNextRound();
+    }
+    return { ok: true };
+  }
+
+  private checkAllReadyNextRound(): void {
+    if (this.phase !== 'round_settlement' || this.players.length < 2) return;
+    const allReady = this.players.every((pl) => pl.isBot || pl.ready);
+    if (!allReady) return;
+    const dealer = this.players[this.dealerSeat];
+    const dealerHand = this.settlement?.dealerHand;
+    const earlyEnd = Boolean(dealerHand && this.dealerRoundCount === 1 && shouldDealerEndAfterRound1(dealerHand));
+    const dealerStays = Boolean(dealer && this.dealerRoundCount === 1 && !earlyEnd && dealer.coins >= MIN_BET);
+    this.proceedNextRound(dealerStays);
+  }
+
   public startGame(userId: string): { ok: true } | { ok: false; error: string } {
     if (this.hostUserId !== userId) return { ok: false, error: '只有房主可以开始游戏' };
     if (this.phase !== 'waiting') return { ok: false, error: '游戏已经开始' };
     if (this.players.length < 2) return { ok: false, error: '至少需要 2 名玩家（可添加 AI 凑桌）' };
+    const unready = this.players.filter((pl) => pl.userId !== this.hostUserId && !pl.isBot && !pl.ready);
+    if (unready.length > 0) {
+      return { ok: false, error: `还有 ${unready.length} 位玩家未准备，需全员准备后才能开局` };
+    }
 
     for (const p of this.players) {
       if (!p.isBot) {
@@ -349,7 +393,7 @@ export class DiceRoom {
     this.lastRoll = null;
     this.roundRolls = [];
     this.animLocked = false;
-    this.turnDeadlineAt = Date.now() + 15000;
+    this.turnDeadlineAt = Date.now() + 20000;
 
     for (const p of this.players) {
       if (!p.isBot) {
@@ -358,6 +402,7 @@ export class DiceRoom {
       }
       p.attemptsUsed = 0;
       p.finalHand = null;
+      p.rollHistory = [];
       p.lastRoundDelta = 0;
       p.lastRoundMult = 0;
       if (p.seatIndex === this.dealerSeat) {
@@ -395,7 +440,7 @@ export class DiceRoom {
         }
       }
       this.transitionToDealerRoll();
-    }, 15200);
+    }, 20200);
   }
 
   public placeBet(userId: string, amount: number): { ok: true } | { ok: false; error: string } {
@@ -403,7 +448,6 @@ export class DiceRoom {
     const p = this.getPlayer(userId);
     if (!p) return { ok: false, error: '你不在房间内' };
     if (p.seatIndex === this.dealerSeat) return { ok: false, error: '庄家无需下注' };
-    if (p.betLocked) return { ok: false, error: '你已锁定本轮下注' };
 
     const clean = Math.floor(Number(amount));
     if (!Number.isFinite(clean) || clean < MIN_BET || clean > this.maxBet) {
@@ -436,30 +480,37 @@ export class DiceRoom {
   private prepareNextRollTurn(): void {
     this.clearAllTimers();
     this.animLocked = false;
-    this.dangerStartDeg = Math.floor(Math.random() * 360);
-    this.turnDeadlineAt = Date.now() + 15000;
-    this.syncAll();
-
     const roller = this.players[this.activeRollSeat];
     if (!roller) return;
+
+    this.dangerStartDeg = Math.floor(Math.random() * 360);
+    this.greenSpanDeg = getDiceGreenSpanDeg(roller.characterId);
+    this.greenStartDeg = pickNonOverlappingGreenStart(this.dangerStartDeg, this.greenSpanDeg);
+    this.turnDeadlineAt = Date.now() + 30000; // 30s Mahjong-style countdown
+    this.syncAll();
 
     if (roller.isBot || !roller.connected) {
       const delay = 650 + Math.floor(Math.random() * 550);
       const t = setTimeout(() => {
-        // AI has ~3% natural chance of hitting the 5% danger zone
-        const aiFoul = Math.random() < 0.03;
-        const angle = aiFoul
-          ? (this.dangerStartDeg + DICE_DANGER_SPAN_DEG * 0.5) % 360
-          : (this.dangerStartDeg + 60 + Math.random() * 240) % 360;
+        const r = Math.random();
+        const aiGreenChance = roller.characterId === 'hyoudou' ? 0.14 : 0.08;
+        let angle: number;
+        if (r < 0.03) {
+          angle = (this.dangerStartDeg + DICE_DANGER_SPAN_DEG * 0.5) % 360;
+        } else if (r < 0.03 + aiGreenChance) {
+          angle = (this.greenStartDeg + this.greenSpanDeg * 0.5) % 360;
+        } else {
+          angle = (this.dangerStartDeg + DICE_DANGER_SPAN_DEG + 15) % 360;
+        }
         this.performRoll(roller.userId, angle, 0.55 + Math.random() * 0.35);
       }, delay);
       this.botTimers.push(t);
     } else {
-      // 15s timeout -> auto safe roll
+      // 30s timeout -> auto safe normal roll
       this.turnTimer = setTimeout(() => {
-        const safeAngle = (this.dangerStartDeg + 180) % 360;
+        const safeAngle = (this.dangerStartDeg + DICE_DANGER_SPAN_DEG + 15) % 360;
         this.performRoll(roller.userId, safeAngle, 0.65);
-      }, 15200);
+      }, 30200);
     }
   }
 
@@ -481,8 +532,10 @@ export class DiceRoom {
     this.turnDeadlineAt = null;
     roller.attemptsUsed += 1;
 
-    const cleanAngle = Number.isFinite(releaseAngleDeg) ? releaseAngleDeg : (this.dangerStartDeg + 180) % 360;
+    const cleanAngle = Number.isFinite(releaseAngleDeg) ? releaseAngleDeg : (this.dangerStartDeg + DICE_DANGER_SPAN_DEG + 15) % 360;
     const isOutOfBowl = isChargeInDangerZone(cleanAngle, this.dangerStartDeg, DICE_DANGER_SPAN_DEG);
+    const greenBoostTriggered =
+      !isOutOfBowl && isChargeInDangerZone(cleanAngle, this.greenStartDeg, this.greenSpanDeg);
 
     // Foreman Ohtsuki exclusive passive: 15% chance to trigger 456 Dice when NOT out of bowl!
     const ohtsukiSkillTriggered =
@@ -494,14 +547,18 @@ export class DiceRoom {
           4 + Math.floor(Math.random() * 3),
           4 + Math.floor(Math.random() * 3),
         ]
-      : [
-          1 + Math.floor(Math.random() * 6),
-          1 + Math.floor(Math.random() * 6),
-          1 + Math.floor(Math.random() * 6),
-        ];
+      : rollChinchirorinDice(greenBoostTriggered);
 
     const hand = evaluateChinchirorin(dice, isOutOfBowl);
     const isDealer = roller.seatIndex === this.dealerSeat;
+
+    // Record every single roll attempt for visual dice display on settlement screen
+    roller.rollHistory.push({
+      dice,
+      isOutOfBowl,
+      ohtsukiSkill: ohtsukiSkillTriggered || undefined,
+      greenBoost: greenBoostTriggered || undefined,
+    });
 
     // Detect dramatic player reversal over a strong dealer hand!
     let isReversal = false;
@@ -523,6 +580,7 @@ export class DiceRoom {
       dice,
       isOutOfBowl,
       ohtsukiSkillTriggered,
+      greenBoostTriggered,
       chargePower: Math.max(0.25, Math.min(1, Number(chargePower) || 0.7)),
       hand,
       isReversal,
@@ -532,7 +590,8 @@ export class DiceRoom {
     this.lastRoll = rollEvent;
     this.roundRolls.push(rollEvent);
 
-    const turnDone = isOutOfBowl || hand.kind !== 'menashi' || roller.attemptsUsed >= 3;
+    // Out-of-bowl (shonben) consumes 1 attempt just like menashi; only attempt 3 locks final loss!
+    const turnDone = (hand.kind !== 'menashi' && hand.kind !== 'shonben') || roller.attemptsUsed >= 3;
     if (turnDone) {
       roller.finalHand = hand;
     }
@@ -697,6 +756,7 @@ export class DiceRoom {
         isDealer: isD,
         bet: p.bet,
         hand: p.finalHand,
+        rollHistory: [...p.rollHistory],
         delta: d,
         mult: m,
         coinsAfter: p.coins,
@@ -766,22 +826,16 @@ export class DiceRoom {
       saveDb();
     }
 
-    this.syncAll();
+    // All human players must click Ready before starting the next round (bots auto-ready)
+    for (const p of this.players) {
+      p.ready = p.isBot;
+    }
 
-    // Auto-advance to next round after 4.5s (can also be accelerated by clicking "下一轮")
-    this.stepTimer = setTimeout(() => {
-      this.proceedNextRound(dealerStaysForRound2);
-    }, 4500);
+    this.syncAll();
   }
 
   public requestNextRound(userId: string): void {
-    if (this.phase !== 'round_settlement') return;
-    if (!this.getPlayer(userId)) return;
-    const dealer = this.players[this.dealerSeat];
-    const dealerHand = this.settlement?.dealerHand;
-    const earlyEnd = Boolean(dealerHand && this.dealerRoundCount === 1 && shouldDealerEndAfterRound1(dealerHand));
-    const dealerStays = Boolean(dealer && this.dealerRoundCount === 1 && !earlyEnd && dealer.coins >= MIN_BET);
-    this.proceedNextRound(dealerStays);
+    this.setReady(userId, true);
   }
 
   private proceedNextRound(dealerStaysForRound2: boolean): void {
@@ -922,6 +976,12 @@ export class DiceRoom {
       }
     }
 
+    if (this.phase === 'round_settlement') {
+      this.syncAll();
+      this.checkAllReadyNextRound();
+      return false;
+    }
+
     this.syncAll();
     return false;
   }
@@ -946,6 +1006,8 @@ export class DiceRoom {
       dealerOfferSeat: this.dealerOfferSeat,
       activeRollSeat: this.activeRollSeat,
       dangerStartDeg: this.dangerStartDeg,
+      greenStartDeg: this.greenStartDeg,
+      greenSpanDeg: this.greenSpanDeg,
       turnDeadlineAt: this.turnDeadlineAt,
       players: this.players.map((p) => ({
         seatIndex: p.seatIndex,
@@ -955,6 +1017,7 @@ export class DiceRoom {
         isBot: p.isBot,
         coins: p.coins,
         connected: p.connected,
+        ready: p.ready,
         bet: p.bet,
         betLocked: p.betLocked,
         attemptsUsed: p.attemptsUsed,
