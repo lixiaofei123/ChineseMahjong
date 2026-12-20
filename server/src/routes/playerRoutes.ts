@@ -189,7 +189,15 @@ playerRouter.get('/replay/:matchId', (req: AuthedRequest, res) => {
   res.json({ replay });
 });
 
-playerRouter.get('/leaderboard', (_req, res) => {
+playerRouter.get('/leaderboard', (req, res) => {
+  const sortRaw = String(req.query.sort || 'winRate');
+  const orderBy =
+    sortRaw === 'totalGames'
+      ? 'total_games DESC, total_wins DESC, highest_fan DESC'
+      : sortRaw === 'highestFan'
+      ? 'highest_fan DESC, total_wins DESC, total_games DESC'
+      : 'CASE WHEN total_games > 0 THEN CAST(total_wins AS REAL) / total_games ELSE -1 END DESC, total_wins DESC, total_games DESC';
+
   const rows = queryAll<{
     id: string;
     nickname: string;
@@ -197,16 +205,18 @@ playerRouter.get('/leaderboard', (_req, res) => {
     total_games: number;
     total_wins: number;
     highest_fan: number;
+    highest_fan_name: string | null;
     equipped_character: CharacterId;
   }>(
-    `SELECT id, nickname, coins, total_games, total_wins, highest_fan, equipped_character
+    `SELECT id, nickname, coins, total_games, total_wins, highest_fan, highest_fan_name, equipped_character
      FROM users
      WHERE banned = 0 AND role = 'player'
-     ORDER BY coins DESC, total_wins DESC
+     ORDER BY ${orderBy}
      LIMIT 50`
   );
 
   res.json({
+    sort: sortRaw === 'totalGames' || sortRaw === 'highestFan' ? sortRaw : 'winRate',
     leaderboard: rows.map((r, idx) => ({
       rank: idx + 1,
       userId: r.id,
@@ -216,6 +226,7 @@ playerRouter.get('/leaderboard', (_req, res) => {
       totalWins: r.total_wins,
       winRate: r.total_games > 0 ? Number(((r.total_wins / r.total_games) * 100).toFixed(1)) : 0,
       highestFan: r.highest_fan,
+      highestFanName: r.highest_fan_name || '',
       characterId: r.equipped_character,
       rankName: getRankName(r.coins, r.total_wins),
     })),
