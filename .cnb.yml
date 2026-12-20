@@ -1,3 +1,31 @@
+# 云原生开发「仅预览模式」：点击「开始游玩」按钮后直接启动服务并打开预览页，跳过 WebIDE
+# 文档：https://docs.cnb.cool/zh/workspaces/only-preview.md
+.vscodePreview: &vscodePreview
+  docker:
+    # 复用仓库 Dockerfile 构建环境，启动方式同镜像的 CMD
+    build:
+      dockerfile: Dockerfile
+      by:
+        - package.json
+        - package-lock.json
+        - tsconfig.base.json
+        - shared
+        - server
+        - client
+        - admin
+  services:
+    - name: vscode
+      options:
+        onlyPreview: true
+        # 仅预览模式要求业务监听 8686（Dockerfile 默认 3000）；
+        # daemon 默认 false，需后台起服务、确认就绪后脚本自行退出
+        launch: >-
+          PORT=8686 nohup node /app/server/dist/index.js > /tmp/mahjong.log 2>&1 &
+          for i in $(seq 1 60); do wget -qO- http://127.0.0.1:8686/api/health > /dev/null 2>&1 && exit 0; sleep 1; done;
+          cat /tmp/mahjong.log; exit 1
+        # 离线保活时间，玩的时候别被回收
+        keepAliveTimeout: 30m
+
 main:
   push:
     - name: release
@@ -25,8 +53,12 @@ main:
               sudo docker rm majiang || true
               sudo docker run -d --restart always --name majiang -v /var/lib/chinese-mahjong:/app/data -e TZ=Asia/Shanghai -e "PORT=3000" -e "DATA_DIR=/app/data" -e "VIRTUAL_HOST=majiang.lixf.ink" -e "VIRTUAL_PORT=3000" -e "LETSENCRYPT_HOST=majiang.lixf.ink" --network mynetwork ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:${CNB_BRANCH}
               sudo docker ps
+  vscode:
+    - <<: *vscodePreview
 
 "$":
+  vscode:
+    - <<: *vscodePreview
   tag_push:
     - name: release
       services:

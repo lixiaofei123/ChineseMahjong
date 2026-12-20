@@ -1,0 +1,5 @@
+workspace:
+  launch:
+    button:
+      name: 开始游玩
+      description: 一键启动雀庄，直接进入游戏预览
