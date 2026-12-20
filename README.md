@@ -172,21 +172,9 @@ PORT=3000 DATA_DIR=./data JWT_SECRET=your-strong-random-secret npm start
 
 项目内置优化后的多阶段 `Dockerfile`（基于 `node:18-alpine`，`BUILDPLATFORM` 原生单次编译并裁剪 `devDependencies`，支持 `linux/amd64` 与 `linux/arm64` 双架构），SQLite 数据库持久化在容器内 `/app/data`。
 
-### 方式一：使用 Docker Compose（推荐）
-1. 编辑 `docker-compose.yml`，修改 `JWT_SECRET` 为自定义强随机字符串。
-2. 构建并后台启动：
-   ```bash
-   docker compose up -d --build
-   ```
-3. 查看状态与日志：
-   ```bash
-   docker compose ps
-   docker compose logs -f
-   ```
-
-### 方式二：原生 Docker 命令
+### 方式一：使用预构建镜像直接启动（推荐）
 ```bash
-docker build -t guobiao-mahjong:latest .
+docker pull docker.cnb.cool/xiaofei/chinesemahjong:main
 docker run -d \
   --name guobiao-mahjong \
   --restart always \
@@ -194,8 +182,21 @@ docker run -d \
   -v $(pwd)/data:/app/data \
   -e TZ=Asia/Shanghai \
   -e JWT_SECRET="replace-with-strong-secret" \
-  guobiao-mahjong:latest
+  docker.cnb.cool/xiaofei/chinesemahjong:main
 ```
+
+### 方式二：使用 Docker Compose（含 LiveKit 语音编排）
+1. 编辑 `docker-compose.yml`，修改 `JWT_SECRET` 为自定义强随机字符串（默认已指向镜像 `docker.cnb.cool/xiaofei/chinesemahjong:main`）。
+2. 拉取镜像并后台启动：
+   ```bash
+   docker compose pull
+   docker compose up -d
+   ```
+3. 查看状态与日志：
+   ```bash
+   docker compose ps
+   docker compose logs -f
+   ```
 
 ---
 

@@ -1,6 +1,6 @@
 services:
   guobiao-mahjong:
-    build: .
+    image: docker.cnb.cool/xiaofei/chinesemahjong:main
     container_name: chinese-mahjong
     restart: always
     ports:
