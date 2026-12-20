@@ -237,6 +237,13 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
   const [invitedIds, setInvitedIds] = useState<string[]>([]);
   const [abandonOpen, setAbandonOpen] = useState(false);
   const [btnPressed, setBtnPressed] = useState(false);
+  const [stepPaused, setStepPaused] = useState(false);
+  const stepPauseTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (stepPauseTimerRef.current) window.clearTimeout(stepPauseTimerRef.current);
+    };
+  }, []);
   const [flash, setFlash] = useState<'none' | 'shock' | 'wind'>('none');
   const [toast, setToast] = useState<{ text: string; color: string } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -284,6 +291,11 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
       const img = new Image();
       img.src = '/assets/brave/kaiji_cry_b.png';
       cache['kaiji_cry_b'] = img;
+    }
+    if (!cache['kurofuku']) {
+      const kuro = new Image();
+      kuro.src = '/assets/brave/kurofuku.png';
+      cache['kurofuku'] = kuro;
     }
   }, []);
 
@@ -357,6 +369,9 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
     lastWindHits: -1,
     lastEventAt: 0,
     clickLockUntil: 0,
+    stepPauseUntilPerf: 0,
+    frozenPointerPos: START_POS,
+    lastClickPos: START_POS,
     cameraShake: 0,
   });
 
@@ -477,6 +492,8 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
       setVictoryCutscene(null);
       setSettlementDelayActive(false);
       lastVictoryKeyRef.current = '';
+      timingRef.current.stepPauseUntilPerf = 0;
+      setStepPaused(false);
     }
 
     // Sync self timing segment & SFX (include 'finished' so final step victory triggers even in solo / last-finisher!)
@@ -495,6 +512,8 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
             showToast(`稳步迈出第 ${myPlayer.step} 步`, '#6ee7b7', 450);
             break;
           case 'shock':
+            tRef.stepPauseUntilPerf = 0;
+            setStepPaused(false);
             sfx.shock();
             tRef.cameraShake = 14;
             triggerFlash('shock', 520);
@@ -516,6 +535,8 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
             showToast('连续 3 次稳住！强风平息！', '#6ee7b7', 900);
             break;
           case 'fall':
+            tRef.stepPauseUntilPerf = 0;
+            setStepPaused(false);
             sfx.fall();
             tRef.cameraShake = 16;
             triggerFlash('wind', 650);
@@ -560,9 +581,15 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
         tRef.lastWindHits = myPlayer.windHits;
         tRef.windEnteredSafe = false;
         tRef.windHitThisSweep = false;
-        tRef.segmentStartPerf = myPlayer.status === 'wind' && myPlayer.windHits === 0 && tRef.windWarnUntilPerf > nowPerf
-          ? tRef.windWarnUntilPerf
-          : nowPerf;
+        if (myPlayer.status === 'wind' && myPlayer.windHits === 0 && tRef.windWarnUntilPerf > nowPerf) {
+          tRef.segmentStartPerf = tRef.windWarnUntilPerf;
+          tRef.stepPauseUntilPerf = 0;
+          setStepPaused(false);
+        } else if (myPlayer.status === 'walking' && myPlayer.lastEventType === 'step' && tRef.stepPauseUntilPerf > nowPerf) {
+          tRef.segmentStartPerf = tRef.stepPauseUntilPerf;
+        } else {
+          tRef.segmentStartPerf = nowPerf;
+        }
       }
     } else {
       tRef.lastStep = -1;
@@ -582,13 +609,24 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
     const tRef = timingRef.current;
     if (nowPerf < tRef.clickLockUntil) return;
     if (me.status === 'wind' && nowPerf < tRef.windWarnUntilPerf) return;
+    if (me.status === 'walking' && nowPerf < tRef.stepPauseUntilPerf) return;
 
     const dtMs = Math.max(0, nowPerf - tRef.segmentStartPerf);
     const cfg = stepCfgRef.current;
     const clientPos = getBravePointerPos(dtMs, cfg.speed, START_POS);
+    tRef.lastClickPos = clientPos;
 
-    tRef.clickLockUntil = nowPerf + 180;
-    if (me.status === 'wind') {
+    if (me.status === 'walking') {
+      tRef.frozenPointerPos = clientPos;
+      tRef.stepPauseUntilPerf = nowPerf + 1000;
+      tRef.clickLockUntil = nowPerf + 1000;
+      setStepPaused(true);
+      if (stepPauseTimerRef.current) window.clearTimeout(stepPauseTimerRef.current);
+      stepPauseTimerRef.current = window.setTimeout(() => {
+        setStepPaused(false);
+      }, 1000);
+    } else {
+      tRef.clickLockUntil = nowPerf + 180;
       tRef.windHitThisSweep = true;
     }
     onClickAction({ dtMs: Math.round(dtMs), clientPos, startPos: START_POS });
@@ -626,9 +664,14 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
         const me = r.players.find((p) => p.userId === user.id);
         if (me && (me.status === 'walking' || me.status === 'wind')) {
           const inWindWarn = me.status === 'wind' && now < tRef.windWarnUntilPerf;
+          const inStepPause = me.status === 'walking' && now < tRef.stepPauseUntilPerf;
           const cfg = stepCfgRef.current;
-          const dtMs = inWindWarn ? 0 : Math.max(0, now - tRef.segmentStartPerf);
-          const pos = inWindWarn ? START_POS : getBravePointerPos(dtMs, cfg.speed, START_POS);
+          const dtMs = inWindWarn || inStepPause ? 0 : Math.max(0, now - tRef.segmentStartPerf);
+          const pos = inStepPause
+            ? tRef.frozenPointerPos
+            : inWindWarn
+            ? START_POS
+            : getBravePointerPos(dtMs, cfg.speed, START_POS);
           if (pointerElRef.current) {
             pointerElRef.current.style.left = `${pos * 100}%`;
           }
@@ -783,6 +826,27 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
             ctx.textAlign = 'right';
             ctx.fillText('起点楼顶 · 74m', bRight - 10, beamY - 15);
             ctx.textAlign = 'left';
+
+            // Teiai Men in Black (黑衣人) standing on Left Rooftop facing RIGHT
+            const kuroImg = spriteCacheRef.current['kurofuku'];
+            if (kuroImg && kuroImg.complete && kuroImg.naturalHeight > 0) {
+              const kh = isTablet ? 98 : 72;
+              const kw = kh * (kuroImg.naturalWidth / kuroImg.naturalHeight);
+              const leftOffsets = [96, 134, 172];
+              leftOffsets.forEach((off, idx) => {
+                const gx = bRight - off;
+                const scaleF = idx === 1 ? 0.96 : 1;
+                const dh = kh * scaleF;
+                const dw = kw * scaleF;
+                ctx.save();
+                ctx.fillStyle = 'rgba(0,0,0,0.42)';
+                ctx.beginPath();
+                ctx.ellipse(gx, beamY - 7, dw * 0.48, 3.2, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.drawImage(kuroImg, gx - dw * 0.5, beamY - 8 - dh, dw, dh);
+                ctx.restore();
+              });
+            }
           }
 
           // Zoomed-out Right Destination Building Rooftop (matching Left Building's architectural craft!)
@@ -905,6 +969,29 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
             ctx.font = '800 10.5px sans-serif';
             ctx.textAlign = 'left';
             ctx.fillText('终点楼顶 · 74m', bLeft + 10, beamY - 29);
+
+            // Teiai Men in Black (黑衣人) standing on Right Rooftop facing LEFT (horizontally flipped!)
+            const kuroImgR = spriteCacheRef.current['kurofuku'];
+            if (kuroImgR && kuroImgR.complete && kuroImgR.naturalHeight > 0) {
+              const kh = isTablet ? 98 : 72;
+              const kw = kh * (kuroImgR.naturalWidth / kuroImgR.naturalHeight);
+              const rightOffsets = [92, 128, 164];
+              rightOffsets.forEach((off, idx) => {
+                const gx = bLeft + off;
+                const scaleF = idx === 1 ? 0.96 : 1;
+                const dh = kh * scaleF;
+                const dw = kw * scaleF;
+                ctx.save();
+                ctx.fillStyle = 'rgba(0,0,0,0.42)';
+                ctx.beginPath();
+                ctx.ellipse(gx, beamY - 7, dw * 0.48, 3.2, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.translate(gx, beamY - 8);
+                ctx.scale(-1, 1);
+                ctx.drawImage(kuroImgR, -dw * 0.5, -dh, dw, dh);
+                ctx.restore();
+              });
+            }
           }
 
           // Render ALL players (others first, SELF last on top so self is never occluded!)
@@ -2574,8 +2661,10 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
 
           {/* Bottom-Right Arcade Metallic Emblem Circular Button */}
           <button
+            disabled={!inWind && stepPaused}
             onPointerDown={(e) => {
               e.preventDefault();
+              if (!inWind && stepPaused) return;
               setBtnPressed(true);
               triggerLocalClick();
             }}
@@ -2598,9 +2687,10 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
               boxShadow: inWind
                 ? '0 0 32px rgba(244,63,94,0.85), 0 10px 26px rgba(0,0,0,0.75)'
                 : '0 0 24px rgba(245,158,11,0.45), 0 10px 26px rgba(0,0,0,0.75)',
-              cursor: 'pointer',
+              cursor: !inWind && stepPaused ? 'not-allowed' : 'pointer',
+              opacity: !inWind && stepPaused ? 0.52 : 1,
               transform: btnPressed ? 'scale(0.92)' : 'scale(1)',
-              transition: 'transform 0.08s ease',
+              transition: 'transform 0.08s ease, opacity 0.12s ease',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',

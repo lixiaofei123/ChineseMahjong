@@ -43,6 +43,7 @@ interface BravePlayerInternal {
   remainingWindSteps: number[];
   segmentStartedAt: number;
   lastWindIdleAt: number;
+  stepPauseUntil: number;
   finishRank: number | null;
   finishTimeMs: number | null;
   payout: number;
@@ -92,6 +93,7 @@ export class BraveRoom {
       remainingWindSteps: [],
       segmentStartedAt: 0,
       lastWindIdleAt: 0,
+      stepPauseUntil: 0,
       finishRank: null,
       finishTimeMs: null,
       payout: 0,
@@ -191,6 +193,7 @@ export class BraveRoom {
       remainingWindSteps: [],
       segmentStartedAt: 0,
       lastWindIdleAt: 0,
+      stepPauseUntil: 0,
       finishRank: null,
       finishTimeMs: null,
       payout: 0,
@@ -266,6 +269,7 @@ export class BraveRoom {
       p.remainingWindSteps = [...windSteps];
       p.segmentStartedAt = now;
       p.lastWindIdleAt = 0;
+      p.stepPauseUntil = 0;
       p.finishRank = null;
       p.finishTimeMs = null;
       p.payout = 0;
@@ -301,6 +305,7 @@ export class BraveRoom {
       p.windCleared = 0;
       p.remainingWindSteps = [];
       p.lastWindIdleAt = 0;
+      p.stepPauseUntil = 0;
       p.finishRank = null;
       p.finishTimeMs = null;
       p.payout = 0;
@@ -336,8 +341,13 @@ export class BraveRoom {
       return { ok: false, error: '无效的操作时间戳' };
     }
 
+    // Enforce 1-second pointer pause after a normal step hit
+    if (p.status === 'walking' && now < p.stepPauseUntil - 80) {
+      return { ok: false, error: '迈步落脚中，请等待 1 秒后再点击' };
+    }
+
     // Wall-clock sanity check against speed-hack / forged future timestamps
-    const maxWallElapsed = now - p.segmentStartedAt + 3500;
+    const maxWallElapsed = Math.max(0, now - p.segmentStartedAt) + 3500;
     if (dtMs > maxWallElapsed) {
       return { ok: false, error: '检测到异常时间流速，操作被拒绝' };
     }
@@ -359,7 +369,8 @@ export class BraveRoom {
         p.step += 1;
         p.lastEventType = 'step';
         p.lastEventAt = now;
-        p.segmentStartedAt = now;
+        p.stepPauseUntil = now + 1000;
+        p.segmentStartedAt = now + 1000;
 
         if (p.step >= tierSpec.steps) {
           p.status = 'finished';
