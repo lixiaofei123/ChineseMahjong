@@ -14,6 +14,7 @@ import {
   calcBravePayout,
   getBravePointerPos,
   getBraveStepConfig,
+  isBravePointerHit,
 } from '@guobiao/shared';
 import {
   ArrowLeft,
@@ -375,6 +376,47 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
     cameraShake: 0,
   });
 
+  // Safe zone visual state: holds old zone for 0.8s during the 1s step pause, then zips to new zone in 0.2s!
+  const [displayedZone, setDisplayedZone] = useState<{ zoneLeft: number; zoneWidth: number }>({
+    zoneLeft: myStepConfig.zoneLeft,
+    zoneWidth: myStepConfig.zoneWidth,
+  });
+  const zoneShiftTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (zoneShiftTimerRef.current) {
+      window.clearTimeout(zoneShiftTimerRef.current);
+      zoneShiftTimerRef.current = null;
+    }
+    const pauseLeftMs = timingRef.current.stepPauseUntilPerf - performance.now();
+    if (myPlayer?.status === 'walking' && pauseLeftMs > 220) {
+      // Wait until 0.8s (200ms before 1.0s pause ends), then zip into new zone in 0.2s!
+      const delayMs = Math.max(0, pauseLeftMs - 200);
+      zoneShiftTimerRef.current = window.setTimeout(() => {
+        setDisplayedZone({ zoneLeft: myStepConfig.zoneLeft, zoneWidth: myStepConfig.zoneWidth });
+        zoneShiftTimerRef.current = null;
+      }, delayMs);
+    } else {
+      setDisplayedZone({ zoneLeft: myStepConfig.zoneLeft, zoneWidth: myStepConfig.zoneWidth });
+    }
+    return () => {
+      if (zoneShiftTimerRef.current) {
+        window.clearTimeout(zoneShiftTimerRef.current);
+        zoneShiftTimerRef.current = null;
+      }
+    };
+  }, [myStepConfig.zoneLeft, myStepConfig.zoneWidth, myPlayer?.status]);
+
+  // Strong-wind 0.5s click position VFX markers on the timing bar
+  const [windClickMarks, setWindClickMarks] = useState<Array<{ id: number; pos: number; hit: boolean }>>([]);
+  const windMarkTimersRef = useRef<number[]>([]);
+  useEffect(() => {
+    return () => {
+      windMarkTimersRef.current.forEach((id) => window.clearTimeout(id));
+      windMarkTimersRef.current = [];
+    };
+  }, []);
+
   const playersVisRef = useRef<Map<string, RemoteVisualState>>(new Map());
   const roomRef = useRef<BraveRoomSnapshot | null>(room);
   roomRef.current = room;
@@ -628,6 +670,13 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
     } else {
       tRef.clickLockUntil = nowPerf + 180;
       tRef.windHitThisSweep = true;
+      const markId = Date.now() + Math.random();
+      const markHit = isBravePointerHit(clientPos, cfg, 0.012);
+      setWindClickMarks((prev) => [...prev.slice(-3), { id: markId, pos: clientPos, hit: markHit }]);
+      const mt = window.setTimeout(() => {
+        setWindClickMarks((prev) => prev.filter((m) => m.id !== markId));
+      }, 500);
+      windMarkTimersRef.current.push(mt);
     }
     onClickAction({ dtMs: Math.round(dtMs), clientPos, startPos: START_POS });
   }, [onClickAction, user.id]);
@@ -2613,7 +2662,7 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: isTablet ? 12 : 10.5, color: inWind ? '#fde047' : '#cbd5e1', fontWeight: 700, textShadow: '0 1px 4px rgba(0,0,0,0.9)' }}>
               <span>{inWind ? `点错直接吹落！当前放空 ${myPlayer?.windIdle ?? 0}/3` : '无风自由瞄准（无超时）· 安全区每步跳变'}</span>
-              <span>安全区 {Math.round(myStepConfig.zoneWidth * 100)}%</span>
+              <span>安全区 {Math.round(displayedZone.zoneWidth * 100)}%</span>
             </div>
 
             <div
@@ -2632,16 +2681,69 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
                   position: 'absolute',
                   top: 0,
                   bottom: 0,
-                  left: `${myStepConfig.zoneLeft * 100}%`,
-                  width: `${myStepConfig.zoneWidth * 100}%`,
+                  left: `${displayedZone.zoneLeft * 100}%`,
+                  width: `${displayedZone.zoneWidth * 100}%`,
                   background: inWind
                     ? 'linear-gradient(180deg, rgba(250,204,21,0.6) 0%, rgba(234,179,8,0.9) 100%)'
                     : 'linear-gradient(180deg, rgba(16,185,129,0.55) 0%, rgba(5,150,105,0.88) 100%)',
                   borderLeft: inWind ? '2px solid #fef08a' : '2px solid #6ee7b7',
                   borderRight: inWind ? '2px solid #fef08a' : '2px solid #6ee7b7',
-                  transition: 'left 0.18s ease, width 0.18s ease',
+                  transition: 'left 0.2s cubic-bezier(0.22, 1, 0.36, 1), width 0.2s cubic-bezier(0.22, 1, 0.36, 1)',
                 }}
               />
+              {/* 0.5s Strong-Wind Click Impact Position Marker VFX */}
+              {windClickMarks.map((m) => (
+                <div
+                  key={m.id}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    bottom: 0,
+                    left: `${m.pos * 100}%`,
+                    transform: 'translateX(-50%)',
+                    pointerEvents: 'none',
+                    zIndex: 4,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    animation: 'braveWindMarkFade 0.5s ease-out forwards',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: 6,
+                      height: '100%',
+                      borderRadius: 3,
+                      background: m.hit ? '#fef08a' : '#fb7185',
+                      boxShadow: m.hit
+                        ? '0 0 14px #fde047, 0 0 24px #34d399'
+                        : '0 0 14px #f43f5e, 0 0 24px #e11d48',
+                    }}
+                  />
+                  <div
+                    style={{
+                      position: 'absolute',
+                      width: 24,
+                      height: 24,
+                      borderRadius: '50%',
+                      border: `2.5px solid ${m.hit ? '#6ee7b7' : '#fda4af'}`,
+                      boxShadow: m.hit ? '0 0 12px #34d399' : '0 0 12px #f43f5e',
+                      animation: 'braveWindMarkRipple 0.5s ease-out forwards',
+                    }}
+                  />
+                </div>
+              ))}
+              <style>{`
+                @keyframes braveWindMarkFade {
+                  0% { opacity: 1; }
+                  65% { opacity: 0.92; }
+                  100% { opacity: 0; }
+                }
+                @keyframes braveWindMarkRipple {
+                  0% { transform: scale(0.35); opacity: 1; }
+                  100% { transform: scale(1.65); opacity: 0; }
+                }
+              `}</style>
               <div
                 ref={pointerElRef}
                 style={{
