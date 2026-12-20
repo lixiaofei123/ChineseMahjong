@@ -879,9 +879,9 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
             // Teiai Men in Black (黑衣人) standing on Left Rooftop facing RIGHT
             const kuroImg = spriteCacheRef.current['kurofuku'];
             if (kuroImg && kuroImg.complete && kuroImg.naturalHeight > 0) {
-              const kh = isTablet ? 98 : 72;
+              const kh = isTablet ? 148 : 108;
               const kw = kh * (kuroImg.naturalWidth / kuroImg.naturalHeight);
-              const leftOffsets = [96, 134, 172];
+              const leftOffsets = [155, 205, 255];
               leftOffsets.forEach((off, idx) => {
                 const gx = bRight - off;
                 const scaleF = idx === 1 ? 0.96 : 1;
@@ -1022,9 +1022,9 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
             // Teiai Men in Black (黑衣人) standing on Right Rooftop facing LEFT (horizontally flipped!)
             const kuroImgR = spriteCacheRef.current['kurofuku'];
             if (kuroImgR && kuroImgR.complete && kuroImgR.naturalHeight > 0) {
-              const kh = isTablet ? 98 : 72;
+              const kh = isTablet ? 148 : 108;
               const kw = kh * (kuroImgR.naturalWidth / kuroImgR.naturalHeight);
-              const rightOffsets = [92, 128, 164];
+              const rightOffsets = [150, 200, 250];
               rightOffsets.forEach((off, idx) => {
                 const gx = bLeft + off;
                 const scaleF = idx === 1 ? 0.96 : 1;
