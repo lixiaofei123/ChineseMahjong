@@ -798,16 +798,11 @@ export const TableVfxOverlay: React.FC<TableVfxOverlayProps> = ({ activeVfx, low
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                gap: 6,
+                gap: 8,
                 marginTop: -2,
-                marginBottom: 4,
-                padding: '5px 14px',
-                borderRadius: 8,
-                background: 'rgba(4, 6, 14, 0.72)',
-                border: `1px solid ${charDef.accentColor}88`,
+                marginBottom: 6,
                 position: 'relative',
                 zIndex: 5,
-                transform: 'rotate(2.5deg)',
               }}
             >
               {activeVfx.meldTiles.map((mt, mIdx) => {
