@@ -5,6 +5,7 @@ import {
   ClaimActionType,
   BraveRoomSnapshot,
   BraveTierKey,
+  DiceRoomSnapshot,
   EspoirRoomSnapshot,
   RpsCard,
   GameVfxEvent,
@@ -28,8 +29,9 @@ import { CharacterShopPage } from './pages/CharacterShopPage';
 import { PachinkoPage } from './pages/PachinkoPage';
 import { EspoirPage } from './pages/EspoirPage';
 import { BraveRoadPage } from './pages/BraveRoadPage';
+import { UndergroundDicePage } from './pages/UndergroundDicePage';
 
-type Screen = 'lobby' | 'stats' | 'encyclopedia' | 'shop' | 'pachinko' | 'espoir' | 'brave';
+type Screen = 'lobby' | 'stats' | 'encyclopedia' | 'shop' | 'pachinko' | 'espoir' | 'brave' | 'dice';
 
 declare const __APP_VERSION__: string;
 
@@ -57,6 +59,7 @@ export const App: React.FC = () => {
   const [voiceInvite, setVoiceInvite] = useState<VoiceInvitePayload | null>(null);
   const [espoirRoom, setEspoirRoom] = useState<EspoirRoomSnapshot | null>(null);
   const [braveRoom, setBraveRoom] = useState<BraveRoomSnapshot | null>(null);
+  const [diceRoom, setDiceRoom] = useState<DiceRoomSnapshot | null>(null);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [annModalMode, setAnnModalMode] = useState<'popup' | 'center' | null>(null);
   const [activeVfx, setActiveVfx] = useState<GameVfxEvent | null>(null);
@@ -254,6 +257,22 @@ export const App: React.FC = () => {
         setBraveRoom(null);
         setScreen('lobby');
         refreshProfile();
+      } else if (event === 'dice:state') {
+        const dsnap = payload as DiceRoomSnapshot;
+        setDiceRoom(dsnap);
+        setScreen('dice');
+        const me = dsnap.players.find((p) => p.userId === dsnap.myUserId);
+        if (me) {
+          setUser((prev) => (prev ? { ...prev, coins: me.coins } : prev));
+        }
+        if (dsnap.phase === 'round_settlement') {
+          refreshProfile();
+        }
+      } else if (event === 'dice:left') {
+        voiceClient.disconnect().catch(() => {});
+        setDiceRoom(null);
+        setScreen('lobby');
+        refreshProfile();
       } else if (event === 'espoir:left') {
         setEspoirRoom(null);
         refreshProfile();
@@ -407,6 +426,8 @@ export const App: React.FC = () => {
     setUser(null);
     setRoom(null);
     setEspoirRoom(null);
+    setBraveRoom(null);
+    setDiceRoom(null);
     setScreen('lobby');
   };
 
@@ -466,7 +487,7 @@ export const App: React.FC = () => {
         >
           <div className="kaiji-panel" style={{ width: 400, maxWidth: '92vw', padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ fontSize: 18, fontWeight: 900, color: '#fde047' }}>
-              {pendingInvite.gameType === 'espoir' ? '收到希望之船房邀请' : pendingInvite.gameType === 'brave' ? '收到勇敢者之路邀请' : '收到麻将房邀请'}
+              {pendingInvite.gameType === 'espoir' ? '收到希望之船房邀请' : pendingInvite.gameType === 'brave' ? '收到勇敢者之路邀请' : pendingInvite.gameType === 'dice' ? '收到地下骰子房邀请' : '收到麻将房邀请'}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <img
@@ -481,6 +502,8 @@ export const App: React.FC = () => {
                     ? '希望之船 · 12张限定猜拳（需 ≥ 3,000 金币换 3 颗星）'
                     : pendingInvite.gameType === 'brave'
                       ? '勇敢者之路 · 1~6 人高空走钢梁竞速（支持局内纯语音）'
+                    : pendingInvite.gameType === 'dice'
+                      ? '地下骰子 · 2~6 人 3D 碗骰对决（支持局内纯语音）'
                     : pendingInvite.rules
                       ? `规则：${pendingInvite.rules.minFan}番起胡 · 底分${pendingInvite.rules.baseBet} · ${pendingInvite.rules.turnTimeoutSec}秒思考`
                       : '国标麻将房间'}
@@ -777,6 +800,58 @@ export const App: React.FC = () => {
           onBackToLobby={() => {
             voiceClient.disconnect().catch(() => {});
             setBraveRoom(null);
+            setScreen('lobby');
+          }}
+          voiceConnected={voiceConnected}
+          voiceMicOn={voiceMicOn}
+          voiceSpeakerOn={voiceSpeakerOn}
+          voiceInvite={voiceInvite}
+          onStartVoice={() => gameSocket.send('voice:start', { mode: 'audio' })}
+          onJoinVoice={() => {
+            setVoiceInvite(null);
+            gameSocket.send('voice:join');
+          }}
+          onDeclineVoice={() => {
+            setVoiceInvite(null);
+            gameSocket.send('voice:decline');
+          }}
+          onLeaveVoice={() => {
+            voiceClient.disconnect().catch(() => {});
+            gameSocket.send('voice:leave');
+          }}
+          onEndVoice={() => {
+            voiceClient.disconnect().catch(() => {});
+            gameSocket.send('voice:end');
+          }}
+          onToggleVoiceMic={() => voiceClient.setMicEnabled(!voiceMicOn)}
+          onToggleVoiceSpeaker={() => voiceClient.setSpeakerEnabled(!voiceSpeakerOn)}
+        />
+      ) : screen === 'dice' ? (
+        <UndergroundDicePage
+          user={user}
+          room={diceRoom}
+          friends={friends}
+          onRequestFriends={() => gameSocket.send('social:friends_list')}
+          onCreateRoom={() => gameSocket.send('dice:create')}
+          onJoinRoom={(roomCode) => gameSocket.send('dice:join', { roomCode })}
+          onAddBot={() => gameSocket.send('dice:add_bot')}
+          onRemoveBot={(botUserId?: string) => gameSocket.send('dice:remove_bot', { botUserId })}
+          onSetMaxBet={(maxBet: number) => gameSocket.send('dice:set_max_bet', { maxBet })}
+          onStartGame={() => gameSocket.send('dice:start')}
+          onDealerRespond={(accept: boolean) => gameSocket.send('dice:dealer_respond', { accept })}
+          onPlaceBet={(amount: number) => gameSocket.send('dice:place_bet', { amount })}
+          onRoll={(releaseAngleDeg: number, chargePower: number) =>
+            gameSocket.send('dice:roll', { releaseAngleDeg, chargePower })
+          }
+          onNextRound={() => gameSocket.send('dice:next_round')}
+          onLeaveRoom={() => {
+            voiceClient.disconnect().catch(() => {});
+            gameSocket.send('dice:leave');
+          }}
+          onInviteUser={(targetUserId: string) => gameSocket.send('dice:invite', { targetUserId })}
+          onBackToLobby={() => {
+            voiceClient.disconnect().catch(() => {});
+            setDiceRoom(null);
             setScreen('lobby');
           }}
           voiceConnected={voiceConnected}

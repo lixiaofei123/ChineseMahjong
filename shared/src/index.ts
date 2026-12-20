@@ -6,3 +6,4 @@ export * from './fanCatalog';
 export * from './handAnalyzer';
 export * from './fanEvaluator';
 export * from './braveEngine';
+export * from './diceEngine';

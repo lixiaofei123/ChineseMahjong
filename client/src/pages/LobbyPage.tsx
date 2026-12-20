@@ -43,7 +43,7 @@ interface LobbyPageProps {
   onQuickMatch: () => void;
   onCreateRoom: () => void;
   onJoinRoom: (code: string) => void;
-  onNavigate: (page: 'stats' | 'encyclopedia' | 'shop' | 'pachinko' | 'espoir' | 'brave') => void;
+  onNavigate: (page: 'stats' | 'encyclopedia' | 'shop' | 'pachinko' | 'espoir' | 'brave' | 'dice') => void;
   onlineUsers: OnlineUserSummary[];
   friends: FriendSummary[];
   friendRequests: FriendRequestItem[];
@@ -258,138 +258,163 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
           </div>
         )}
 
-        {/* Center Main Mode Cards on Right Half — Slanted Kaiji Cards with Bespoke Right-Side SVG Illustrations */}
+        {/* Center Main Mode Cards on Right Half — 3-Row 7-Entry Plan 1 Layout */}
         <div
           style={{
             display: 'flex',
             justifyContent: 'flex-end',
             alignItems: 'center',
             flex: 1,
-            paddingRight: '3%',
+            paddingRight: '2.5%',
+            minHeight: 0,
           }}
         >
-          <div style={{ width: '100%', maxWidth: isTablet ? 560 : 440, display: 'flex', flexDirection: 'column', gap: isTablet ? 18 : 12, transform: isTablet ? 'scale(1.08)' : undefined, transformOrigin: 'right center' }}>
-            {/* 1. 快速开局 — Slanted Crimson-Gold Hero Card with Mahjong Tile & Lightning SVG */}
-            <button
-              onClick={onQuickMatch}
-              style={{
-                position: 'relative',
-                overflow: 'hidden',
-                padding: '18px 22px',
-                border: '2px solid #fef08a',
-                borderRadius: 10,
-                transform: 'skewX(-8deg)',
-                background: 'linear-gradient(125deg, #7f1d1d 0%, #e11d48 52%, #d97706 100%)',
-                boxShadow: '0 8px 26px rgba(225,29,72,0.55), inset 0 1px 0 rgba(255,255,255,0.35)',
-                color: '#fff',
-                cursor: 'pointer',
-                textAlign: 'left',
-              }}
-            >
-              <svg
-                viewBox="0 0 120 80"
-                style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%) skewX(8deg)', height: '92%', opacity: 0.9, pointerEvents: 'none' }}
+          <div
+            style={{
+              width: '100%',
+              maxWidth: isTablet ? 590 : 472,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: isTablet ? 14 : 9,
+              transform: isTablet ? 'scale(1.06)' : undefined,
+              transformOrigin: 'right center',
+            }}
+          >
+            {/* Row 1: Left ~60% 快速开局 + Right ~40% Stacked 创建房间 / 加入房间 */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1.42fr 1fr', gap: isTablet ? 14 : 10, alignItems: 'stretch' }}>
+              {/* 1. 快速开局 — Slanted Crimson-Gold Hero Card */}
+              <button
+                onClick={onQuickMatch}
+                style={{
+                  position: 'relative',
+                  overflow: 'hidden',
+                  padding: isTablet ? '18px 20px' : '12px 16px',
+                  border: '2px solid #fef08a',
+                  borderRadius: 10,
+                  transform: 'skewX(-8deg)',
+                  background: 'linear-gradient(125deg, #7f1d1d 0%, #e11d48 52%, #d97706 100%)',
+                  boxShadow: '0 8px 24px rgba(225,29,72,0.52), inset 0 1px 0 rgba(255,255,255,0.35)',
+                  color: '#fff',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  display: 'flex',
+                  alignItems: 'center',
+                }}
               >
-                <rect x="44" y="10" width="44" height="58" rx="6" fill="#fffdf7" stroke="#fbbf24" strokeWidth="2.5" transform="rotate(10 66 39)" />
-                <text x="66" y="49" textAnchor="middle" fontSize="26" fontWeight="900" fill="#dc2626" transform="rotate(10 66 39)">中</text>
-                <polygon points="34,4 16,42 32,42 22,74 52,32 35,32" fill="#fef08a" stroke="#b45309" strokeWidth="1.5" />
-              </svg>
-              <div style={{ position: 'relative', zIndex: 2, transform: 'skewX(8deg)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 25, fontWeight: 900, letterSpacing: 2, textShadow: '0 2px 8px rgba(0,0,0,0.6)' }}>
-                  <Zap size={24} color="#fef08a" />
-                  <span>快速开局</span>
+                <svg
+                  viewBox="0 0 120 80"
+                  style={{ position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%) skewX(8deg)', height: '88%', opacity: 0.9, pointerEvents: 'none' }}
+                >
+                  <rect x="46" y="10" width="44" height="58" rx="6" fill="#fffdf7" stroke="#fbbf24" strokeWidth="2.5" transform="rotate(10 68 39)" />
+                  <text x="68" y="49" textAnchor="middle" fontSize="26" fontWeight="900" fill="#dc2626" transform="rotate(10 68 39)">中</text>
+                  <polygon points="36,4 18,42 34,42 24,74 54,32 37,32" fill="#fef08a" stroke="#b45309" strokeWidth="1.5" />
+                </svg>
+                <div style={{ position: 'relative', zIndex: 2, transform: 'skewX(8deg)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: isTablet ? 25 : 21, fontWeight: 900, letterSpacing: 1.5, textShadow: '0 2px 8px rgba(0,0,0,0.6)' }}>
+                    <Zap size={isTablet ? 23 : 20} color="#fef08a" />
+                    <span>快速开局</span>
+                  </div>
+                  <div style={{ fontSize: isTablet ? 12 : 10.5, color: '#fef3c7', marginTop: 4, fontWeight: 700, lineHeight: 1.35 }}>
+                    智能 AI 秒速凑局
+                    <br />
+                    立即体验国标 81 番
+                  </div>
                 </div>
-                <div style={{ fontSize: 12, color: '#fef3c7', marginTop: 3, fontWeight: 700 }}>
-                  智能 AI 秒速凑局 · 立即体验国标 81 番
-                </div>
+              </button>
+
+              {/* Right Column: Stacked 创建房间 + 加入房间 */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: isTablet ? 10 : 7 }}>
+                {/* 2. 创建房间 */}
+                <button
+                  onClick={onCreateRoom}
+                  style={{
+                    flex: 1,
+                    position: 'relative',
+                    overflow: 'hidden',
+                    padding: isTablet ? '10px 14px' : '7px 12px',
+                    border: '1.5px solid #4ade80',
+                    borderRadius: 9,
+                    transform: 'skewX(-8deg)',
+                    background: 'linear-gradient(135deg, #064e3b 0%, #0f766e 68%, #115e59 100%)',
+                    boxShadow: '0 5px 14px rgba(16,185,129,0.32)',
+                    color: '#fff',
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                    display: 'flex',
+                    alignItems: 'center',
+                  }}
+                >
+                  <svg viewBox="0 0 80 64" style={{ position: 'absolute', right: 2, top: '50%', transform: 'translateY(-50%) skewX(8deg)', height: '86%', opacity: 0.34, pointerEvents: 'none' }}>
+                    <rect x="18" y="10" width="44" height="44" rx="6" fill="#065f46" stroke="#fde047" strokeWidth="2.5" />
+                    <circle cx="40" cy="32" r="10" fill="none" stroke="#fef08a" strokeWidth="2" />
+                    <rect x="34" y="2" width="12" height="6" rx="2" fill="#fde047" />
+                    <rect x="34" y="56" width="12" height="6" rx="2" fill="#fde047" />
+                    <rect x="6" y="26" width="6" height="12" rx="2" fill="#fde047" />
+                    <rect x="68" y="26" width="6" height="12" rx="2" fill="#fde047" />
+                  </svg>
+                  <div style={{ position: 'relative', zIndex: 2, transform: 'skewX(8deg)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: isTablet ? 16 : 14, fontWeight: 900, color: '#fde047', whiteSpace: 'nowrap' }}>
+                      <PlusSquare size={isTablet ? 16 : 14} />
+                      <span>创建房间</span>
+                    </div>
+                    <div style={{ fontSize: 10, color: '#d1fae5', marginTop: 1, whiteSpace: 'nowrap' }}>自选难度与底分</div>
+                  </div>
+                </button>
+
+                {/* 3. 加入房间 */}
+                <button
+                  onClick={() => setJoinOpen(true)}
+                  style={{
+                    flex: 1,
+                    position: 'relative',
+                    overflow: 'hidden',
+                    padding: isTablet ? '10px 14px' : '7px 12px',
+                    border: '1.5px solid #38bdf8',
+                    borderRadius: 9,
+                    transform: 'skewX(-8deg)',
+                    background: 'linear-gradient(135deg, #0f172a 0%, #1d4ed8 68%, #0284c7 100%)',
+                    boxShadow: '0 5px 14px rgba(56,189,248,0.32)',
+                    color: '#fff',
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                    display: 'flex',
+                    alignItems: 'center',
+                  }}
+                >
+                  <svg viewBox="0 0 80 64" style={{ position: 'absolute', right: 2, top: '50%', transform: 'translateY(-50%) skewX(8deg)', height: '86%', opacity: 0.38, pointerEvents: 'none' }}>
+                    <rect x="26" y="14" width="28" height="28" rx="5" fill="#fffdf7" stroke="#38bdf8" strokeWidth="2" transform="rotate(-12 40 28)" />
+                    <circle cx="34" cy="22" r="2.6" fill="#0f172a" />
+                    <circle cx="46" cy="34" r="2.6" fill="#0f172a" />
+                    <circle cx="40" cy="28" r="2.6" fill="#dc2626" />
+                    <rect x="44" y="28" width="24" height="24" rx="5" fill="#fef08a" stroke="#b45309" strokeWidth="2" transform="rotate(14 56 40)" />
+                    <circle cx="52" cy="36" r="2.2" fill="#0f172a" />
+                    <circle cx="60" cy="44" r="2.2" fill="#0f172a" />
+                  </svg>
+                  <div style={{ position: 'relative', zIndex: 2, transform: 'skewX(8deg)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: isTablet ? 16 : 14, fontWeight: 900, color: '#fde047', whiteSpace: 'nowrap' }}>
+                      <Users size={isTablet ? 16 : 14} />
+                      <span>加入房间</span>
+                    </div>
+                    <div style={{ fontSize: 10, color: '#e0f2fe', marginTop: 1, whiteSpace: 'nowrap' }}>输入 6 位房号入座</div>
+                  </div>
+                </button>
               </div>
-            </button>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-              {/* 2. 创建房间 — Slanted Emerald Card with 4-Seat Table SVG */}
-              <button
-                onClick={onCreateRoom}
-                style={{
-                  position: 'relative',
-                  overflow: 'hidden',
-                  padding: '14px 15px',
-                  border: '1.5px solid #4ade80',
-                  borderRadius: 9,
-                  transform: 'skewX(-8deg)',
-                  background: 'linear-gradient(135deg, #064e3b 0%, #0f766e 68%, #115e59 100%)',
-                  boxShadow: '0 6px 18px rgba(16,185,129,0.32)',
-                  color: '#fff',
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                }}
-              >
-                <svg viewBox="0 0 80 64" style={{ position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%) skewX(8deg)', height: '84%', opacity: 0.36, pointerEvents: 'none' }}>
-                  <rect x="18" y="10" width="44" height="44" rx="6" fill="#065f46" stroke="#fde047" strokeWidth="2.5" />
-                  <circle cx="40" cy="32" r="10" fill="none" stroke="#fef08a" strokeWidth="2" />
-                  <rect x="34" y="2" width="12" height="6" rx="2" fill="#fde047" />
-                  <rect x="34" y="56" width="12" height="6" rx="2" fill="#fde047" />
-                  <rect x="6" y="26" width="6" height="12" rx="2" fill="#fde047" />
-                  <rect x="68" y="26" width="6" height="12" rx="2" fill="#fde047" />
-                </svg>
-                <div style={{ position: 'relative', zIndex: 2, transform: 'skewX(8deg)' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 17, fontWeight: 900, color: '#fde047' }}>
-                    <PlusSquare size={18} />
-                    <span>创建房间</span>
-                  </div>
-                  <div style={{ fontSize: 11, color: '#d1fae5', marginTop: 3 }}>自选 AI 难度与底分</div>
-                </div>
-              </button>
-
-              {/* 3. 加入房间 — Slanted Sapphire Card with Twin Dice & Ticket SVG */}
-              <button
-                onClick={() => setJoinOpen(true)}
-                style={{
-                  position: 'relative',
-                  overflow: 'hidden',
-                  padding: '14px 15px',
-                  border: '1.5px solid #38bdf8',
-                  borderRadius: 9,
-                  transform: 'skewX(-8deg)',
-                  background: 'linear-gradient(135deg, #0f172a 0%, #1d4ed8 68%, #0284c7 100%)',
-                  boxShadow: '0 6px 18px rgba(56,189,248,0.32)',
-                  color: '#fff',
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                }}
-              >
-                <svg viewBox="0 0 80 64" style={{ position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%) skewX(8deg)', height: '84%', opacity: 0.4, pointerEvents: 'none' }}>
-                  <rect x="26" y="14" width="28" height="28" rx="5" fill="#fffdf7" stroke="#38bdf8" strokeWidth="2" transform="rotate(-12 40 28)" />
-                  <circle cx="34" cy="22" r="2.6" fill="#0f172a" />
-                  <circle cx="46" cy="34" r="2.6" fill="#0f172a" />
-                  <circle cx="40" cy="28" r="2.6" fill="#dc2626" />
-                  <rect x="44" y="28" width="24" height="24" rx="5" fill="#fef08a" stroke="#b45309" strokeWidth="2" transform="rotate(14 56 40)" />
-                  <circle cx="52" cy="36" r="2.2" fill="#0f172a" />
-                  <circle cx="60" cy="44" r="2.2" fill="#0f172a" />
-                </svg>
-                <div style={{ position: 'relative', zIndex: 2, transform: 'skewX(8deg)' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 17, fontWeight: 900, color: '#fde047' }}>
-                    <Users size={18} />
-                    <span>加入房间</span>
-                  </div>
-                  <div style={{ fontSize: 11, color: '#e0f2fe', marginTop: 3 }}>输入 6 位房号入座</div>
-                </div>
-              </button>
             </div>
 
-            {/* Special Games Row (Plan 1): 深渊沼泽 | 希望之船 | 勇敢者之路 */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+            {/* Row 2: 深渊沼泽 | 希望之船 */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: isTablet ? 14 : 10 }}>
               {/* 4. 深渊沼泽 — Pachinko Funnel & Gleaming Steel Balls SVG */}
               <button
                 onClick={() => onNavigate('pachinko')}
                 style={{
                   position: 'relative',
                   overflow: 'hidden',
-                  padding: '13px 15px',
+                  padding: isTablet ? '13px 16px' : '10px 14px',
                   border: '1.5px solid #f59e0b',
                   borderRadius: 9,
                   transform: 'skewX(-8deg)',
                   background: 'linear-gradient(135deg, #450a0a 0%, #991b1b 55%, #b45309 100%)',
-                  boxShadow: '0 6px 18px rgba(245,158,11,0.35)',
+                  boxShadow: '0 6px 16px rgba(245,158,11,0.34)',
                   color: '#fff',
                   cursor: 'pointer',
                   textAlign: 'left',
@@ -404,8 +429,8 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                   <circle cx="34" cy="28" r="5" fill="#cbd5e1" />
                 </svg>
                 <div style={{ position: 'relative', zIndex: 2, transform: 'skewX(8deg)' }}>
-                  <div style={{ fontSize: 15, fontWeight: 900, color: '#fde047', whiteSpace: 'nowrap' }}>深渊沼泽</div>
-                  <div style={{ fontSize: 10, color: '#fef3c7', marginTop: 2, whiteSpace: 'nowrap' }}>柏青哥 · 三层转盘</div>
+                  <div style={{ fontSize: isTablet ? 17 : 15, fontWeight: 900, color: '#fde047', whiteSpace: 'nowrap' }}>深渊沼泽</div>
+                  <div style={{ fontSize: 10.5, color: '#fef3c7', marginTop: 2, whiteSpace: 'nowrap' }}>柏青哥 · 三层转盘</div>
                 </div>
               </button>
 
@@ -415,64 +440,100 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                 style={{
                   position: 'relative',
                   overflow: 'hidden',
-                  padding: '13px 15px',
+                  padding: isTablet ? '13px 16px' : '10px 14px',
                   border: '1.5px solid #fbbf24',
                   borderRadius: 9,
                   transform: 'skewX(-8deg)',
                   background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 58%, #0369a1 100%)',
-                  boxShadow: '0 6px 18px rgba(59,130,246,0.38)',
+                  boxShadow: '0 6px 16px rgba(59,130,246,0.36)',
                   color: '#fff',
                   cursor: 'pointer',
                   textAlign: 'left',
                 }}
               >
                 <svg viewBox="0 0 110 64" style={{ position: 'absolute', right: 2, top: '50%', transform: 'translateY(-50%) skewX(8deg)', height: '90%', opacity: 0.7, pointerEvents: 'none' }}>
-                  {/* Ship Funnel */}
                   <rect x="64" y="10" width="11" height="12" rx="1.5" fill="#e11d48" stroke="#fef08a" strokeWidth="1" />
-                  {/* Upper Decks */}
                   <rect x="44" y="20" width="44" height="10" rx="2" fill="#e2e8f0" />
                   <rect x="34" y="28" width="60" height="8" rx="1.5" fill="#cbd5e1" />
-                  {/* Deck Lights */}
                   <circle cx="50" cy="25" r="1.5" fill="#f59e0b" />
                   <circle cx="58" cy="25" r="1.5" fill="#f59e0b" />
                   <circle cx="66" cy="25" r="1.5" fill="#f59e0b" />
                   <circle cx="74" cy="25" r="1.5" fill="#f59e0b" />
-                  {/* Hull */}
                   <polygon points="18,36 102,36 92,49 28,49" fill="#1e293b" stroke="#fbbf24" strokeWidth="1.5" />
-                  {/* Golden Waves */}
                   <path d="M12,53 Q28,47 44,53 T76,53 T106,53" fill="none" stroke="#fde047" strokeWidth="2.2" />
                   <path d="M20,58 Q36,54 52,58 T84,58" fill="none" stroke="#38bdf8" strokeWidth="1.5" />
                 </svg>
                 <div style={{ position: 'relative', zIndex: 2, transform: 'skewX(8deg)' }}>
-                  <div style={{ fontSize: 15, fontWeight: 900, color: '#fde047', whiteSpace: 'nowrap' }}>希望之船</div>
-                  <div style={{ fontSize: 10, color: '#e0f2fe', marginTop: 2, whiteSpace: 'nowrap' }}>限定猜拳 · 3星对决</div>
+                  <div style={{ fontSize: isTablet ? 17 : 15, fontWeight: 900, color: '#fde047', whiteSpace: 'nowrap' }}>希望之船</div>
+                  <div style={{ fontSize: 10.5, color: '#e0f2fe', marginTop: 2, whiteSpace: 'nowrap' }}>限定猜拳 · 3星对决</div>
                 </div>
               </button>
+            </div>
 
+            {/* Row 3: 勇敢者之路 | 地下骰子 */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: isTablet ? 14 : 10 }}>
               {/* 6. 勇敢者之路 — 74m High-Altitude Electrified Steel Beam SVG */}
               <button
                 onClick={() => onNavigate('brave')}
                 style={{
                   position: 'relative',
                   overflow: 'hidden',
-                  padding: '13px 12px',
+                  padding: isTablet ? '13px 16px' : '10px 14px',
                   border: '1.5px solid #facc15',
                   borderRadius: 9,
                   transform: 'skewX(-8deg)',
                   background: 'linear-gradient(135deg, #0f172a 0%, #1e3a5f 52%, #0e7490 100%)',
-                  boxShadow: '0 6px 18px rgba(56,189,248,0.36)',
+                  boxShadow: '0 6px 16px rgba(56,189,248,0.34)',
                   color: '#fff',
                   cursor: 'pointer',
                   textAlign: 'left',
                 }}
               >
-                <svg viewBox="0 0 84 64" style={{ position: 'absolute', right: 2, top: '50%', transform: 'translateY(-50%) skewX(8deg)', height: '88%', opacity: 0.55, pointerEvents: 'none' }}>
+                <svg viewBox="0 0 84 64" style={{ position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%) skewX(8deg)', height: '88%', opacity: 0.56, pointerEvents: 'none' }}>
                   <rect x="8" y="42" width="70" height="8" rx="1.5" fill="#94a3b8" stroke="#38bdf8" strokeWidth="1.5" />
                   <polygon points="48,6 32,34 45,34 38,56 60,26 47,26" fill="#fde047" stroke="#ca8a04" strokeWidth="1.2" />
                 </svg>
                 <div style={{ position: 'relative', zIndex: 2, transform: 'skewX(8deg)' }}>
-                  <div style={{ fontSize: 15, fontWeight: 900, color: '#fef08a', whiteSpace: 'nowrap' }}>勇敢者之路</div>
-                  <div style={{ fontSize: 10, color: '#bae6fd', marginTop: 2, whiteSpace: 'nowrap' }}>74m高空 · 走钢梁</div>
+                  <div style={{ fontSize: isTablet ? 17 : 15, fontWeight: 900, color: '#fef08a', whiteSpace: 'nowrap' }}>勇敢者之路</div>
+                  <div style={{ fontSize: 10.5, color: '#bae6fd', marginTop: 2, whiteSpace: 'nowrap' }}>74m高空 · 走钢梁</div>
+                </div>
+              </button>
+
+              {/* 7. 地下骰子 — Underground Chinchirorin Ceramic Bowl & 3 Dice SVG */}
+              <button
+                onClick={() => onNavigate('dice')}
+                style={{
+                  position: 'relative',
+                  overflow: 'hidden',
+                  padding: isTablet ? '13px 16px' : '10px 14px',
+                  border: '1.5px solid #34d399',
+                  borderRadius: 9,
+                  transform: 'skewX(-8deg)',
+                  background: 'linear-gradient(135deg, #052e23 0%, #065f46 52%, #78350f 100%)',
+                  boxShadow: '0 6px 16px rgba(52,211,153,0.34)',
+                  color: '#fff',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
+              >
+                <svg viewBox="0 0 92 64" style={{ position: 'absolute', right: 3, top: '50%', transform: 'translateY(-50%) skewX(8deg)', height: '90%', opacity: 0.72, pointerEvents: 'none' }}>
+                  {/* Top-down ceramic bowl */}
+                  <circle cx="56" cy="32" r="26" fill="#f5ecd8" stroke="#b91c1c" strokeWidth="3.2" />
+                  <circle cx="56" cy="32" r="21" fill="none" stroke="#991b1b" strokeWidth="1.4" strokeDasharray="4 3" />
+                  {/* 3 Dice inside bowl */}
+                  <rect x="42" y="19" width="12" height="12" rx="2.5" fill="#ffffff" stroke="#1e293b" strokeWidth="1.2" transform="rotate(-14 48 25)" />
+                  <circle cx="48" cy="25" r="2.2" fill="#dc2626" />
+                  <rect x="57" y="18" width="12" height="12" rx="2.5" fill="#ffffff" stroke="#1e293b" strokeWidth="1.2" transform="rotate(18 63 24)" />
+                  <circle cx="60" cy="21" r="1.4" fill="#0f172a" />
+                  <circle cx="66" cy="27" r="1.4" fill="#0f172a" />
+                  <rect x="49" y="34" width="12" height="12" rx="2.5" fill="#a7f3d0" stroke="#065f46" strokeWidth="1.2" transform="rotate(8 55 40)" />
+                  <circle cx="52" cy="37" r="1.3" fill="#064e3b" />
+                  <circle cx="55" cy="40" r="1.3" fill="#064e3b" />
+                  <circle cx="58" cy="43" r="1.3" fill="#064e3b" />
+                </svg>
+                <div style={{ position: 'relative', zIndex: 2, transform: 'skewX(8deg)' }}>
+                  <div style={{ fontSize: isTablet ? 17 : 15, fontWeight: 900, color: '#6ee7b7', whiteSpace: 'nowrap' }}>地下骰子</div>
+                  <div style={{ fontSize: 10.5, color: '#fde68a', marginTop: 2, whiteSpace: 'nowrap' }}>3D碗骰 · 大槻456</div>
                 </div>
               </button>
             </div>

@@ -465,7 +465,12 @@ class SoundEngine {
   }
 
   /** Fallback Web Speech Synthesis (used only if pre-recorded mp3 fails) */
-  public speak(text: string, characterId: CharacterId = 'kaiji', interrupt = true): void {
+  public speak(
+    text: string,
+    characterId: CharacterId = 'kaiji',
+    interrupt = true,
+    opts?: { rate?: number; pitch?: number }
+  ): void {
     if (!this.enabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
       if (interrupt) window.speechSynthesis.cancel();
@@ -473,8 +478,8 @@ class SoundEngine {
       utter.lang = 'zh-CN';
       if (this.zhVoice) utter.voice = this.zhVoice;
       const profile = CHAR_VOICE_PROFILE[characterId] || { pitch: 1.0, rate: 1.05, playbackRate: 1.0 };
-      utter.pitch = profile.pitch;
-      utter.rate = profile.rate;
+      utter.pitch = opts?.pitch ?? profile.pitch;
+      utter.rate = opts?.rate ?? profile.rate;
       utter.volume = Math.max(0, Math.min(1, this.getEffectiveLinearGain()));
       window.speechSynthesis.speak(utter);
     } catch {

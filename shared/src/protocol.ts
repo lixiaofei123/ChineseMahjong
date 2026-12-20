@@ -297,7 +297,7 @@ export interface FriendRequestItem {
 }
 
 export interface RoomInvitePayload {
-  gameType?: 'mahjong' | 'espoir' | 'brave';
+  gameType?: 'mahjong' | 'espoir' | 'brave' | 'dice';
   roomCode: string;
   fromUserId: string;
   fromNickname: string;
@@ -404,4 +404,120 @@ export interface BraveRoomSnapshot {
   myUserId: string;
   voiceEnabled?: boolean;
   voiceSession?: VoiceSessionState | null;
+}
+
+// ==================== 地下骰子 · 地下大通铺 (Chinchirorin) ====================
+export type DicePhase =
+  | 'waiting'
+  | 'dealer_offer'
+  | 'betting'
+  | 'dealer_rolling'
+  | 'players_rolling'
+  | 'round_settlement';
+
+export interface DiceRollEvent {
+  seq: number;
+  userId: string;
+  nickname: string;
+  characterId: CharacterId;
+  isDealer: boolean;
+  attempt: number; // 1..3
+  dice: [number, number, number];
+  isOutOfBowl: boolean;
+  ohtsukiSkillTriggered: boolean;
+  chargePower: number; // 0..1
+  hand: import('./diceEngine').DiceHandResult;
+  isReversal?: boolean;
+  ts: number;
+}
+
+export interface DicePlayerPublicState {
+  seatIndex: number;
+  userId: string;
+  nickname: string;
+  characterId: CharacterId;
+  isBot: boolean;
+  coins: number;
+  connected: boolean;
+  bet: number;
+  betLocked: boolean;
+  attemptsUsed: number;
+  finalHand: import('./diceEngine').DiceHandResult | null;
+  lastRoundDelta: number;
+  lastRoundMult: number;
+}
+
+export interface DiceRoundSettlementRow {
+  userId: string;
+  nickname: string;
+  characterId: CharacterId;
+  isDealer: boolean;
+  bet: number;
+  hand: import('./diceEngine').DiceHandResult | null;
+  delta: number;
+  mult: number;
+  coinsAfter: number;
+}
+
+export interface DiceRoundSettlement {
+  roundNumber: number;
+  dealerUserId: string;
+  dealerNickname: string;
+  dealerHand: import('./diceEngine').DiceHandResult | null;
+  nextDealerHint: string;
+  rows: DiceRoundSettlementRow[];
+  settledAt: number;
+}
+
+export interface DiceRoomSnapshot {
+  roomId: string;
+  roomCode: string;
+  hostUserId: string;
+  maxBet: number; // 2000 | 5000 | 20000
+  phase: DicePhase;
+  roundNumber: number;
+  dealerSeat: number;
+  dealerRoundCount: number; // 1 or 2
+  dealerOfferSeat: number;
+  activeRollSeat: number;
+  /** Random 5% (18°) danger zone start angle on the circular charge button for the current turn */
+  dangerStartDeg: number;
+  turnDeadlineAt: number | null;
+  players: DicePlayerPublicState[];
+  lastRoll: DiceRollEvent | null;
+  settlement: DiceRoundSettlement | null;
+  myUserId: string;
+  voiceEnabled?: boolean;
+  voiceSession?: VoiceSessionState | null;
+}
+
+export interface DiceMatchRecordSummary {
+  id: string;
+  roomCode: string;
+  roundNumber: number;
+  maxBet: number;
+  dealerNickname: string;
+  myDelta: number;
+  myHandLabel: string;
+  playerCount: number;
+  createdAt: string;
+}
+
+export interface DiceMatchReplayData {
+  id: string;
+  roomCode: string;
+  roundNumber: number;
+  maxBet: number;
+  dealerUserId: string;
+  players: {
+    seatIndex: number;
+    userId: string;
+    nickname: string;
+    characterId: CharacterId;
+    isBot: boolean;
+    bet: number;
+  }[];
+  rolls: DiceRollEvent[];
+  settlement: DiceRoundSettlement;
+  createdAt: string;
 }

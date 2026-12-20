@@ -8,6 +8,7 @@ import { authRouter } from './routes/authRoutes';
 import { playerRouter } from './routes/playerRoutes';
 import { pachinkoRouter } from './routes/pachinkoRoutes';
 import { braveRouter } from './routes/braveRoutes';
+import { diceRouter } from './routes/diceRoutes';
 import { createAdminRouter } from './routes/adminRoutes';
 import { GameWsServer } from './wsServer';
 
@@ -37,6 +38,7 @@ async function main() {
   app.use('/api/player', playerRouter);
   app.use('/api/pachinko', pachinkoRouter);
   app.use('/api/brave', braveRouter);
+  app.use('/api/dice', diceRouter);
   app.use(
     '/api/admin',
     createAdminRouter({

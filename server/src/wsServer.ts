@@ -18,6 +18,7 @@ import { buildUserProfile } from './routes/authRoutes';
 import { RoomManager } from './game/roomManager';
 import { EspoirManager } from './game/espoirManager';
 import { BraveManager } from './game/braveManager';
+import { DiceManager } from './game/diceManager';
 import { RoomBroadcaster } from './game/mahjongRoom';
 import { addFriendship, areFriends, getFriendIds, queryAll, queryOne, removeFriendship, runSql, saveDb } from './db';
 import { createLiveKitJoinToken } from './voice/livekitToken';
@@ -35,6 +36,7 @@ export class GameWsServer {
   public readonly roomManager: RoomManager;
   public readonly espoirManager: EspoirManager;
   public readonly braveManager: BraveManager;
+  public readonly diceManager: DiceManager;
   private heartbeatInterval: NodeJS.Timeout;
 
   constructor(server: http.Server) {
@@ -64,6 +66,7 @@ export class GameWsServer {
     this.roomManager = new RoomManager(broadcaster);
     this.espoirManager = new EspoirManager({ sendToUser: (uid, ev, pl) => this.sendToUser(uid, ev, pl) });
     this.braveManager = new BraveManager({ sendToUser: (uid, ev, pl) => this.sendToUser(uid, ev, pl) });
+    this.diceManager = new DiceManager({ sendToUser: (uid, ev, pl) => this.sendToUser(uid, ev, pl) });
     this.wss.on('connection', (ws, req) => this.handleConnection(ws, req));
 
     this.heartbeatInterval = setInterval(() => {
@@ -74,6 +77,7 @@ export class GameWsServer {
           this.roomManager.handleDisconnect(uid);
           this.espoirManager.handleDisconnect(uid);
           this.braveManager.handleDisconnect(uid);
+          this.diceManager.handleDisconnect(uid);
           continue;
         }
         conn.isAlive = false;
@@ -159,6 +163,19 @@ export class GameWsServer {
       }
     }
 
+    const existingDice = this.diceManager.getRoomForUser(payload.userId);
+    if (existingDice) {
+      const dProfile = buildUserProfile(payload.userId);
+      if (dProfile) {
+        this.diceManager.handleReconnect({
+          id: dProfile.id,
+          nickname: dProfile.nickname,
+          characterId: dProfile.equippedCharacter,
+          coins: dProfile.coins,
+        });
+      }
+    }
+
     ws.on('message', (raw) => {
       try {
         const msg = JSON.parse(String(raw)) as { event: string; payload?: Record<string, unknown> };
@@ -174,6 +191,7 @@ export class GameWsServer {
         this.roomManager.handleDisconnect(payload.userId);
         this.espoirManager.handleDisconnect(payload.userId);
         this.braveManager.handleDisconnect(payload.userId);
+        this.diceManager.handleDisconnect(payload.userId);
       }
     });
   }
@@ -619,7 +637,7 @@ export class GameWsServer {
         break;
       }
       case 'room:invite_response': {
-        const gameType = payload.gameType === 'espoir' ? 'espoir' : payload.gameType === 'brave' ? 'brave' : 'mahjong';
+        const gameType = payload.gameType === 'espoir' ? 'espoir' : payload.gameType === 'brave' ? 'brave' : payload.gameType === 'dice' ? 'dice' : 'mahjong';
         const roomCode = String(payload.roomCode || '');
         const accept = Boolean(payload.accept);
         const fromUserId = String(payload.fromUserId || '');
@@ -659,6 +677,21 @@ export class GameWsServer {
           }
           break;
         }
+        if (gameType === 'dice') {
+          const dres = this.diceManager.joinByCode(
+            {
+              id: profile.id,
+              nickname: profile.nickname,
+              characterId: profile.equippedCharacter,
+              coins: profile.coins,
+            },
+            roomCode
+          );
+          if (!dres.ok) {
+            this.sendRaw(conn.ws, 'error', { message: dres.error || '加入地下骰子房间失败' });
+          }
+          break;
+        }
         const res = this.roomManager.joinByCode(playerInfo, roomCode);
         if (!res.ok) {
           if (res.activeRoomCode) {
@@ -683,26 +716,31 @@ export class GameWsServer {
         const mjRoom = this.roomManager.getRoomForUser(userId);
         const esRoom = !mjRoom ? this.espoirManager.getRoomForUser(userId) : null;
         const brRoom = !mjRoom && !esRoom ? this.braveManager.getRoomForUser(userId) : null;
-        if (!mjRoom && !esRoom && !brRoom) {
+        const dcRoom = !mjRoom && !esRoom && !brRoom ? this.diceManager.getRoomForUser(userId) : null;
+        if (!mjRoom && !esRoom && !brRoom && !dcRoom) {
           this.sendRaw(conn.ws, 'error', { message: '你当前不在房间内' });
           break;
         }
-        const activeRoom = mjRoom || esRoom || brRoom!;
+        const activeRoom = mjRoom || esRoom || brRoom || dcRoom!;
         const roomName = mjRoom
           ? `mahjong_${mjRoom.roomId}`
           : esRoom
           ? `espoir_${esRoom.roomId}`
-          : `brave_${brRoom!.roomId}`;
+          : brRoom
+          ? `brave_${brRoom.roomId}`
+          : `dice_${dcRoom!.roomId}`;
         createLiveKitJoinToken({ roomName, userId: profile.id, nickname: profile.nickname })
           .then((tokRes) => {
             if (!tokRes.ok) {
               this.sendRaw(conn.ws, 'error', { message: tokRes.error });
               return;
             }
-            // Brave Men Road is strictly audio-only (no video)
-            const mode: 'audio' | 'video' = brRoom ? 'audio' : payload.mode === 'video' ? 'video' : 'audio';
+            // Brave Men Road & Underground Dice are strictly audio-only (no video)
+            const mode: 'audio' | 'video' = (brRoom || dcRoom) ? 'audio' : payload.mode === 'video' ? 'video' : 'audio';
             const started = brRoom
               ? brRoom.startVoiceSession(profile.id, profile.nickname)
+              : dcRoom
+              ? dcRoom.startVoiceSession(profile.id, profile.nickname)
               : (mjRoom || esRoom!).startVoiceSession(profile.id, profile.nickname, mode);
             if (!started.ok) {
               this.sendRaw(conn.ws, 'error', { message: started.error });
@@ -720,7 +758,9 @@ export class GameWsServer {
                 ? mjRoom.seats.filter((s) => s.userId && s.userId !== profile.id && s.connected && !s.isBot).map((s) => s.userId!)
                 : esRoom
                 ? esRoom.seats.filter((s): s is NonNullable<typeof s> => Boolean(s && s.userId !== profile.id && s.connected && !s.isBot)).map((s) => s.userId)
-                : brRoom!.players.filter((p) => p.userId !== profile.id && p.connected).map((p) => p.userId);
+                : brRoom
+                ? brRoom.players.filter((p) => p.userId !== profile.id && p.connected).map((p) => p.userId)
+                : dcRoom!.players.filter((p) => p.userId !== profile.id && p.connected && !p.isBot).map((p) => p.userId);
               for (const uid of targetUserIds) {
                 this.sendToUser(uid, 'voice:invite', {
                   mode: sessionMode,
@@ -742,11 +782,12 @@ export class GameWsServer {
         const mjRoom = this.roomManager.getRoomForUser(userId);
         const esRoom = !mjRoom ? this.espoirManager.getRoomForUser(userId) : null;
         const brRoom = !mjRoom && !esRoom ? this.braveManager.getRoomForUser(userId) : null;
-        if (!mjRoom && !esRoom && !brRoom) {
+        const dcRoom = !mjRoom && !esRoom && !brRoom ? this.diceManager.getRoomForUser(userId) : null;
+        if (!mjRoom && !esRoom && !brRoom && !dcRoom) {
           this.sendRaw(conn.ws, 'error', { message: '你当前不在房间内' });
           break;
         }
-        const activeRoom = mjRoom || esRoom || brRoom!;
+        const activeRoom = mjRoom || esRoom || brRoom || dcRoom!;
         const joined = activeRoom.joinVoiceSession(profile.id);
         if (!joined.ok) {
           this.sendRaw(conn.ws, 'error', { message: joined.error });
@@ -756,7 +797,9 @@ export class GameWsServer {
           ? `mahjong_${mjRoom.roomId}`
           : esRoom
           ? `espoir_${esRoom.roomId}`
-          : `brave_${brRoom!.roomId}`;
+          : brRoom
+          ? `brave_${brRoom.roomId}`
+          : `dice_${dcRoom!.roomId}`;
         createLiveKitJoinToken({ roomName, userId: profile.id, nickname: profile.nickname })
           .then((tokRes) => {
             if (!tokRes.ok) {
@@ -787,7 +830,8 @@ export class GameWsServer {
         const mjRoom = this.roomManager.getRoomForUser(userId);
         const esRoom = !mjRoom ? this.espoirManager.getRoomForUser(userId) : null;
         const brRoom = !mjRoom && !esRoom ? this.braveManager.getRoomForUser(userId) : null;
-        const activeRoom = mjRoom || esRoom || brRoom;
+        const dcRoom = !mjRoom && !esRoom && !brRoom ? this.diceManager.getRoomForUser(userId) : null;
+        const activeRoom = mjRoom || esRoom || brRoom || dcRoom;
         if (!activeRoom) break;
         const res = activeRoom.leaveVoiceSession(userId);
         if (res.ended) {
@@ -795,7 +839,9 @@ export class GameWsServer {
             ? mjRoom.seats.filter((s) => s.userId && s.connected && !s.isBot).map((s) => s.userId!)
             : esRoom
             ? esRoom.seats.filter((x): x is NonNullable<typeof x> => Boolean(x && x.connected && !x.isBot)).map((x) => x.userId)
-            : brRoom!.players.filter((p) => p.connected).map((p) => p.userId);
+            : brRoom
+            ? brRoom.players.filter((p) => p.connected).map((p) => p.userId)
+            : dcRoom!.players.filter((p) => p.connected && !p.isBot).map((p) => p.userId);
           for (const uid of targetIds) {
             this.sendToUser(uid, 'voice:ended', { reason: '房间语音通话已结束' });
           }
@@ -807,7 +853,8 @@ export class GameWsServer {
         const mjRoom = this.roomManager.getRoomForUser(userId);
         const esRoom = !mjRoom ? this.espoirManager.getRoomForUser(userId) : null;
         const brRoom = !mjRoom && !esRoom ? this.braveManager.getRoomForUser(userId) : null;
-        const activeRoom = mjRoom || esRoom || brRoom;
+        const dcRoom = !mjRoom && !esRoom && !brRoom ? this.diceManager.getRoomForUser(userId) : null;
+        const activeRoom = mjRoom || esRoom || brRoom || dcRoom;
         if (!activeRoom) break;
         const res = activeRoom.endVoiceSession(userId);
         if (!res.ok) {
@@ -818,7 +865,9 @@ export class GameWsServer {
           ? mjRoom.seats.filter((s) => s.userId && s.connected && !s.isBot).map((s) => s.userId!)
           : esRoom
           ? esRoom.seats.filter((x): x is NonNullable<typeof x> => Boolean(x && x.connected && !x.isBot)).map((x) => x.userId)
-          : brRoom!.players.filter((p) => p.connected).map((p) => p.userId);
+          : brRoom
+          ? brRoom.players.filter((p) => p.connected).map((p) => p.userId)
+          : dcRoom!.players.filter((p) => p.connected && !p.isBot).map((p) => p.userId);
         for (const uid of targetIds) {
           this.sendToUser(uid, 'voice:ended', { reason: `${profile.nickname} 已关闭房间语音` });
         }
@@ -1009,6 +1058,119 @@ export class GameWsServer {
         this.sendRaw(conn.ws, 'room:invite_sent', { targetUserId: targetId });
         break;
       }
+      case 'dice:create': {
+        const res = this.diceManager.createRoom({
+          id: profile.id,
+          nickname: profile.nickname,
+          characterId: profile.equippedCharacter,
+          coins: profile.coins,
+        });
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'dice:join': {
+        const res = this.diceManager.joinByCode(
+          {
+            id: profile.id,
+            nickname: profile.nickname,
+            characterId: profile.equippedCharacter,
+            coins: profile.coins,
+          },
+          String(payload.roomCode || '')
+        );
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'dice:add_bot': {
+        const dr = this.diceManager.getRoomForUser(userId);
+        if (!dr) return;
+        const res = dr.addBot(userId);
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'dice:remove_bot': {
+        const dr = this.diceManager.getRoomForUser(userId);
+        if (!dr) return;
+        const res = dr.removeBot(userId, payload.botUserId ? String(payload.botUserId) : undefined);
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'dice:set_max_bet': {
+        const dr = this.diceManager.getRoomForUser(userId);
+        if (!dr) return;
+        const res = dr.setMaxBet(userId, Number(payload.maxBet || 20000));
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'dice:start': {
+        const dr = this.diceManager.getRoomForUser(userId);
+        if (!dr) return;
+        const res = dr.startGame(userId);
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'dice:dealer_respond': {
+        const dr = this.diceManager.getRoomForUser(userId);
+        if (!dr) return;
+        const res = dr.respondDealerOffer(userId, Boolean(payload.accept));
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'dice:bet': {
+        const dr = this.diceManager.getRoomForUser(userId);
+        if (!dr) return;
+        const res = dr.placeBet(userId, Number(payload.amount || 100));
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'dice:roll': {
+        const dr = this.diceManager.getRoomForUser(userId);
+        if (!dr) return;
+        const res = dr.performRoll(userId, Number(payload.releaseAngleDeg ?? 180), Number(payload.chargePower ?? 0.7));
+        if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
+        break;
+      }
+      case 'dice:next_round': {
+        const dr = this.diceManager.getRoomForUser(userId);
+        if (!dr) return;
+        dr.requestNextRound(userId);
+        break;
+      }
+      case 'dice:leave': {
+        this.diceManager.leaveRoom(userId);
+        this.sendRaw(conn.ws, 'dice:left', { ok: true });
+        break;
+      }
+      case 'dice:invite': {
+        const dr = this.diceManager.getRoomForUser(userId);
+        if (!dr) {
+          this.sendRaw(conn.ws, 'error', { message: '你当前不在地下骰子房间中' });
+          break;
+        }
+        const targetId = String(payload.targetUserId || '');
+        if (!targetId || !areFriends(profile.id, targetId)) {
+          this.sendRaw(conn.ws, 'error', { message: '只能邀请好友加入房间' });
+          break;
+        }
+        const targetConn = this.clientsByUserId.get(targetId);
+        if (!targetConn || targetConn.ws.readyState !== WebSocket.OPEN) {
+          this.sendRaw(conn.ws, 'error', { message: '该好友当前不在线' });
+          break;
+        }
+        if (this.getUserPresenceStatus(targetId) === 'in_game') {
+          this.sendRaw(conn.ws, 'error', { message: '该好友正在游戏中，暂时无法邀请' });
+          break;
+        }
+        this.sendToUser(targetId, 'room:invite_received', {
+          gameType: 'dice',
+          roomCode: dr.roomCode,
+          fromUserId: profile.id,
+          fromNickname: profile.nickname,
+          fromCharacterId: profile.equippedCharacter,
+        });
+        this.sendRaw(conn.ws, 'room:invite_sent', { targetUserId: targetId });
+        break;
+      }
     }
   }
 
@@ -1063,6 +1225,11 @@ export class GameWsServer {
     if (brRoom) {
       if (brRoom.status === 'playing') return 'in_game';
       if (brRoom.status === 'waiting') return 'in_room';
+    }
+    const dcRoom = this.diceManager.getRoomForUser(uid);
+    if (dcRoom) {
+      if (dcRoom.phase !== 'waiting') return 'in_game';
+      return 'in_room';
     }
     return 'idle';
   }

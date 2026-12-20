@@ -214,6 +214,18 @@ export async function initDatabase(): Promise<void> {
       delivered INTEGER NOT NULL DEFAULT 0
     );
 
+    CREATE TABLE IF NOT EXISTS dice_match_records (
+      id TEXT PRIMARY KEY,
+      room_code TEXT NOT NULL,
+      round_number INTEGER NOT NULL,
+      max_bet INTEGER NOT NULL,
+      dealer_nickname TEXT NOT NULL,
+      player_count INTEGER NOT NULL,
+      participant_ids TEXT NOT NULL,
+      replay_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS admin_audit_logs (
       id TEXT PRIMARY KEY,
       admin_id TEXT NOT NULL,
