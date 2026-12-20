@@ -451,7 +451,8 @@ export class BraveRoom {
   public handleWindIdle(userId: string): void {
     if (this.status !== 'playing') return;
     const p = this.getPlayer(userId);
-    if (!p || p.status !== 'wind') return;
+    // Only count windIdle AFTER the player has landed their 1st wind hit!
+    if (!p || p.status !== 'wind' || p.windHits < 1) return;
     const now = Date.now();
     const cfg = getBraveStepConfig(this.seed, this.tier, p.step, true, p.windHits);
     const minSweepIntervalMs = Math.max(450, Math.floor((1 / Math.max(0.2, cfg.speed)) * 480));

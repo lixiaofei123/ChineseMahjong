@@ -724,8 +724,8 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
           if (pointerElRef.current) {
             pointerElRef.current.style.left = `${pos * 100}%`;
           }
-          // Detect wind idle pass (pointer crosses entire safe zone without click)
-          if (me.status === 'wind' && !inWindWarn) {
+          // Detect wind idle pass ONLY AFTER player has landed their 1st wind hit (me.windHits >= 1)!
+          if (me.status === 'wind' && !inWindWarn && me.windHits >= 1) {
             const inSafe = pos >= cfg.zoneLeft && pos <= cfg.zoneRight;
             if (inSafe) {
               tRef.windEnteredSafe = true;
@@ -2661,7 +2661,7 @@ export const BraveRoadPage: React.FC<BraveRoadPageProps> = ({
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: isTablet ? 12 : 10.5, color: inWind ? '#fde047' : '#cbd5e1', fontWeight: 700, textShadow: '0 1px 4px rgba(0,0,0,0.9)' }}>
-              <span>{inWind ? `点错直接吹落！当前放空 ${myPlayer?.windIdle ?? 0}/3` : '无风自由瞄准（无超时）· 安全区每步跳变'}</span>
+              <span>{inWind ? ((myPlayer?.windHits ?? 0) === 0 ? '狂风首击不计放空（点错直接吹落）· 命中后开始计放空' : `点错直接吹落！当前放空 ${myPlayer?.windIdle ?? 0}/3`) : '无风自由瞄准（无超时）· 安全区每步跳变'}</span>
               <span>安全区 {Math.round(displayedZone.zoneWidth * 100)}%</span>
             </div>
 
