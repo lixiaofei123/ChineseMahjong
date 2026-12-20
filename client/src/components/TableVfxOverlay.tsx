@@ -790,6 +790,53 @@ export const TableVfxOverlay: React.FC<TableVfxOverlayProps> = ({ activeVfx, low
           accentColor={charDef.accentColor}
           fontSize={displayLabel.length >= 3 ? 68 : 88}
         />
+        {(activeVfx.type === 'chi' || activeVfx.type === 'pong' || activeVfx.type === 'kong') &&
+          activeVfx.meldTiles &&
+          activeVfx.meldTiles.length > 0 && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                marginTop: -2,
+                marginBottom: 4,
+                padding: '5px 14px',
+                borderRadius: 8,
+                background: 'rgba(4, 6, 14, 0.72)',
+                border: `1px solid ${charDef.accentColor}88`,
+                position: 'relative',
+                zIndex: 5,
+                transform: 'rotate(2.5deg)',
+              }}
+            >
+              {activeVfx.meldTiles.map((mt, mIdx) => {
+                const isConcealed = Boolean(activeVfx.concealedKong);
+                const isClaimed =
+                  !isConcealed &&
+                  activeVfx.type === 'chi' &&
+                  activeVfx.highlightTile === mt;
+                return (
+                  <div
+                    key={`vfx-mt-${mIdx}-${mt}`}
+                    style={{
+                      transform: isClaimed ? 'translateY(-5px) scale(1.08)' : undefined,
+                      filter: isClaimed
+                        ? 'drop-shadow(0 0 12px #fde047) drop-shadow(0 0 22px #f59e0b)'
+                        : undefined,
+                    }}
+                  >
+                    <MahjongTile
+                      code={isConcealed ? undefined : mt}
+                      faceDown={isConcealed}
+                      size="md"
+                      highlight={isClaimed || (!isConcealed && activeVfx.type !== 'chi')}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          )}
         {activeVfx.type === 'hu' && (
           <div
             style={{

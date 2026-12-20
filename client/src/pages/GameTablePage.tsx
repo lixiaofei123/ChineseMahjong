@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AI_DIFFICULTY_LABELS,
   CHARACTER_MAP,
@@ -24,9 +24,10 @@ import { VolumeControlButton } from '../components/VolumeControlButton';
 import { voiceClient } from '../audio/voiceClient';
 import { useIsTablet } from '../hooks/useIsTablet';
 import { TableVfxOverlay } from '../components/TableVfxOverlay';
+import { RoomHistoryModal } from '../components/RoomHistoryModal';
 import { HuBufferOverlay } from '../components/HuBufferOverlay';
 import { SettlementOverlay } from './SettlementOverlay';
-import { Bot, LogOut, MessageSquare, Mic, MicOff, PhoneCall, PhoneOff, Send, Video, VideoOff, Volume2, VolumeX } from 'lucide-react';
+import { Bot, LogOut, MessageSquare, Mic, MicOff, PhoneCall, PhoneOff, Send, Video, VideoOff, Volume2, VolumeX , Trophy } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 
 interface ChatBubble {
@@ -217,6 +218,10 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
   const [stackModalSeat, setStackModalSeat] = useState<number | null>(null);
   const [voiceModePickerOpen, setVoiceModePickerOpen] = useState(false);
   const [huBufferDoneKey, setHuBufferDoneKey] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [freshDrawnTile, setFreshDrawnTile] = useState<TileCode | null>(null);
+  const lastDrawnKeyRef = useRef<string>('');
+  const freshDrawnTimerRef = useRef<number | null>(null);
 
   const settlementKey = room.settlement
     ? `${room.handNumber}-${room.settlement.winnerSeat ?? 'd'}-${room.settlement.winType}-${room.settlement.totalFan}-${room.settlement.winningTile ?? ''}`
@@ -242,13 +247,45 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
   const topSeat = (mySeat + 2) % 4;
   const leftSeat = (mySeat + 3) % 4;
 
-  const isMyTurn = room.status === 'playing' && room.currentTurnSeat === mySeat && room.pendingClaims.length === 0;
+  const isMyTurn =
+    room.status === 'playing' &&
+    room.currentTurnSeat === mySeat &&
+    room.pendingClaims.length === 0 &&
+    !room.awaitingOtherClaims;
   const myHand = me?.hand || [];
 
   // Reset selection & chi picker when turn/claims/hand change
   useEffect(() => {
     setSelectedIdx(null);
   }, [myHand.length, room.currentTurnSeat]);
+
+  // Keep newly drawn tile separated on the far right for 1.0s before slotting into sorted hand!
+  useEffect(() => {
+    if (!isMyTurn || !me?.lastDrawn || myHand.length % 3 !== 2) {
+      if (freshDrawnTimerRef.current) {
+        window.clearTimeout(freshDrawnTimerRef.current);
+        freshDrawnTimerRef.current = null;
+      }
+      setFreshDrawnTile(null);
+      return;
+    }
+    const drawKey = `${room.handNumber}-${room.wallRemaining}-${me.lastDrawn}-${myHand.length}`;
+    if (drawKey !== lastDrawnKeyRef.current) {
+      lastDrawnKeyRef.current = drawKey;
+      setFreshDrawnTile(me.lastDrawn);
+      if (freshDrawnTimerRef.current) window.clearTimeout(freshDrawnTimerRef.current);
+      freshDrawnTimerRef.current = window.setTimeout(() => {
+        setFreshDrawnTile(null);
+        freshDrawnTimerRef.current = null;
+      }, 1000);
+    }
+  }, [isMyTurn, me?.lastDrawn, myHand.length, room.handNumber, room.wallRemaining]);
+
+  useEffect(() => {
+    return () => {
+      if (freshDrawnTimerRef.current) window.clearTimeout(freshDrawnTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     setChiPickerOpen(false);
@@ -1092,6 +1129,15 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
         )}
 
         <button
+          onClick={() => setHistoryOpen(true)}
+          className="kaiji-btn-secondary"
+          style={{ padding: '5px 8px', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}
+          title="查看本房对局战绩与每局手牌"
+        >
+          <Trophy size={13} color="#fbbf24" />
+          <span>战绩{room.handHistory && room.handHistory.length > 0 ? `(${room.handHistory.length})` : ''}</span>
+        </button>
+        <button
           onClick={() => onToggleAutoManage(!me.isAutoManaged)}
           className={me.isAutoManaged ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
           style={{ padding: '5px 8px', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}
@@ -1137,7 +1183,26 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
       {renderStackZone(room.players[rightSeat], 'right')}
       {renderStackZone(me, 'bottom')}
 
-      {/* Subtle Side Hand-Count Indicators (directly below avatar card, above meld/flower stack) */}
+      {/* Subtle Hand-Count Indicators for ALL 3 Opponents (Top, Left, Right) */}
+      <div
+        style={{
+          position: 'absolute',
+          top: isTablet ? 74 : 58,
+          left: '50%',
+          transform: 'translateX(-50%)',
+          fontSize: isTablet ? 12 : 10,
+          color: '#cbd5e1',
+          background: 'rgba(10,14,24,0.72)',
+          padding: '1px 8px',
+          borderRadius: 99,
+          border: '1px solid rgba(148,163,184,0.28)',
+          zIndex: 12,
+          pointerEvents: 'none',
+          whiteSpace: 'nowrap',
+        }}
+      >
+        对家手牌 {room.players[topSeat].handCount} 张
+      </div>
       <div style={{ position: 'absolute', top: isTablet ? 324 : 120, left: isTablet ? 16 : 12, fontSize: isTablet ? 12.5 : 10, color: '#cbd5e1', zIndex: 12, pointerEvents: 'none' }}>
         手牌 {room.players[leftSeat].handCount} 张
       </div>
@@ -1256,7 +1321,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
         )}
 
         {/* Floating My-Turn / Claim Indicator Banner (position: absolute -> ZERO layout shift!) */}
-        {(isMyTurn || room.pendingClaims.length > 0) && (
+        {(isMyTurn || room.pendingClaims.length > 0 || (room.status === 'playing' && room.awaitingOtherClaims)) && (
           <div
             style={{
               position: 'absolute',
@@ -1286,9 +1351,11 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
             >
               {room.pendingClaims.length > 0
                 ? `⚡ 可响应操作（剩余 ${countdown}s）`
-                : me?.isTing
-                  ? `🔥 已报听锁定（+1番）：只能自摸或等点炮`
-                  : `🎯 轮到你出牌！（剩余 ${countdown}s）点选后点「出牌」`}
+                : room.awaitingOtherClaims
+                  ? `⏳ 等待其他玩家响应...`
+                  : me?.isTing
+                    ? `🔥 已报听锁定（+1番）：只能自摸或等点炮`
+                    : `🎯 轮到你出牌！（剩余 ${countdown}s）点选后点「出牌」`}
             </div>
           </div>
         )}
@@ -1522,29 +1589,64 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
               zIndex: 22,
             }}
           >
-            {myHand.map((t, idx) => {
-              const isLockedTile = Boolean(me?.isTing && idx !== myHand.length - 1);
-              const isFreshFlower = isFlower(t);
-              return (
-                <div
-                  key={`${t}-${idx}`}
-                  style={isFreshFlower && idx === myHand.length - 1 ? { marginLeft: 8 } : undefined}
-                >
-                  <MahjongTile
-                    code={t}
-                    responsiveHand
-                    backStyle={user.equippedTileBack}
-                    selected={selectedIdx === idx}
-                    highlight={isFreshFlower}
-                    recommended={!isFreshFlower && recommendedDiscardIndices.has(idx)}
-                    dimmed={isLockedTile}
-                    onClick={() => {
-                      if (!isFreshFlower) handleTileTap(idx);
+            {(() => {
+              const freshOrigIdx = freshDrawnTile ? myHand.lastIndexOf(freshDrawnTile) : -1;
+              const ordered = myHand.map((t, idx) => ({ t, idx, isFresh: false }));
+              if (freshOrigIdx !== -1) {
+                const [picked] = ordered.splice(freshOrigIdx, 1);
+                picked.isFresh = true;
+                ordered.push(picked);
+              }
+              return ordered.map(({ t, idx, isFresh }, renderPos) => {
+                const isLockedTile = Boolean(me?.isTing && idx !== myHand.length - 1);
+                const isFreshFlower = isFlower(t);
+                const separatedRight = isFresh || (isFreshFlower && renderPos === ordered.length - 1);
+                return (
+                  <div
+                    key={`${t}-${idx}`}
+                    style={{
+                      position: 'relative',
+                      marginLeft: separatedRight ? 14 : undefined,
+                      transition: 'margin-left 0.18s ease',
                     }}
-                  />
-                </div>
-              );
-            })}
+                  >
+                    {isFresh && (
+                      <span
+                        style={{
+                          position: 'absolute',
+                          top: -15,
+                          left: '50%',
+                          transform: 'translateX(-50%)',
+                          fontSize: 9,
+                          fontWeight: 900,
+                          color: '#fef08a',
+                          background: 'rgba(180,83,9,0.92)',
+                          border: '1px solid #facc15',
+                          borderRadius: 4,
+                          padding: '0 4px',
+                          whiteSpace: 'nowrap',
+                          pointerEvents: 'none',
+                        }}
+                      >
+                        新摸
+                      </span>
+                    )}
+                    <MahjongTile
+                      code={t}
+                      responsiveHand
+                      backStyle={user.equippedTileBack}
+                      selected={selectedIdx === idx}
+                      highlight={isFreshFlower || isFresh}
+                      recommended={!isFreshFlower && recommendedDiscardIndices.has(idx)}
+                      dimmed={isLockedTile}
+                      onClick={() => {
+                        if (!isFreshFlower) handleTileTap(idx);
+                      }}
+                    />
+                  </div>
+                );
+              });
+            })()}
           </div>
         </div>
       </div>
@@ -1888,6 +1990,15 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
           settlement={room.settlement}
           onNextRound={onReadyNext}
           onBackToLobby={onLeave}
+          onOpenRoomHistory={() => setHistoryOpen(true)}
+        />
+      )}
+
+      {historyOpen && (
+        <RoomHistoryModal
+          room={room}
+          backStyle={user.equippedTileBack}
+          onClose={() => setHistoryOpen(false)}
         />
       )}
     </div>

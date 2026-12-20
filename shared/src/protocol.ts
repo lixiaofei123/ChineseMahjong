@@ -134,8 +134,29 @@ export interface RoomStateSnapshot {
   selfActions: SelfActionOption[];
   tingDiscardTiles: TileCode[];
   settlement: RoundSettlement | null;
+  /** True when another player is responding to chi/pong/kong/hu/robbing-kong or flower replacement */
+  awaitingOtherClaims?: boolean;
+  /** Full per-hand history of this room (winner, fan, deltas & winner's full hand) */
+  handHistory?: RoomHandHistoryItem[];
   voiceEnabled: boolean;
   voiceSession: VoiceSessionState | null;
+}
+
+export interface RoomHandHistoryItem {
+  handNumber: number;
+  roundWind: Wind;
+  isDraw: boolean;
+  winnerSeat: number | null;
+  loserSeat: number | null;
+  winType: RoundSettlement['winType'];
+  totalFan: number;
+  fans: FanItem[];
+  winningTile: TileCode | null;
+  winnerHand: TileCode[];
+  winnerMelds: Meld[];
+  winnerFlowers: TileCode[];
+  coinDeltas: number[];
+  playerNicknames: string[];
 }
 
 export interface GameVfxEvent {
@@ -149,6 +170,12 @@ export interface GameVfxEvent {
   subLabel?: string;
   fanTotal?: number;
   tiles?: TileCode[];
+  /** Specific meld tiles for chi / pong / kong VFX */
+  meldTiles?: TileCode[];
+  /** The claimed tile to highlight/glow in chi / pong / kong VFX */
+  highlightTile?: TileCode;
+  /** True for concealed kong (暗杠): renders 4 face-down tile backs */
+  concealedKong?: boolean;
 }
 
 export type AnnouncementDisplayType = 'marquee' | 'popup' | 'center' | 'maintenance';

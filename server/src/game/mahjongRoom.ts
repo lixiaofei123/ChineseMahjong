@@ -14,6 +14,7 @@ import {
   PublicPlayerState,
   ReplayFrame,
   RoomRules,
+  RoomHandHistoryItem,
   RoomStateSnapshot,
   RoundSettlement,
   SelfActionOption,
@@ -88,6 +89,7 @@ export class MahjongRoom {
   public turnDeadlineMs = 0;
   public lastDiscard: { seatIndex: number; tile: TileCode } | null = null;
   public settlement: RoundSettlement | null = null;
+  public handHistory: RoomHandHistoryItem[] = [];
   public voiceSession: { mode: 'audio' | 'video'; hostUserId: string; hostNickname: string; participantIds: Set<string> } | null = null;
   public lastActivityAt = Date.now();
 
@@ -877,9 +879,12 @@ export class MahjongRoom {
         id: uuidv4(),
         type: 'kong',
         seatIndex,
+        nickname: seat.nickname,
         characterId: seat.characterId,
         tile,
         label: '暗杠',
+        meldTiles: [tile, tile, tile, tile],
+        concealedKong: true,
       });
       this.recordReplayFrame(seatIndex, 'kong', `${seat.nickname} 暗杠`, tile);
       if (this.drawTileForSeat(seatIndex, true)) {
@@ -948,9 +953,13 @@ export class MahjongRoom {
       id: uuidv4(),
       type: 'kong',
       seatIndex,
+      nickname: seat.nickname,
       characterId: seat.characterId,
       tile,
       label: '补杠',
+      meldTiles: [tile, tile, tile, tile],
+      highlightTile: tile,
+      concealedKong: false,
     });
     this.recordReplayFrame(seatIndex, 'kong', `${seat.nickname} 补杠 ${TILE_LABELS[tile] || tile}`, tile);
     if (this.drawTileForSeat(seatIndex, true)) {
@@ -1266,9 +1275,13 @@ export class MahjongRoom {
           id: uuidv4(),
           type: 'kong',
           seatIndex: kongOrPongSeat,
+          nickname: seat.nickname,
           characterId: seat.characterId,
           tile,
           label: '明杠',
+          meldTiles: [tile, tile, tile, tile],
+          highlightTile: tile,
+          concealedKong: false,
         });
         this.recordReplayFrame(kongOrPongSeat, 'kong', `${seat.nickname} 明杠 ${TILE_LABELS[tile] || tile}`, tile);
         if (this.drawTileForSeat(kongOrPongSeat, true)) {
@@ -1292,9 +1305,12 @@ export class MahjongRoom {
           id: uuidv4(),
           type: 'pong',
           seatIndex: kongOrPongSeat,
+          nickname: seat.nickname,
           characterId: seat.characterId,
           tile,
           label: '碰',
+          meldTiles: [tile, tile, tile],
+          highlightTile: tile,
         });
         this.recordReplayFrame(kongOrPongSeat, 'pong', `${seat.nickname} 碰 ${TILE_LABELS[tile] || tile}`, tile);
         this.beginTurn(kongOrPongSeat);
@@ -1319,9 +1335,12 @@ export class MahjongRoom {
         id: uuidv4(),
         type: 'chi',
         seatIndex: chiSeat,
+        nickname: seat.nickname,
         characterId: seat.characterId,
         tile,
         label: '吃',
+        meldTiles,
+        highlightTile: tile,
       });
       this.recordReplayFrame(chiSeat, 'chi', `${seat.nickname} 吃 ${TILE_LABELS[tile] || tile}`, tile);
       this.beginTurn(chiSeat);
@@ -1513,6 +1532,22 @@ export class MahjongRoom {
       isMatchOver,
       nextRoundCountdownSec: 0,
     };
+    this.handHistory.push({
+      handNumber: this.handNumber,
+      roundWind: this.roundWind,
+      isDraw: false,
+      winnerSeat,
+      loserSeat,
+      winType,
+      totalFan,
+      fans: finalFans,
+      winningTile,
+      winnerHand: sortTiles(winner.hand),
+      winnerMelds: winner.melds.map((m) => ({ ...m, tiles: [...m.tiles] })),
+      winnerFlowers: [...winner.flowers],
+      coinDeltas: [...coinDeltas],
+      playerNicknames: this.seats.map((s) => s.nickname),
+    });
 
     for (const s of this.seats) {
       s.ready = s.isBot;
@@ -1560,6 +1595,22 @@ export class MahjongRoom {
       isMatchOver,
       nextRoundCountdownSec: 0,
     };
+    this.handHistory.push({
+      handNumber: this.handNumber,
+      roundWind: this.roundWind,
+      isDraw: true,
+      winnerSeat: null,
+      loserSeat: null,
+      winType: 'draw',
+      totalFan: 0,
+      fans: [],
+      winningTile: null,
+      winnerHand: [],
+      winnerMelds: [],
+      winnerFlowers: [],
+      coinDeltas: [0, 0, 0, 0],
+      playerNicknames: this.seats.map((s) => s.nickname),
+    });
 
     for (const s of this.seats) {
       s.ready = s.isBot;
@@ -1701,6 +1752,11 @@ export class MahjongRoom {
       selfActions: this.getSelfActions(viewerSeat),
       tingDiscardTiles: this.getTingDiscardTiles(viewerSeat),
       settlement: this.settlement,
+      awaitingOtherClaims:
+        (this.pendingClaimsBySeat.size > 0 && !(this.pendingClaimsBySeat.get(viewerSeat)?.length)) ||
+        (this.pendingRobbingKong !== null && !this.pendingRobbingKong.eligibleSeats.has(viewerSeat)) ||
+        this.pendingFlowerSeat !== null,
+      handHistory: this.handHistory,
       voiceEnabled: isLiveKitConfigured(),
       voiceSession: this.voiceSession
         ? {

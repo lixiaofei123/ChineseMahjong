@@ -13,6 +13,7 @@ interface SettlementOverlayProps {
   settlement: RoundSettlement;
   onNextRound: () => void;
   onBackToLobby: () => void;
+  onOpenRoomHistory?: () => void;
 }
 
 export const SettlementOverlay: React.FC<SettlementOverlayProps> = ({
@@ -20,6 +21,7 @@ export const SettlementOverlay: React.FC<SettlementOverlayProps> = ({
   settlement,
   onNextRound,
   onBackToLobby,
+  onOpenRoomHistory,
 }) => {
   const [displayFan, setDisplayFan] = useState(0);
   const [countdown, setCountdown] = useState(settlement.nextRoundCountdownSec);
@@ -626,6 +628,15 @@ export const SettlementOverlay: React.FC<SettlementOverlayProps> = ({
               borderTop: '1px solid rgba(251,191,36,0.28)',
             }}
           >
+            {onOpenRoomHistory && (
+              <button
+                className={settlement.isMatchOver ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
+                style={{ padding: '7px 16px', fontSize: 13 }}
+                onClick={onOpenRoomHistory}
+              >
+                📜 本房战绩 ({room.handHistory?.length || 0}局)
+              </button>
+            )}
             <button className="kaiji-btn-secondary" style={{ padding: '7px 20px', fontSize: 13 }} onClick={onBackToLobby}>
               退出返回大厅
             </button>
