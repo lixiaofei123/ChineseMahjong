@@ -219,7 +219,8 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
   const [voiceModePickerOpen, setVoiceModePickerOpen] = useState(false);
   const [huBufferDoneKey, setHuBufferDoneKey] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [freshDrawnTile, setFreshDrawnTile] = useState<TileCode | null>(null);
+  const [freshRightTile, setFreshRightTile] = useState<TileCode | null>(null);
+  const [markedNewTile, setMarkedNewTile] = useState<TileCode | null>(null);
   const lastDrawnKeyRef = useRef<string>('');
   const freshDrawnTimerRef = useRef<number | null>(null);
 
@@ -259,23 +260,27 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
     setSelectedIdx(null);
   }, [myHand.length, room.currentTurnSeat]);
 
-  // Keep newly drawn tile separated on the far right for 1.0s before slotting into sorted hand!
+  // Keep newly drawn tile separated on the far right for 1.0s, then slot into sorted hand
+  // while keeping the Plan B top-right translucent '新' corner badge until player performs an action!
   useEffect(() => {
     if (!isMyTurn || !me?.lastDrawn || myHand.length % 3 !== 2) {
       if (freshDrawnTimerRef.current) {
         window.clearTimeout(freshDrawnTimerRef.current);
         freshDrawnTimerRef.current = null;
       }
-      setFreshDrawnTile(null);
+      setFreshRightTile(null);
+      setMarkedNewTile(null);
       return;
     }
     const drawKey = `${room.handNumber}-${room.wallRemaining}-${me.lastDrawn}-${myHand.length}`;
     if (drawKey !== lastDrawnKeyRef.current) {
       lastDrawnKeyRef.current = drawKey;
-      setFreshDrawnTile(me.lastDrawn);
+      setFreshRightTile(me.lastDrawn);
+      setMarkedNewTile(me.lastDrawn);
       if (freshDrawnTimerRef.current) window.clearTimeout(freshDrawnTimerRef.current);
       freshDrawnTimerRef.current = window.setTimeout(() => {
-        setFreshDrawnTile(null);
+        // After 1.0s, slot into sorted hand; keep markedNewTile so '新' stays until player acts!
+        setFreshRightTile(null);
         freshDrawnTimerRef.current = null;
       }, 1000);
     }
@@ -1491,7 +1496,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
                 borderColor="#fef08a"
                 glowColor={act.type === 'hu' ? 'rgba(225,29,72,0.95)' : 'rgba(14,165,233,0.85)'}
                 size={act.type === 'hu' ? 66 : 58}
-                onClick={() => onSelfAction(act.type, act.tile)}
+                onClick={() => { setFreshRightTile(null); setMarkedNewTile(null); onSelfAction(act.type, act.tile); }}
               />
             ))}
 
@@ -1590,17 +1595,24 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
             }}
           >
             {(() => {
-              const freshOrigIdx = freshDrawnTile ? myHand.lastIndexOf(freshDrawnTile) : -1;
-              const ordered = myHand.map((t, idx) => ({ t, idx, isFresh: false }));
-              if (freshOrigIdx !== -1) {
-                const [picked] = ordered.splice(freshOrigIdx, 1);
-                picked.isFresh = true;
+              const rightOrigIdx = freshRightTile ? myHand.lastIndexOf(freshRightTile) : -1;
+              const markedOrigIdx = markedNewTile ? myHand.lastIndexOf(markedNewTile) : -1;
+              const ordered = myHand.map((t, idx) => ({
+                t,
+                idx,
+                isFreshRight: false,
+                isMarkedNew: idx === markedOrigIdx,
+              }));
+              if (rightOrigIdx !== -1) {
+                const [picked] = ordered.splice(rightOrigIdx, 1);
+                picked.isFreshRight = true;
                 ordered.push(picked);
               }
-              return ordered.map(({ t, idx, isFresh }, renderPos) => {
+              return ordered.map(({ t, idx, isFreshRight, isMarkedNew }, renderPos) => {
                 const isLockedTile = Boolean(me?.isTing && idx !== myHand.length - 1);
                 const isFreshFlower = isFlower(t);
-                const separatedRight = isFresh || (isFreshFlower && renderPos === ordered.length - 1);
+                const separatedRight = isFreshRight || (isFreshFlower && renderPos === ordered.length - 1);
+                const ribbonSize = isTablet ? 24 : 19;
                 return (
                   <div
                     key={`${t}-${idx}`}
@@ -1610,39 +1622,51 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
                       transition: 'margin-left 0.18s ease',
                     }}
                   >
-                    {isFresh && (
-                      <span
-                        style={{
-                          position: 'absolute',
-                          top: -15,
-                          left: '50%',
-                          transform: 'translateX(-50%)',
-                          fontSize: 9,
-                          fontWeight: 900,
-                          color: '#fef08a',
-                          background: 'rgba(180,83,9,0.92)',
-                          border: '1px solid #facc15',
-                          borderRadius: 4,
-                          padding: '0 4px',
-                          whiteSpace: 'nowrap',
-                          pointerEvents: 'none',
-                        }}
-                      >
-                        新摸
-                      </span>
-                    )}
                     <MahjongTile
                       code={t}
                       responsiveHand
                       backStyle={user.equippedTileBack}
                       selected={selectedIdx === idx}
-                      highlight={isFreshFlower || isFresh}
+                      highlight={isFreshFlower || isFreshRight}
                       recommended={!isFreshFlower && recommendedDiscardIndices.has(idx)}
                       dimmed={isLockedTile}
                       onClick={() => {
                         if (!isFreshFlower) handleTileTap(idx);
                       }}
                     />
+                    {/* Plan B: Translucent Diagonal Top-Right Corner '新' Ribbon (persists in hand until player acts!) */}
+                    {isMarkedNew && !isFreshFlower && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          top: selectedIdx === idx ? -9 : 1,
+                          right: 1,
+                          width: ribbonSize,
+                          height: ribbonSize,
+                          clipPath: 'polygon(0 0, 100% 0, 100% 100%)',
+                          borderTopRightRadius: 5,
+                          background: 'rgba(217, 119, 6, 0.58)',
+                          pointerEvents: 'none',
+                          zIndex: 4,
+                          transition: 'top 0.12s ease',
+                        }}
+                      >
+                        <span
+                          style={{
+                            position: 'absolute',
+                            top: isTablet ? 1 : 0,
+                            right: isTablet ? 2 : 1,
+                            fontSize: isTablet ? 10 : 8.5,
+                            fontWeight: 900,
+                            lineHeight: 1.1,
+                            color: 'rgba(255, 251, 235, 0.92)',
+                            textShadow: '0 1px 2px rgba(0,0,0,0.65)',
+                          }}
+                        >
+                          新
+                        </span>
+                      </div>
+                    )}
                   </div>
                 );
               });
