@@ -840,7 +840,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
     const alignRight = pos === 'right';
     const posStyle: React.CSSProperties =
       pos === 'top'
-        ? { top: isTablet ? 16 : 8, left: isTablet ? 'calc(50% + 76px)' : 'calc(50% + 72px)', height: isTablet ? 60 : 48, transform: isTablet ? 'scale(1.18)' : undefined, transformOrigin: 'left top' }
+        ? { top: isTablet ? 58 : 44, left: isTablet ? 'calc(50% + 76px)' : 'calc(50% + 72px)', height: isTablet ? 60 : 48, transform: isTablet ? 'scale(1.18)' : undefined, transformOrigin: 'left top' }
         : pos === 'left'
           ? { top: isTablet ? 346 : 138, left: isTablet ? 14 : 10, height: isTablet ? 60 : 48, transform: isTablet ? 'scale(1.2)' : undefined, transformOrigin: 'left top' }
           : pos === 'right'
