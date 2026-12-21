@@ -759,6 +759,10 @@ export const App: React.FC = () => {
               voiceClient.disconnect().catch(() => {});
               gameSocket.send('room:leave');
             }}
+            onCheatConfigUpdated={(cfg) => {
+              setUser((prev) => (prev ? { ...prev, cheatConfig: cfg } : prev));
+              gameSocket.send('room:sync_cheat');
+            }}
           />
         )
       ) : screen === 'stats' ? (
@@ -964,6 +968,9 @@ export const App: React.FC = () => {
           onRemoveFriend={(friendUserId: string) => gameSocket.send('social:friend_remove', { friendUserId })}
           onGiftCoins={(targetUserId: string, amount: number) => gameSocket.send('social:gift_coins', { targetUserId, amount })}
           onLogout={handleLogout}
+          onCheatConfigUpdated={(cfg) => {
+            setUser((prev) => (prev ? { ...prev, cheatConfig: cfg } : prev));
+          }}
         />
       )}
 

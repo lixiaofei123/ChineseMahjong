@@ -8,8 +8,10 @@ import {
   TileCode,
 } from '@guobiao/shared';
 
-test('FAN_CATALOG contains exact 81 official MCR fan entries', () => {
-  assert.equal(FAN_CATALOG.length, 81);
+test('FAN_CATALOG contains 83 fan entries (81 official MCR + 天胡 + 地胡)', () => {
+  assert.equal(FAN_CATALOG.length, 83);
+  assert.ok(FAN_CATALOG.some((f) => f.id === 'heavenly_hand' && f.points === 88));
+  assert.ok(FAN_CATALOG.some((f) => f.id === 'earthly_hand' && f.points === 88));
 });
 
 test('十三幺 (国士无双) scores 88 fan and triggers specialCutIn', () => {
@@ -136,6 +138,39 @@ test('海底捞月 triggers 8 fan & specialCutIn', () => {
   assert.equal(res.meetsMinFan, true);
   assert.ok(res.fans.some((f) => f.id === 'last_tile_claim'));
   assert.ok(res.specialCutIn?.includes('海底捞月'));
+});
+
+test('天胡 and 地胡 score 88 fan and trigger specialCutIn', () => {
+  const hand: TileCode[] = ['W1','W2','W3','T2','T3','T4','B5','B6','B7','W6','W7','W8','T9','T9'];
+  const tianhu = evaluateMcrHand({
+    concealedTiles: hand,
+    melds: [],
+    flowers: [],
+    winningTile: 'T9',
+    isSelfDraw: true,
+    isHeavenlyHand: true,
+    prevalentWind: 0,
+    seatWind: 0,
+  });
+  assert.equal(tianhu.canWin, true);
+  assert.ok(tianhu.fans.some((f) => f.id === 'heavenly_hand'));
+  assert.ok(tianhu.baseFan >= 88);
+  assert.ok(tianhu.specialCutIn?.includes('天胡'));
+
+  const dihu = evaluateMcrHand({
+    concealedTiles: hand,
+    melds: [],
+    flowers: [],
+    winningTile: 'T9',
+    isSelfDraw: true,
+    isEarthlyHand: true,
+    prevalentWind: 0,
+    seatWind: 1,
+  });
+  assert.equal(dihu.canWin, true);
+  assert.ok(dihu.fans.some((f) => f.id === 'earthly_hand'));
+  assert.ok(dihu.baseFan >= 88);
+  assert.ok(dihu.specialCutIn?.includes('地胡'));
 });
 
 test('Shanten and Tenpai calculation work accurately', () => {

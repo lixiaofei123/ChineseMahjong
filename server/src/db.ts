@@ -12,6 +12,9 @@ import {
   STARTER_CHARACTER_IDS,
   STARTER_COSMETIC_IDS,
   SystemConfig,
+  MahjongCheatConfig,
+  MahjongCheatDealTier,
+  MahjongCheatFanRoute,
 } from '@guobiao/shared';
 
 const DATA_DIR = process.env.DATA_DIR || path.resolve(__dirname, '../../data');
@@ -252,6 +255,16 @@ export async function initDatabase(): Promise<void> {
   }
   try {
     db.run("ALTER TABLE users ADD COLUMN pachinko_jackpot_date TEXT NOT NULL DEFAULT ''");
+  } catch {
+    // column already exists
+  }
+  try {
+    db.run('ALTER TABLE users ADD COLUMN cheat_enabled INTEGER NOT NULL DEFAULT 0');
+  } catch {
+    // column already exists
+  }
+  try {
+    db.run("ALTER TABLE users ADD COLUMN cheat_config_json TEXT NOT NULL DEFAULT '{}'");
   } catch {
     // column already exists
   }
@@ -625,4 +638,67 @@ export function removeFriendship(userA: string, userB: string): void {
   runSql('DELETE FROM friends WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)', [
     userA, userB, userB, userA,
   ]);
+}
+
+export const DEFAULT_MAHJONG_CHEAT_CONFIG: MahjongCheatConfig = {
+  dealTier: 'off',
+  drawBoostPct: 0,
+  fanRoute: 'off',
+  noDealIn: false,
+  xrayHands: false,
+};
+
+const VALID_DEAL_TIERS: MahjongCheatDealTier[] = ['off', 'good', 'tenpai', 'tianhu'];
+const VALID_FAN_ROUTES: MahjongCheatFanRoute[] = [
+  'off',
+  'thirteen_orphans',
+  'nine_gates',
+  'big_four_winds',
+  'big_three_dragons',
+  'all_green',
+  'seven_shifted_pairs',
+  'all_terminals',
+  'all_honors',
+  'little_four_winds',
+  'little_three_dragons',
+  'full_flush',
+  'seven_pairs',
+  'all_pungs',
+];
+
+export function normalizeMahjongCheatConfig(raw: unknown): MahjongCheatConfig {
+  const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const dealTier = VALID_DEAL_TIERS.includes(obj.dealTier as MahjongCheatDealTier)
+    ? (obj.dealTier as MahjongCheatDealTier)
+    : 'off';
+  const fanRoute = VALID_FAN_ROUTES.includes(obj.fanRoute as MahjongCheatFanRoute)
+    ? (obj.fanRoute as MahjongCheatFanRoute)
+    : 'off';
+  const pctNum = Number(obj.drawBoostPct);
+  const drawBoostPct = Number.isFinite(pctNum) ? Math.max(0, Math.min(100, Math.round(pctNum))) : 0;
+  return {
+    dealTier,
+    drawBoostPct,
+    fanRoute,
+    noDealIn: Boolean(obj.noDealIn),
+    xrayHands: Boolean(obj.xrayHands),
+  };
+}
+
+export function getUserCheatState(userId: string): { enabled: boolean; config: MahjongCheatConfig } {
+  const row = queryOne<{ cheat_enabled: number; cheat_config_json: string }>(
+    'SELECT cheat_enabled, cheat_config_json FROM users WHERE id = ?',
+    [userId]
+  );
+  if (!row || row.cheat_enabled !== 1) {
+    return { enabled: false, config: { ...DEFAULT_MAHJONG_CHEAT_CONFIG } };
+  }
+  try {
+    return {
+      enabled: true,
+      config: normalizeMahjongCheatConfig(JSON.parse(row.cheat_config_json || '{}')),
+    };
+  } catch {
+    return { enabled: true, config: { ...DEFAULT_MAHJONG_CHEAT_CONFIG } };
+  }
 }

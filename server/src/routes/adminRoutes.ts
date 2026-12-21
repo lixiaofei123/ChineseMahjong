@@ -6,6 +6,7 @@ import { AnnouncementDisplayType, AnnouncementItem } from '@guobiao/shared';
 import { AuthedRequest, requireAdmin } from '../auth';
 import {
   getSystemConfig,
+  normalizeMahjongCheatConfig,
   getTodayStr,
   logAdminAudit,
   queryAll,
@@ -107,12 +108,12 @@ export function createAdminRouter(hooks: AdminHooks): Router {
     const q = String(req.query.q || '').trim();
     const rows = q
       ? queryAll(
-          `SELECT id, username, nickname, role, coins, banned, equipped_character, total_games, total_wins, highest_fan, created_at
+          `SELECT id, username, nickname, role, coins, banned, equipped_character, total_games, total_wins, highest_fan, cheat_enabled, cheat_config_json, created_at
            FROM users WHERE username LIKE ? OR nickname LIKE ? ORDER BY created_at DESC LIMIT 100`,
           [`%${q}%`, `%${q}%`]
         )
       : queryAll(
-          `SELECT id, username, nickname, role, coins, banned, equipped_character, total_games, total_wins, highest_fan, created_at
+          `SELECT id, username, nickname, role, coins, banned, equipped_character, total_games, total_wins, highest_fan, cheat_enabled, cheat_config_json, created_at
            FROM users ORDER BY created_at DESC LIMIT 100`
         );
     res.json({ users: rows });
@@ -489,6 +490,24 @@ export function createAdminRouter(hooks: AdminHooks): Router {
   router.get('/audit-logs', (_req, res) => {
     const logs = queryAll('SELECT * FROM admin_audit_logs ORDER BY created_at DESC LIMIT 100');
     res.json({ logs });
+  });
+
+  router.post('/users/:id/cheat', (req: AuthedRequest, res) => {
+    const targetId = String(req.params.id || '');
+    const target = queryOne<{ id: string; username: string }>('SELECT id, username FROM users WHERE id = ?', [targetId]);
+    if (!target) {
+      res.status(404).json({ error: '用户不存在' });
+      return;
+    }
+    const enabled = Boolean(req.body?.cheatEnabled);
+    const config = normalizeMahjongCheatConfig(req.body?.cheatConfig);
+    runSql(
+      'UPDATE users SET cheat_enabled = ?, cheat_config_json = ? WHERE id = ?',
+      [enabled ? 1 : 0, JSON.stringify(config), targetId],
+      true
+    );
+    logAdminAudit(req.auth!.userId, req.auth!.username, 'SET_USER_CHEAT', target.username, `enabled=${enabled}`);
+    res.json({ ok: true, cheatEnabled: enabled, cheatConfig: config });
   });
 
   return router;

@@ -229,6 +229,34 @@ export interface UserProfile {
   unlockedCosmetics: string[];
   checkedInToday: boolean;
   bankruptcyRemainingToday: number;
+  /** Server-gated Mahjong cheat permission (only populated when enabled by admin) */
+  cheatEnabled?: boolean;
+  cheatConfig?: MahjongCheatConfig;
+}
+
+export type MahjongCheatDealTier = 'off' | 'good' | 'tenpai' | 'tianhu';
+export type MahjongCheatFanRoute =
+  | 'off'
+  | 'thirteen_orphans'
+  | 'nine_gates'
+  | 'big_four_winds'
+  | 'big_three_dragons'
+  | 'all_green'
+  | 'seven_shifted_pairs'
+  | 'all_terminals'
+  | 'all_honors'
+  | 'little_four_winds'
+  | 'little_three_dragons'
+  | 'full_flush'
+  | 'seven_pairs'
+  | 'all_pungs';
+
+export interface MahjongCheatConfig {
+  dealTier: MahjongCheatDealTier;
+  drawBoostPct: number; // 0..100
+  fanRoute: MahjongCheatFanRoute;
+  noDealIn: boolean;
+  xrayHands: boolean;
 }
 
 // ==================== 希望之船 · 限定猜拳 (Espoir RPS) ====================

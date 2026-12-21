@@ -63,7 +63,7 @@ export class RoomManager {
 
     const fullRules: RoomRules = {
       circles: rules?.circles === 4 ? 4 : 1,
-      minFan: rules?.minFan && [1, 2, 4, 8].includes(rules.minFan) ? rules.minFan : 8,
+      minFan: rules?.minFan && [1, 2, 4, 8].includes(rules.minFan) ? rules.minFan : 1,
       baseBet: rules?.baseBet !== undefined ? rules.baseBet : user.coins <= 0 ? 0 : 10,
       turnTimeoutSec:
         rules?.turnTimeoutSec && [15, 30, 60, 120, 300].includes(rules.turnTimeoutSec) ? rules.turnTimeoutSec : 60,

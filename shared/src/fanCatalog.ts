@@ -81,6 +81,27 @@ export const FAN_CATALOG: FanCatalogEntry[] = [
     isSpecialCutIn: true,
   },
 
+  {
+    id: 'heavenly_hand',
+    name: '天胡',
+    alias: '天和',
+    points: 88,
+    description: '庄家起手配牌 14 张直接和牌（自定义惊喜大番）。',
+    excludes: ['fully_concealed', 'self_drawn', 'concealed_hand'],
+    example: ['W1','W2','W3','T4','T5','T6','B7','B8','B9','F1','F1','F1','J1','J1'],
+    isSpecialCutIn: true,
+  },
+  {
+    id: 'earthly_hand',
+    name: '地胡',
+    alias: '地和',
+    points: 88,
+    description: '闲家首轮无人吃碰杠时，首次摸牌或接庄家首张弃牌直接和牌（自定义惊喜大番）。',
+    excludes: ['fully_concealed', 'concealed_hand'],
+    example: ['W2','W3','W4','T5','T6','T7','B1','B2','B3','F2','F2','F2','J2','J2'],
+    isSpecialCutIn: true,
+  },
+
   // ==================== 64 番 (6种) ====================
   {
     id: 'all_terminals',

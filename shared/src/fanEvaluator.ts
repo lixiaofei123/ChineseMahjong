@@ -35,6 +35,8 @@ export interface WinContext {
   isKongBloom?: boolean;      // 杠上开花
   isRobbingKong?: boolean;    // 抢杠和
   isLastVisibleCopy?: boolean; // 和绝张 (3 copies already visible in discards/melds)
+  isHeavenlyHand?: boolean;   // 天胡 (88番)
+  isEarthlyHand?: boolean;    // 地胡 (88番)
   prevalentWind: Wind;        // 圈风
   seatWind: Wind;             // 门风
 }
@@ -195,6 +197,11 @@ function addContextualFans(
 ): void {
   const hasOpenMeld = ctx.melds.some((m) => m.type !== 'kong_concealed');
 
+  if (ctx.isHeavenlyHand) {
+    addFan(fans, 'heavenly_hand');
+  } else if (ctx.isEarthlyHand) {
+    addFan(fans, 'earthly_hand');
+  }
   if (ctx.isLastTileDraw) {
     addFan(fans, 'last_tile_draw');
   } else if (ctx.isLastTileClaim) {

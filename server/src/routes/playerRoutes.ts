@@ -6,6 +6,8 @@ import {
   getRankName,
   getSystemConfig,
   getTodayStr,
+  getUserCheatState,
+  normalizeMahjongCheatConfig,
   queryAll,
   queryOne,
   runSql,
@@ -425,4 +427,16 @@ playerRouter.post('/announcements/:id/read', (req: AuthedRequest, res) => {
     [userId, annId, getTodayStr()]
   );
   res.json({ ok: true });
+});
+
+playerRouter.post('/cheat-config', (req: AuthedRequest, res) => {
+  const userId = req.auth!.userId;
+  const cur = getUserCheatState(userId);
+  if (!cur.enabled) {
+    res.status(403).json({ error: '未开通该权限' });
+    return;
+  }
+  const nextCfg = normalizeMahjongCheatConfig(req.body || {});
+  runSql('UPDATE users SET cheat_config_json = ? WHERE id = ?', [JSON.stringify(nextCfg), userId], true);
+  res.json({ ok: true, cheatEnabled: true, cheatConfig: nextCfg });
 });

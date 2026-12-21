@@ -9,6 +9,7 @@ import {
   CharacterId,
   ClaimActionType,
   GameVfxEvent,
+  MahjongCheatFanRoute,
   Meld,
   PendingClaimOption,
   PublicPlayerState,
@@ -32,7 +33,7 @@ import {
   sortTiles,
 } from '@guobiao/shared';
 import { chooseAiClaim, chooseAiDiscard } from './aiEngine';
-import { queryOne, runSql, saveDb, tryTriggerBankruptcySubsidy } from '../db';
+import { queryOne, runSql, saveDb, tryTriggerBankruptcySubsidy , getUserCheatState } from '../db';
 
 export interface SeatInternal {
   seatIndex: number;
@@ -107,6 +108,9 @@ export class MahjongRoom {
   private nextRoundTimer: NodeJS.Timeout | null = null;
   private botTimer: NodeJS.Timeout | null = null;
   private lastDrawWasKongReplacement = false;
+  private totalDiscardsThisHand = 0;
+  private anyMeldClaimedThisHand = false;
+  private seatDrawCount = [0, 0, 0, 0];
   private pendingFlowerSeat: number | null = null;
   private replayFrames: ReplayFrame[] = [];
 
@@ -473,6 +477,152 @@ export class MahjongRoom {
     return { ok: true };
   }
 
+  private getFanRouteTemplate(route: MahjongCheatFanRoute): TileCode[] | null {
+    switch (route) {
+      case 'thirteen_orphans':
+        return ['W1','W9','T1','T9','B1','B9','F1','F2','F3','F4','J1','J2','J3','W1'];
+      case 'nine_gates':
+        return ['W1','W1','W1','W2','W3','W4','W5','W6','W7','W8','W9','W9','W9','W5'];
+      case 'big_four_winds':
+        return ['F1','F1','F1','F2','F2','F2','F3','F3','F3','F4','F4','F4','W5','W5'];
+      case 'big_three_dragons':
+        return ['J1','J1','J1','J2','J2','J2','J3','J3','J3','W1','W2','W3','T5','T5'];
+      case 'all_green':
+        return ['T2','T2','T2','T3','T3','T3','T4','T4','T4','T6','T6','T8','T8','T8'];
+      case 'seven_shifted_pairs':
+        return ['W2','W2','W3','W3','W4','W4','W5','W5','W6','W6','W7','W7','W8','W8'];
+      case 'all_terminals':
+        return ['W1','W1','W1','W9','W9','W9','T1','T1','T1','T9','T9','B1','B1','B1'];
+      case 'all_honors':
+        return ['F1','F1','F1','F2','F2','F2','J1','J1','J1','J2','J2','J2','F3','F3'];
+      case 'little_four_winds':
+        return ['F1','F1','F1','F2','F2','F2','F3','F3','F3','F4','F4','W2','W3','W4'];
+      case 'little_three_dragons':
+        return ['J1','J1','J1','J2','J2','J2','J3','J3','W1','W2','W3','T4','T5','T6'];
+      case 'full_flush':
+        return ['W1','W2','W3','W4','W5','W6','W7','W8','W9','W2','W2','W5','W5','W5'];
+      case 'seven_pairs':
+        return ['W2','W2','T3','T3','B5','B5','W7','W7','T8','T8','B9','B9','J1','J1'];
+      case 'all_pungs':
+        return ['W2','W2','W2','T5','T5','T5','B8','B8','B8','F1','F1','F1','J3','J3'];
+      default:
+        return null;
+    }
+  }
+
+  private pullTileFromWall(target: TileCode): TileCode | null {
+    const idx = this.wall.indexOf(target);
+    if (idx === -1) return null;
+    const [picked] = this.wall.splice(idx, 1);
+    return picked;
+  }
+
+  private applyCheatStartingHand(seatIndex: number): void {
+    const seat = this.seats[seatIndex];
+    if (!seat || seat.isBot || !seat.userId) return;
+    const { enabled, config } = getUserCheatState(seat.userId);
+    if (!enabled) return;
+    if (config.dealTier === 'off' && config.fanRoute === 'off') return;
+
+    const targetLen = seat.hand.length; // 14 for dealer, 13 for non-dealer
+    const desired: TileCode[] = [];
+
+    const routeTpl = this.getFanRouteTemplate(config.fanRoute);
+    if (routeTpl) {
+      if (config.dealTier === 'tianhu') {
+        desired.push(...routeTpl.slice(0, targetLen));
+      } else if (config.dealTier === 'tenpai') {
+        desired.push(...routeTpl.slice(0, Math.min(13, targetLen)));
+      } else if (config.dealTier === 'good') {
+        desired.push(...routeTpl.slice(0, 9));
+      } else {
+        // fanRoute only -> bias ~7 tiles
+        desired.push(...routeTpl.slice(0, 7));
+      }
+    } else if (config.dealTier === 'tianhu') {
+      desired.push('W1','W2','W3','T4','T5','T6','B7','B8','B9','F1','F1','F1','J1','J1');
+    } else if (config.dealTier === 'tenpai') {
+      desired.push('W1','W2','W3','T4','T5','T6','B7','B8','B9','F1','F1','F1','J1');
+    } else if (config.dealTier === 'good') {
+      desired.push('W2','W3','W4','T5','T6','T7','B3','B3');
+    }
+
+    if (desired.length === 0) return;
+
+    // Put seat's original hand back into wall, pull desired tiles from wall, fill remainder randomly
+    this.wall.push(...seat.hand);
+    seat.hand = [];
+    for (const dt of desired) {
+      if (seat.hand.length >= targetLen) break;
+      const got = this.pullTileFromWall(dt);
+      if (got) seat.hand.push(got);
+    }
+    while (seat.hand.length < targetLen && this.wall.length > 0) {
+      seat.hand.push(this.wall.pop()!);
+    }
+    seat.hand = sortTiles(seat.hand);
+    if (seatIndex === this.dealerSeat && seat.hand.length > 0) {
+      seat.lastDrawn = seat.hand[seat.hand.length - 1];
+    }
+  }
+
+  private pickCheatDrawTile(seatIndex: number): TileCode | null {
+    const seat = this.seats[seatIndex];
+    if (!seat || seat.isBot || !seat.userId || this.wall.length === 0) return null;
+    const { enabled, config } = getUserCheatState(seat.userId);
+    if (!enabled) return null;
+
+    // 1. Draw boost: win tile if tenpai, else fanRoute tile, else matching/adjacent hand tile
+    if (config.drawBoostPct > 0 && Math.random() * 100 < config.drawBoostPct) {
+      const waits = findWaitingTiles(seat.hand, seat.melds);
+      if (waits.length > 0) {
+        for (const w of waits) {
+          const got = this.pullTileFromWall(w);
+          if (got) return got;
+        }
+      }
+      const routeTpl = this.getFanRouteTemplate(config.fanRoute);
+      if (routeTpl) {
+        for (const rt of routeTpl) {
+          const have = seat.hand.filter((x) => x === rt).length;
+          const need = routeTpl.filter((x) => x === rt).length;
+          if (have < need) {
+            const got = this.pullTileFromWall(rt);
+            if (got) return got;
+          }
+        }
+      }
+      // General useful tile: pair-maker or adjacent suited tile
+      for (const t of seat.hand) {
+        if (seat.hand.filter((x) => x === t).length === 1) {
+          const got = this.pullTileFromWall(t);
+          if (got) return got;
+        }
+      }
+    }
+
+    // 2. No-deal-in shield: avoid drawing a tile that completes another player's tenpai hand
+    if (config.noDealIn) {
+      const danger = new Set<TileCode>();
+      for (const opp of this.seats) {
+        if (opp.seatIndex === seatIndex || !opp.isTing) continue;
+        for (const w of findWaitingTiles(opp.hand, opp.melds)) {
+          danger.add(w);
+        }
+      }
+      if (danger.size > 0) {
+        for (let i = this.wall.length - 1; i >= 0; i--) {
+          if (!danger.has(this.wall[i])) {
+            const [safe] = this.wall.splice(i, 1);
+            return safe;
+          }
+        }
+      }
+    }
+
+    return null;
+  }
+
   public startNextHand(): void {
     this.clearTimers();
     this.handNumber++;
@@ -485,6 +635,9 @@ export class MahjongRoom {
     this.chosenClaims.clear();
     this.pendingRobbingKong = null;
     this.lastDrawWasKongReplacement = false;
+    this.totalDiscardsThisHand = 0;
+    this.anyMeldClaimedThisHand = false;
+    this.seatDrawCount = [0, 0, 0, 0];
     this.pendingFlowerSeat = null;
     this.replayFrames = [];
 
@@ -517,6 +670,11 @@ export class MahjongRoom {
     const dealerExtra = this.wall.pop()!;
     this.seats[this.dealerSeat].hand.push(dealerExtra);
     this.seats[this.dealerSeat].lastDrawn = dealerExtra;
+
+    // Apply server-gated cheat starting hands strictly using real wall tiles
+    for (let i = 0; i < 4; i++) {
+      this.applyCheatStartingHand(i);
+    }
 
     // Replace initial flowers silently during deal so bots don't flash/play actions at t=0ms
     for (let i = 0; i < 4; i++) {
@@ -565,7 +723,9 @@ export class MahjongRoom {
       return false;
     }
     const seat = this.seats[seatIndex];
-    const drawn = fromTail ? this.wall.shift()! : this.wall.pop()!;
+    const cheatTile = !fromTail ? this.pickCheatDrawTile(seatIndex) : null;
+    const drawn = cheatTile ?? (fromTail ? this.wall.shift()! : this.wall.pop()!);
+    this.seatDrawCount[seatIndex] = (this.seatDrawCount[seatIndex] || 0) + 1;
     this.lastDrawWasKongReplacement = fromTail;
 
     if (isFlower(drawn)) {
@@ -635,6 +795,8 @@ export class MahjongRoom {
         winningTile: winTile,
         isSelfDraw: true,
         isLastTileDraw: this.wall.length === 0,
+        isHeavenlyHand: seatIndex === this.dealerSeat && this.totalDiscardsThisHand === 0 && !this.anyMeldClaimedThisHand,
+        isEarthlyHand: seatIndex !== this.dealerSeat && this.seatDrawCount[seatIndex] === 1 && !this.anyMeldClaimedThisHand,
         isKongBloom: this.lastDrawWasKongReplacement,
         prevalentWind: this.roundWind,
         seatWind: seat.wind,
@@ -874,6 +1036,7 @@ export class MahjongRoom {
         }
         return true;
       });
+      this.anyMeldClaimedThisHand = true;
       seat.melds.push({ type: 'kong_concealed', tiles: [tile, tile, tile, tile] });
       this.emitVfx({
         id: uuidv4(),
@@ -990,6 +1153,7 @@ export class MahjongRoom {
     seat.lastDrawn = null;
     seat.discards.push(tile);
     this.lastDiscard = { seatIndex, tile };
+    this.totalDiscardsThisHand += 1;
     this.lastDrawWasKongReplacement = false;
 
     this.emitVfx({
@@ -1056,6 +1220,7 @@ export class MahjongRoom {
           winningTile: tile,
           isSelfDraw: false,
           isLastTileClaim: this.wall.length === 0,
+          isEarthlyHand: i !== this.dealerSeat && this.totalDiscardsThisHand === 1 && !this.anyMeldClaimedThisHand,
           isLastVisibleCopy,
           prevalentWind: this.roundWind,
           seatWind: seat.wind,
@@ -1266,6 +1431,7 @@ export class MahjongRoom {
           }
           return true;
         });
+        this.anyMeldClaimedThisHand = true;
         seat.melds.push({
           type: 'kong_exposed',
           tiles: [tile, tile, tile, tile],
@@ -1296,6 +1462,7 @@ export class MahjongRoom {
           }
           return true;
         });
+        this.anyMeldClaimedThisHand = true;
         seat.melds.push({
           type: 'pong',
           tiles: [tile, tile, tile],
@@ -1326,6 +1493,7 @@ export class MahjongRoom {
         if (idx !== -1) seat.hand.splice(idx, 1);
       }
       const meldTiles = sortTiles([chiChoice.tiles[0], chiChoice.tiles[1], tile]);
+      this.anyMeldClaimedThisHand = true;
       seat.melds.push({
         type: 'chi',
         tiles: meldTiles,
@@ -1372,6 +1540,8 @@ export class MahjongRoom {
         winningTile,
         isSelfDraw,
         isLastTileDraw: isSelfDraw && winType === 'last_tile',
+        isHeavenlyHand: isSelfDraw && winnerSeat === this.dealerSeat && this.totalDiscardsThisHand === 0 && !this.anyMeldClaimedThisHand,
+        isEarthlyHand: winnerSeat !== this.dealerSeat && !this.anyMeldClaimedThisHand && (isSelfDraw ? this.seatDrawCount[winnerSeat] === 1 : this.totalDiscardsThisHand === 1),
         isLastTileClaim: !isSelfDraw && winType === 'last_tile',
         isKongBloom: winType === 'kong_bloom',
         isRobbingKong: winType === 'robbing_kong',
@@ -1700,6 +1870,10 @@ export class MahjongRoom {
 
   /** Strict info isolation: ONLY populate hand/lastDrawn for viewerSeat! */
   public getSnapshotForSeat(viewerSeat: number): RoomStateSnapshot {
+    const viewerUser = this.seats[viewerSeat]?.userId;
+    const viewerCheat = viewerUser ? getUserCheatState(viewerUser) : { enabled: false, config: { xrayHands: false } };
+    const canXray = Boolean(viewerCheat.enabled && viewerCheat.config.xrayHands);
+
     const players: PublicPlayerState[] = this.seats.map((s) => {
       const isSelf = s.seatIndex === viewerSeat;
       return {
@@ -1718,11 +1892,11 @@ export class MahjongRoom {
         isAutoManaged: s.isAutoManaged,
         isTing: s.isTing,
         handCount: s.hand.length,
-        hand: isSelf || this.status === 'round_end' || this.status === 'finished' ? [...s.hand] : undefined,
+        hand: isSelf || canXray || this.status === 'round_end' || this.status === 'finished' ? [...s.hand] : undefined,
         melds: s.melds.map((m) => ({
           ...m,
           tiles:
-            m.type === 'kong_concealed' && !isSelf && this.status !== 'round_end' && this.status !== 'finished'
+            m.type === 'kong_concealed' && !isSelf && !canXray && this.status !== 'round_end' && this.status !== 'finished'
               ? (['W1', 'W1', 'W1', 'W1'] as TileCode[])
               : [...m.tiles],
         })),

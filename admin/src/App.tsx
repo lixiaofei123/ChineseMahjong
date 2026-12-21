@@ -76,6 +76,8 @@ interface UserRow {
   banned: number;
   equipped_character: string;
   total_games: number;
+  cheat_enabled?: number;
+  cheat_config_json?: string;
   total_wins: number;
   highest_fan: number;
   created_at: string;
@@ -108,6 +110,16 @@ export const App: React.FC = () => {
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
+  const [cheatModal, setCheatModal] = useState<{
+    userId: string;
+    label: string;
+    enabled: boolean;
+    dealTier: string;
+    drawBoostPct: number;
+    fanRoute: string;
+    noDealIn: boolean;
+    xrayHands: boolean;
+  } | null>(null);
 
   const [tab, setTab] = useState<AdminTab>('overview');
   const [overview, setOverview] = useState<OverviewData | null>(null);
@@ -515,7 +527,37 @@ export const App: React.FC = () => {
                     <td style={{ padding: 8, color: u.banned ? '#dc2626' : '#16a34a', fontWeight: 700 }}>
                       {u.banned ? '已封禁' : '正常'}
                     </td>
-                    <td style={{ padding: 8, display: 'flex', gap: 6 }}>
+                    <td style={{ padding: 8, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {u.role === 'player' && (
+                        <button
+                          onClick={() => {
+                            let parsed: Record<string, any> = {};
+                            try { parsed = JSON.parse(u.cheat_config_json || '{}'); } catch {}
+                            setCheatModal({
+                              userId: u.id,
+                              label: `${u.nickname}（${u.username}）`,
+                              enabled: u.cheat_enabled === 1,
+                              dealTier: parsed.dealTier || 'off',
+                              drawBoostPct: Number(parsed.drawBoostPct || 0),
+                              fanRoute: parsed.fanRoute || 'off',
+                              noDealIn: Boolean(parsed.noDealIn),
+                              xrayHands: Boolean(parsed.xrayHands),
+                            });
+                          }}
+                          style={{
+                            padding: '3px 8px',
+                            borderRadius: 4,
+                            border: '1px solid #f59e0b',
+                            background: u.cheat_enabled === 1 ? '#fef3c7' : '#fff',
+                            color: '#b45309',
+                            fontWeight: 700,
+                            fontSize: 12,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {u.cheat_enabled === 1 ? '作弊(已开)' : '作弊'}
+                        </button>
+                      )}
                       <button
                         onClick={async () => {
                           await adminFetch(`/api/admin/users/${u.id}/coins`, {
@@ -1323,6 +1365,140 @@ export const App: React.FC = () => {
                 style={{ padding: '7px 16px', background: '#dc2626', color: '#fff', fontWeight: 700, border: 'none', borderRadius: 6, cursor: 'pointer', fontSize: 13 }}
               >
                 确认执行
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {cheatModal && (
+        <div
+          onClick={() => setCheatModal(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15,23,42,0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 99,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: 440,
+              maxWidth: '94vw',
+              background: '#fff',
+              borderRadius: 10,
+              padding: 20,
+              boxShadow: '0 20px 50px rgba(0,0,0,0.3)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+              color: '#0f172a',
+            }}
+          >
+            <h3 style={{ margin: 0, fontSize: 16 }}>麻将作弊权限与默认值 · {cheatModal.label}</h3>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14 }}>
+              <input
+                type="checkbox"
+                checked={cheatModal.enabled}
+                onChange={(e) => setCheatModal({ ...cheatModal, enabled: e.target.checked })}
+              />
+              <span>开启该玩家的作弊权限（开启后玩家端大厅和麻将桌将出现「作弊」按钮）</span>
+            </label>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, fontSize: 13 }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span style={{ fontWeight: 600 }}>默认起手配牌</span>
+                <select
+                  value={cheatModal.dealTier}
+                  onChange={(e) => setCheatModal({ ...cheatModal, dealTier: e.target.value })}
+                  style={{ padding: 6, borderRadius: 5, border: '1px solid #cbd5e1' }}
+                >
+                  <option value="off">关闭</option>
+                  <option value="good">优质起手</option>
+                  <option value="tenpai">起手听牌</option>
+                  <option value="tianhu">起手天胡</option>
+                </select>
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span style={{ fontWeight: 600 }}>默认摸牌加权 ({cheatModal.drawBoostPct}%)</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={cheatModal.drawBoostPct}
+                  onChange={(e) => setCheatModal({ ...cheatModal, drawBoostPct: Number(e.target.value) })}
+                />
+              </label>
+            </div>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+              <span style={{ fontWeight: 600 }}>默认大番路线倾向</span>
+              <select
+                value={cheatModal.fanRoute}
+                onChange={(e) => setCheatModal({ ...cheatModal, fanRoute: e.target.value })}
+                style={{ padding: 6, borderRadius: 5, border: '1px solid #cbd5e1' }}
+              >
+                <option value="off">关闭倾向</option>
+                <option value="thirteen_orphans">十三幺 (88番)</option>
+                <option value="nine_gates">九莲宝灯 (88番)</option>
+                <option value="big_four_winds">大四喜 (88番)</option>
+                <option value="big_three_dragons">大三元 (88番)</option>
+                <option value="all_green">绿一色 (88番)</option>
+                <option value="seven_shifted_pairs">连七对 (88番)</option>
+                <option value="all_terminals">清幺九 (64番)</option>
+                <option value="all_honors">字一色 (64番)</option>
+                <option value="little_four_winds">小四喜 (64番)</option>
+                <option value="little_three_dragons">小三元 (64番)</option>
+                <option value="full_flush">清一色 (24番)</option>
+                <option value="seven_pairs">七对 (24番)</option>
+                <option value="all_pungs">碰碰和 (6番)</option>
+              </select>
+            </label>
+            <div style={{ display: 'flex', gap: 16, fontSize: 13 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <input
+                  type="checkbox"
+                  checked={cheatModal.noDealIn}
+                  onChange={(e) => setCheatModal({ ...cheatModal, noDealIn: e.target.checked })}
+                />
+                <span>防点炮护盾</span>
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <input
+                  type="checkbox"
+                  checked={cheatModal.xrayHands}
+                  onChange={(e) => setCheatModal({ ...cheatModal, xrayHands: e.target.checked })}
+                />
+                <span>透视他家手牌与暗杠</span>
+              </label>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
+              <button onClick={() => setCheatModal(null)} style={{ padding: '6px 14px', borderRadius: 5, border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer' }}>
+                取消
+              </button>
+              <button
+                onClick={async () => {
+                  await adminFetch(`/api/admin/users/${cheatModal.userId}/cheat`, {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      cheatEnabled: cheatModal.enabled,
+                      cheatConfig: {
+                        dealTier: cheatModal.dealTier,
+                        drawBoostPct: cheatModal.drawBoostPct,
+                        fanRoute: cheatModal.fanRoute,
+                        noDealIn: cheatModal.noDealIn,
+                        xrayHands: cheatModal.xrayHands,
+                      },
+                    }),
+                  });
+                  setCheatModal(null);
+                  loadCurrentTab('users');
+                }}
+                style={{ padding: '6px 16px', borderRadius: 5, border: 'none', background: '#d97706', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+              >
+                保存设置
               </button>
             </div>
           </div>

@@ -291,6 +291,11 @@ export class GameWsServer {
         }
         break;
       }
+      case 'room:sync_cheat': {
+        const room = this.roomManager.getRoomForUser(userId);
+        if (room) room.syncAll();
+        break;
+      }
       case 'room:leave': {
         this.roomManager.leaveCurrentRoom(userId);
         this.sendRaw(conn.ws, 'room:left', { ok: true });

@@ -10,6 +10,7 @@ interface MahjongTileProps {
   selected?: boolean;
   highlight?: boolean;
   recommended?: boolean;
+  isNew?: boolean;
   dimmed?: boolean;
   onClick?: () => void;
   onTouchStart?: (e: React.TouchEvent) => void;
@@ -270,6 +271,7 @@ export const MahjongTile: React.FC<MahjongTileProps> = ({
   selected = false,
   highlight = false,
   recommended = false,
+  isNew = false,
   dimmed = false,
   onClick,
   onTouchStart,
@@ -422,6 +424,38 @@ export const MahjongTile: React.FC<MahjongTileProps> = ({
         filter: filterStyle,
       }}
     >
+      {/* Plan B: Translucent Diagonal Top-Right '新' Corner Ribbon (GPU-synced inside tile transform!) */}
+      {isNew && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 1,
+            right: 1,
+            width: '44%',
+            aspectRatio: '1 / 1',
+            clipPath: 'polygon(0 0, 100% 0, 100% 100%)',
+            borderTopRightRadius: 5,
+            background: 'rgba(217, 119, 6, 0.62)',
+            pointerEvents: 'none',
+            zIndex: 5,
+          }}
+        >
+          <span
+            style={{
+              position: 'absolute',
+              top: '6%',
+              right: '10%',
+              fontSize: 9.5,
+              fontWeight: 900,
+              lineHeight: 1,
+              color: 'rgba(255, 251, 235, 0.94)',
+              textShadow: '0 1px 2px rgba(0,0,0,0.68)',
+            }}
+          >
+            新
+          </span>
+        </div>
+      )}
       {/* Recommended discard subtle glowing indicator */}
       {recommended && !selected && (
         <div

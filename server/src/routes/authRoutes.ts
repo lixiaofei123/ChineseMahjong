@@ -8,6 +8,7 @@ import {
   getRankName,
   getSystemConfig,
   getTodayStr,
+  getUserCheatState,
   grantStarterUnlocks,
   queryAll,
   queryOne,
@@ -67,6 +68,10 @@ export function buildUserProfile(userId: string): UserProfile | null {
     unlockedCosmetics,
     checkedInToday: checkedIn,
     bankruptcyRemainingToday: Math.max(0, cfg.dailyBankruptcyLimit - usedBankruptcy),
+    ...( (() => {
+      const ch = getUserCheatState(userId);
+      return ch.enabled ? { cheatEnabled: true, cheatConfig: ch.config } : {};
+    })() ),
   };
 }
 

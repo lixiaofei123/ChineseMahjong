@@ -9,6 +9,7 @@ import {
 } from '@guobiao/shared';
 import { LiveKaijiScene } from '../components/LiveKaijiScene';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { CheatControlModal } from '../components/CheatControlModal';
 import { VolumeControlButton } from '../components/VolumeControlButton';
 import { useIsTablet } from '../hooks/useIsTablet';
 import {
@@ -20,6 +21,7 @@ import {
   Megaphone,
   PlusSquare,
   Settings,
+  SlidersHorizontal,
   Sparkles,
   Trophy,
   Gift,
@@ -53,6 +55,7 @@ interface LobbyPageProps {
   onRemoveFriend: (friendUserId: string) => void;
   onGiftCoins: (targetUserId: string, amount: number) => void;
   onLogout: () => void;
+  onCheatConfigUpdated?: (cfg: NonNullable<UserProfile['cheatConfig']>) => void;
 }
 
 declare const __APP_VERSION__: string;
@@ -79,6 +82,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
   onRemoveFriend,
   onGiftCoins,
   onLogout,
+  onCheatConfigUpdated,
 }) => {
   const [giftModalOpen, setGiftModalOpen] = useState(false);
   const [selectedRecipient, setSelectedRecipient] = useState<FriendSummary | null>(null);
@@ -87,6 +91,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
   const [joinOpen, setJoinOpen] = useState(false);
   const [roomCode, setRoomCode] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [cheatOpen, setCheatOpen] = useState(false);
   const isTablet = useIsTablet();
   const [checkinMsg, setCheckinMsg] = useState('');
   const [confirmState, setConfirmState] = useState<{
@@ -172,6 +177,17 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
 
           {/* Right Action Icons */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {user.cheatEnabled && (
+              <button
+                onClick={() => setCheatOpen(true)}
+                className="kaiji-btn-secondary"
+                style={{ padding: '7px 11px', display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, borderColor: 'rgba(245,158,11,0.75)', color: '#fde047' }}
+                title="麻将作弊控制台"
+              >
+                <SlidersHorizontal size={14} color="#fbbf24" />
+                <span>作弊</span>
+              </button>
+            )}
             <button
               onClick={() => {
                 setGiftModalOpen(true);
@@ -652,6 +668,14 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {cheatOpen && user.cheatEnabled && (
+        <CheatControlModal
+          initialConfig={user.cheatConfig}
+          onSaved={(nextCfg) => onCheatConfigUpdated?.(nextCfg)}
+          onClose={() => setCheatOpen(false)}
+        />
       )}
 
       {/* Settings Modal */}

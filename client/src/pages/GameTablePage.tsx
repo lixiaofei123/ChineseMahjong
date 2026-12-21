@@ -26,9 +26,10 @@ import { useIsTablet } from '../hooks/useIsTablet';
 import { TableVfxOverlay } from '../components/TableVfxOverlay';
 import { RoomHistoryModal } from '../components/RoomHistoryModal';
 import { PlayerProfileModal } from '../components/PlayerProfileModal';
+import { CheatControlModal } from '../components/CheatControlModal';
 import { HuBufferOverlay } from '../components/HuBufferOverlay';
 import { SettlementOverlay } from './SettlementOverlay';
-import { Bot, LogOut, MessageSquare, Mic, MicOff, PhoneCall, PhoneOff, Send, Video, VideoOff, Volume2, VolumeX , Trophy } from 'lucide-react';
+import { Bot, LogOut, MessageSquare, Mic, MicOff, PhoneCall, PhoneOff, Send, Video, VideoOff, Volume2, VolumeX , Trophy, SlidersHorizontal } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 
 interface ChatBubble {
@@ -71,6 +72,7 @@ interface GameTablePageProps {
   onToggleVoiceSpeaker: () => void;
   onMinimize: () => void;
   onLeave: () => void;
+  onCheatConfigUpdated?: (cfg: NonNullable<UserProfile['cheatConfig']>) => void;
 }
 
 type MedallionKind = 'hu' | 'kong' | 'pong' | 'chi' | 'ting' | 'pass';
@@ -209,6 +211,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
   onToggleVoiceSpeaker,
   onMinimize,
   onLeave,
+  onCheatConfigUpdated,
 }) => {
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
@@ -221,6 +224,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
   const [huBufferDoneKey, setHuBufferDoneKey] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [profileUserId, setProfileUserId] = useState<string | null>(null);
+  const [cheatOpen, setCheatOpen] = useState(false);
   const [freshRightTile, setFreshRightTile] = useState<TileCode | null>(null);
   const [markedNewTile, setMarkedNewTile] = useState<TileCode | null>(null);
   const lastDrawnKeyRef = useRef<string>('');
@@ -384,6 +388,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
     for (const p of room.players) {
       for (const d of p.discards) seen.set(d, (seen.get(d) || 0) + 1);
       for (const m of p.melds) {
+        if (m.type === 'kong_concealed' && p.seatIndex !== mySeat) continue;
         for (const mt of m.tiles) seen.set(mt, (seen.get(mt) || 0) + 1);
       }
     }
@@ -537,30 +542,34 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
           height: isTablet ? 244 : 48,
           minWidth: isTablet ? 132 : 132,
           maxWidth: isTablet ? 132 : 132,
-          display: 'flex',
-          flexDirection: isTablet ? 'column' : 'row',
-          alignItems: 'center',
-          gap: isTablet ? 4 : 6,
-          padding: isTablet ? '5px 5px 6px 5px' : '4px 7px 4px 5px',
-          background: activeTurn
-            ? 'linear-gradient(135deg, rgba(136,19,55,0.92), rgba(15,23,42,0.95))'
-            : 'rgba(11, 13, 20, 0.9)',
-          border: p.isTing
-            ? '2px solid #f43f5e'
-            : activeTurn
-              ? '2px solid #fbbf24'
-              : '1.5px solid rgba(251,191,36,0.42)',
-          boxShadow: p.isTing
-            ? '0 0 16px rgba(244,63,94,0.7)'
-            : activeTurn
-              ? '0 0 16px rgba(251,191,36,0.55)'
-              : '0 2px 10px rgba(0,0,0,0.65)',
-          borderRadius: 6,
           zIndex: 25,
           overflow: 'visible',
           flexShrink: 0,
         }}
       >
+        {activeTurn && <div className="kaiji-marquee-ring" />}
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 2,
+            width: '100%',
+            height: '100%',
+            display: 'flex',
+            flexDirection: isTablet ? 'column' : 'row',
+            alignItems: 'center',
+            gap: isTablet ? 4 : 6,
+            padding: isTablet ? '5px 5px 6px 5px' : '4px 7px 4px 5px',
+            background: activeTurn
+              ? 'linear-gradient(135deg, rgba(108,16,44,0.95), rgba(14,18,30,0.97))'
+              : 'rgba(11, 13, 20, 0.92)',
+            border: activeTurn
+              ? '1.5px solid transparent'
+              : '1.5px solid rgba(148,163,184,0.28)',
+            boxShadow: activeTurn ? 'none' : '0 2px 10px rgba(0,0,0,0.65)',
+            borderRadius: 6,
+            overflow: 'visible',
+          }}
+        >
         <div style={{ position: 'relative', width: isTablet ? 120 : 34, height: isTablet ? 184 : 34, flexShrink: 0 }}>
           {isTablet && p.userId && videoUserIds.includes(p.userId) ? (
             <div
@@ -649,15 +658,15 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
               title="已报听（和牌+1番）"
               style={{
                 position: 'absolute',
-                top: -5,
-                right: -5,
-                width: 16,
-                height: 16,
+                top: isTablet ? -8 : -5,
+                right: isTablet ? -8 : -5,
+                width: isTablet ? 26 : 16,
+                height: isTablet ? 26 : 16,
                 borderRadius: '50%',
                 background: 'linear-gradient(135deg, #e11d48, #f59e0b)',
-                border: '1.5px solid #fef08a',
+                border: isTablet ? '2px solid #fef08a' : '1.5px solid #fef08a',
                 color: '#fff',
-                fontSize: 9,
+                fontSize: isTablet ? 13 : 9,
                 fontWeight: 900,
                 display: 'flex',
                 alignItems: 'center',
@@ -700,21 +709,21 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
               title="托管中"
               style={{
                 position: 'absolute',
-                bottom: -4,
-                left: -4,
-                width: 15,
-                height: 15,
+                bottom: isTablet ? -6 : -4,
+                left: isTablet ? -6 : -4,
+                width: isTablet ? 26 : 15,
+                height: isTablet ? 26 : 15,
                 borderRadius: '50%',
                 background: '#0284c7',
-                border: '1.5px solid #bae6fd',
+                border: isTablet ? '2px solid #bae6fd' : '1.5px solid #bae6fd',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                boxShadow: '0 1px 4px rgba(0,0,0,0.8)',
+                boxShadow: '0 1px 6px rgba(2,132,199,0.8)',
                 zIndex: 6,
               }}
             >
-              <Bot size={9} color="#fff" />
+              <Bot size={isTablet ? 15 : 9} color="#fff" />
             </div>
           )}
         </div>
@@ -773,6 +782,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
             {bubble.text}
           </div>
         )}
+      </div>
       </div>
     );
   };
@@ -1137,6 +1147,25 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
           </div>
         )}
 
+        {user.cheatEnabled && (
+          <button
+            onClick={() => setCheatOpen(true)}
+            className="kaiji-btn-secondary"
+            style={{
+              padding: '5px 8px',
+              fontSize: 11,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 3,
+              borderColor: 'rgba(245,158,11,0.75)',
+              color: '#fde047',
+            }}
+            title="麻将作弊控制台"
+          >
+            <SlidersHorizontal size={13} color="#fbbf24" />
+            <span>作弊</span>
+          </button>
+        )}
         <button
           onClick={() => setHistoryOpen(true)}
           className="kaiji-btn-secondary"
@@ -1580,24 +1609,32 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
         <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'flex-end', gap: 6, overflow: 'visible', paddingLeft: isTablet ? 158 : 142 }}>
 
           <div
-            className={isMyTurn ? 'my-turn-glow' : ''}
             style={{
               flex: 1,
               minWidth: 0,
-              display: 'flex',
-              justifyContent: 'center',
-              alignItems: 'flex-end',
-              flexWrap: 'nowrap',
-              gap: 2,
-              padding: '18px 6px 4px',
-              borderRadius: 8,
-              border: isMyTurn ? '2px solid #fbbf24' : '2px solid rgba(148,163,184,0.22)',
-              background: 'linear-gradient(180deg, rgba(7,15,18,0.94), rgba(5,10,13,0.98))',
-              overflow: 'visible',
               position: 'relative',
               zIndex: 22,
+              borderRadius: 8,
             }}
           >
+            {isMyTurn && <div className="kaiji-marquee-ring" style={{ borderRadius: 10 }} />}
+            <div
+              style={{
+                position: 'relative',
+                zIndex: 2,
+                width: '100%',
+                display: 'flex',
+                justifyContent: 'center',
+                alignItems: 'flex-end',
+                flexWrap: 'nowrap',
+                gap: 2,
+                padding: '18px 6px 4px',
+                borderRadius: 8,
+                border: isMyTurn ? '2px solid transparent' : '2px solid rgba(148,163,184,0.22)',
+                background: 'linear-gradient(180deg, rgba(7,15,18,0.96), rgba(5,10,13,0.99))',
+                overflow: 'visible',
+              }}
+            >
             {(() => {
               const rightOrigIdx = freshRightTile ? myHand.lastIndexOf(freshRightTile) : -1;
               const markedOrigIdx = markedNewTile ? myHand.lastIndexOf(markedNewTile) : -1;
@@ -1616,7 +1653,6 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
                 const isLockedTile = Boolean(me?.isTing && idx !== myHand.length - 1);
                 const isFreshFlower = isFlower(t);
                 const separatedRight = isFreshRight || (isFreshFlower && renderPos === ordered.length - 1);
-                const ribbonSize = isTablet ? 24 : 19;
                 return (
                   <div
                     key={`${t}-${idx}`}
@@ -1633,48 +1669,17 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
                       selected={selectedIdx === idx}
                       highlight={isFreshFlower || isFreshRight}
                       recommended={!isFreshFlower && recommendedDiscardIndices.has(idx)}
+                      isNew={isMarkedNew && !isFreshFlower}
                       dimmed={isLockedTile}
                       onClick={() => {
                         if (!isFreshFlower) handleTileTap(idx);
                       }}
                     />
-                    {/* Plan B: Translucent Diagonal Top-Right Corner '新' Ribbon (persists in hand until player acts!) */}
-                    {isMarkedNew && !isFreshFlower && (
-                      <div
-                        style={{
-                          position: 'absolute',
-                          top: selectedIdx === idx ? -9 : 1,
-                          right: 1,
-                          width: ribbonSize,
-                          height: ribbonSize,
-                          clipPath: 'polygon(0 0, 100% 0, 100% 100%)',
-                          borderTopRightRadius: 5,
-                          background: 'rgba(217, 119, 6, 0.58)',
-                          pointerEvents: 'none',
-                          zIndex: 4,
-                          transition: 'top 0.12s ease',
-                        }}
-                      >
-                        <span
-                          style={{
-                            position: 'absolute',
-                            top: isTablet ? 1 : 0,
-                            right: isTablet ? 2 : 1,
-                            fontSize: isTablet ? 10 : 8.5,
-                            fontWeight: 900,
-                            lineHeight: 1.1,
-                            color: 'rgba(255, 251, 235, 0.92)',
-                            textShadow: '0 1px 2px rgba(0,0,0,0.65)',
-                          }}
-                        >
-                          新
-                        </span>
-                      </div>
-                    )}
                   </div>
                 );
               });
             })()}
+            </div>
           </div>
         </div>
       </div>
@@ -1941,6 +1946,16 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
                     关闭
                   </button>
                 </div>
+                {user.cheatEnabled && user.cheatConfig?.xrayHands && !isMeModal && sp.hand && sp.hand.length > 0 && (
+                  <div style={{ background: 'rgba(14,116,144,0.22)', border: '1px solid rgba(56,189,248,0.45)', borderRadius: 6, padding: '6px 8px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <span style={{ fontSize: 10.5, fontWeight: 900, color: '#7dd3fc' }}>👁 透视对手手牌（{sp.hand.length} 张）</span>
+                    <div style={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
+                      {sp.hand.map((xt, xi) => (
+                        <MahjongTile key={`xray-${xi}-${xt}`} code={xt} size="xs" backStyle={user.equippedTileBack} />
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {modalGroups.length === 0 ? (
                   <div style={{ fontSize: 12, color: '#94a3b8', padding: '12px 0', textAlign: 'center' }}>暂无副露或花牌</div>
                 ) : (
@@ -2019,6 +2034,14 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
           onNextRound={onReadyNext}
           onBackToLobby={onLeave}
           onOpenRoomHistory={() => setHistoryOpen(true)}
+        />
+      )}
+
+      {cheatOpen && user.cheatEnabled && (
+        <CheatControlModal
+          initialConfig={user.cheatConfig}
+          onSaved={(nextCfg) => onCheatConfigUpdated?.(nextCfg)}
+          onClose={() => setCheatOpen(false)}
         />
       )}
 
