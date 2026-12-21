@@ -29,7 +29,7 @@ import { PlayerProfileModal } from '../components/PlayerProfileModal';
 import { CheatControlModal } from '../components/CheatControlModal';
 import { HuBufferOverlay } from '../components/HuBufferOverlay';
 import { SettlementOverlay } from './SettlementOverlay';
-import { Bot, Eye, LogOut, MessageSquare, Mic, MicOff, PhoneCall, PhoneOff, Send, Video, VideoOff, Volume2, VolumeX, Trophy, SlidersHorizontal } from 'lucide-react';
+import { Bot, Eye, LogOut, MessageSquare, Mic, MicOff, MoreHorizontal, PhoneCall, PhoneOff, Send, Video, VideoOff, Volume2, VolumeX, Trophy, SlidersHorizontal } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 
 interface ChatBubble {
@@ -226,6 +226,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
   const [profileUserId, setProfileUserId] = useState<string | null>(null);
   const [cheatOpen, setCheatOpen] = useState(false);
   const [xrayPanelOpen, setXrayPanelOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [freshRightTile, setFreshRightTile] = useState<TileCode | null>(null);
   const [markedNewTile, setMarkedNewTile] = useState<TileCode | null>(null);
   const lastDrawnKeyRef = useRef<string>('');
@@ -1153,7 +1154,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
             onClick={() => setXrayPanelOpen((v) => !v)}
             className="kaiji-btn-secondary"
             style={{
-              padding: '5px 8px',
+              padding: isTablet ? '5px 8px' : '5px 7px',
               fontSize: 11,
               display: 'flex',
               alignItems: 'center',
@@ -1164,8 +1165,8 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
             }}
             title="展开/收起三家明牌透视浮层"
           >
-            <Eye size={13} color="#38bdf8" />
-            <span>透视</span>
+            <Eye size={14} color="#38bdf8" />
+            {isTablet && <span>透视</span>}
           </button>
         )}
         {user.cheatEnabled && (
@@ -1173,7 +1174,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
             onClick={() => setCheatOpen(true)}
             className="kaiji-btn-secondary"
             style={{
-              padding: '5px 8px',
+              padding: isTablet ? '5px 8px' : '5px 7px',
               fontSize: 11,
               display: 'flex',
               alignItems: 'center',
@@ -1183,51 +1184,142 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
             }}
             title="麻将作弊控制台"
           >
-            <SlidersHorizontal size={13} color="#fbbf24" />
-            <span>作弊</span>
+            <SlidersHorizontal size={14} color="#fbbf24" />
+            {isTablet && <span>作弊</span>}
+          </button>
+        )}
+        {isTablet && (
+          <button
+            onClick={() => setHistoryOpen(true)}
+            className="kaiji-btn-secondary"
+            style={{ padding: '5px 8px', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}
+            title="查看本房对局战绩与每局手牌"
+          >
+            <Trophy size={13} color="#fbbf24" />
+            <span>战绩{room.handHistory && room.handHistory.length > 0 ? `(${room.handHistory.length})` : ''}</span>
           </button>
         )}
         <button
-          onClick={() => setHistoryOpen(true)}
-          className="kaiji-btn-secondary"
-          style={{ padding: '5px 8px', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}
-          title="查看本房对局战绩与每局手牌"
-        >
-          <Trophy size={13} color="#fbbf24" />
-          <span>战绩{room.handHistory && room.handHistory.length > 0 ? `(${room.handHistory.length})` : ''}</span>
-        </button>
-        <button
           onClick={() => onToggleAutoManage(!me.isAutoManaged)}
           className={me.isAutoManaged ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
-          style={{ padding: '5px 8px', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}
-          title="切换AI托管"
+          style={{ padding: isTablet ? '5px 8px' : '5px 7px', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}
+          title={me.isAutoManaged ? '取消托管' : '切换AI托管'}
         >
           <Bot size={14} />
-          <span>{me.isAutoManaged ? '取消托管' : '托管'}</span>
+          {isTablet && <span>{me.isAutoManaged ? '取消托管' : '托管'}</span>}
         </button>
-        <button
-          onClick={() => setChatOpen((v) => !v)}
-          className="kaiji-btn-secondary"
-          style={{ padding: '5px 8px' }}
-          title="快捷短语"
-        >
-          <MessageSquare size={14} color="#fbbf24" />
-        </button>
-        <VolumeControlButton compact />
-        <button
-          onClick={() => {
-            if (room.status === 'playing' || room.status === 'round_end') {
-              setLeaveConfirmOpen(true);
-            } else {
-              onLeave();
-            }
-          }}
-          className="kaiji-btn-secondary"
-          style={{ padding: '5px 8px' }}
-          title="离开牌桌"
-        >
-          <LogOut size={14} color="#f87171" />
-        </button>
+        {isTablet ? (
+          <>
+            <button
+              onClick={() => setChatOpen((v) => !v)}
+              className="kaiji-btn-secondary"
+              style={{ padding: '5px 8px' }}
+              title="快捷短语"
+            >
+              <MessageSquare size={14} color="#fbbf24" />
+            </button>
+            <VolumeControlButton compact />
+            <button
+              onClick={() => {
+                if (room.status === 'playing' || room.status === 'round_end') {
+                  setLeaveConfirmOpen(true);
+                } else {
+                  onLeave();
+                }
+              }}
+              className="kaiji-btn-secondary"
+              style={{ padding: '5px 8px' }}
+              title="离开牌桌"
+            >
+              <LogOut size={14} color="#f87171" />
+            </button>
+          </>
+        ) : (
+          <div style={{ position: 'relative' }}>
+            <button
+              onClick={() => setMobileMoreOpen((v) => !v)}
+              className="kaiji-btn-secondary"
+              style={{
+                padding: '5px 7px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderColor: mobileMoreOpen ? '#fde047' : undefined,
+              }}
+              title="更多菜单"
+            >
+              <MoreHorizontal size={15} color="#fde047" />
+            </button>
+            {mobileMoreOpen && (
+              <>
+                <div
+                  onClick={() => setMobileMoreOpen(false)}
+                  style={{ position: 'fixed', inset: 0, zIndex: 49 }}
+                />
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 'calc(100% + 6px)',
+                    right: 0,
+                    zIndex: 50,
+                    minWidth: 132,
+                    background: 'rgba(10,14,24,0.96)',
+                    border: '1px solid rgba(251,191,36,0.45)',
+                    borderRadius: 9,
+                    padding: 6,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 5,
+                    boxShadow: '0 10px 28px rgba(0,0,0,0.65)',
+                    backdropFilter: 'blur(6px)',
+                  }}
+                >
+                  <button
+                    onClick={() => {
+                      setMobileMoreOpen(false);
+                      setHistoryOpen(true);
+                    }}
+                    className="kaiji-btn-secondary"
+                    style={{ padding: '6px 9px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'flex-start' }}
+                  >
+                    <Trophy size={14} color="#fbbf24" />
+                    <span>战绩{room.handHistory && room.handHistory.length > 0 ? `(${room.handHistory.length})` : ''}</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setMobileMoreOpen(false);
+                      setChatOpen((v) => !v);
+                    }}
+                    className="kaiji-btn-secondary"
+                    style={{ padding: '6px 9px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'flex-start' }}
+                  >
+                    <MessageSquare size={14} color="#fbbf24" />
+                    <span>快捷短语</span>
+                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '2px 4px', gap: 6 }}>
+                    <span style={{ fontSize: 12, color: '#cbd5e1' }}>音量</span>
+                    <VolumeControlButton compact />
+                  </div>
+                  <button
+                    onClick={() => {
+                      setMobileMoreOpen(false);
+                      if (room.status === 'playing' || room.status === 'round_end') {
+                        setLeaveConfirmOpen(true);
+                      } else {
+                        onLeave();
+                      }
+                    }}
+                    className="kaiji-btn-secondary"
+                    style={{ padding: '6px 9px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'flex-start', color: '#fca5a5', borderColor: 'rgba(248,113,113,0.45)' }}
+                  >
+                    <LogOut size={14} color="#f87171" />
+                    <span>离开牌桌</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {/* 4 Strictly Fixed-Anchor Player Cards */}
@@ -1278,10 +1370,9 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
             <div
               style={{
                 position: 'absolute',
-                background: 'rgba(8,47,73,0.82)',
-                border: '1px solid rgba(56,189,248,0.62)',
-                borderRadius: 6,
-                padding: 4,
+                background: 'transparent',
+                border: 'none',
+                padding: 0,
                 display: 'grid',
                 gridTemplateColumns: 'repeat(2, auto)',
                 gap: 2,
@@ -1289,7 +1380,6 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
                 justifyItems: 'center',
                 zIndex: 13,
                 pointerEvents: 'none',
-                boxShadow: '0 2px 10px rgba(0,0,0,0.45)',
                 ...style,
               }}
             >
@@ -1559,7 +1649,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
         )}
 
         {/* Floating My-Turn / Claim Indicator Banner (position: absolute -> ZERO layout shift!) */}
-        {(isMyTurn || room.pendingClaims.length > 0 || (room.status === 'playing' && room.awaitingOtherClaims)) && (
+        {(isMyTurn || room.pendingClaims.length > 0) && (
           <div
             style={{
               position: 'absolute',
@@ -1589,11 +1679,9 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
             >
               {room.pendingClaims.length > 0
                 ? `⚡ 可响应操作（剩余 ${countdown}s）`
-                : room.awaitingOtherClaims
-                  ? `⏳ 等待其他玩家响应...`
-                  : me?.isTing
-                    ? `🔥 已报听锁定（+1番）：只能自摸或等点炮`
-                    : `🎯 轮到你出牌！（剩余 ${countdown}s）点选后点「出牌」`}
+                : me?.isTing
+                  ? `🔥 已报听锁定（+1番）：只能自摸或等点炮`
+                  : `🎯 轮到你出牌！（剩余 ${countdown}s）点选后点「出牌」`}
             </div>
           </div>
         )}
