@@ -837,10 +837,10 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
     const rows = buildStackRowsForPlayer(p);
     if (rows.length === 0) return null;
     const isMe = p.seatIndex === mySeat;
-    const alignRight = pos === 'right' || pos === 'top';
+    const alignRight = pos === 'right';
     const posStyle: React.CSSProperties =
       pos === 'top'
-        ? { top: isTablet ? 16 : 8, right: isTablet ? 'calc(50% + 76px)' : 'calc(50% + 72px)', height: isTablet ? 60 : 48, transform: isTablet ? 'scale(1.18)' : undefined, transformOrigin: 'right top' }
+        ? { top: isTablet ? 16 : 8, left: isTablet ? 'calc(50% + 76px)' : 'calc(50% + 72px)', height: isTablet ? 60 : 48, transform: isTablet ? 'scale(1.18)' : undefined, transformOrigin: 'left top' }
         : pos === 'left'
           ? { top: isTablet ? 346 : 138, left: isTablet ? 14 : 10, height: isTablet ? 60 : 48, transform: isTablet ? 'scale(1.2)' : undefined, transformOrigin: 'left top' }
           : pos === 'right'
@@ -1271,22 +1271,22 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
 
       {/* Plan A: iPad always-on mini X-ray strips for all 3 opponents */}
       {isTablet && user.cheatEnabled && user.cheatConfig?.xrayHands && room.status === 'playing' && (() => {
-        const renderMiniXray = (p: PublicPlayerState, style: React.CSSProperties, wrap: boolean) => {
+        const renderMiniXray = (p: PublicPlayerState, style: React.CSSProperties) => {
           const concealedKongs = p.melds.filter((m) => m.type === 'kong_concealed');
           if (!p.hand || (p.hand.length === 0 && concealedKongs.length === 0)) return null;
           return (
             <div
               style={{
                 position: 'absolute',
-                background: 'rgba(8,47,73,0.78)',
-                border: '1px solid rgba(56,189,248,0.55)',
+                background: 'rgba(8,47,73,0.82)',
+                border: '1px solid rgba(56,189,248,0.62)',
                 borderRadius: 6,
-                padding: '3px 5px',
-                display: 'flex',
-                flexWrap: wrap ? 'wrap' : 'nowrap',
+                padding: 4,
+                display: 'grid',
+                gridTemplateColumns: 'repeat(2, auto)',
                 gap: 2,
                 alignItems: 'center',
-                justifyContent: wrap ? 'flex-start' : 'center',
+                justifyItems: 'center',
                 zIndex: 13,
                 pointerEvents: 'none',
                 boxShadow: '0 2px 10px rgba(0,0,0,0.45)',
@@ -1300,16 +1300,31 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
                 <div
                   key={`axk-${p.seatIndex}-${mi}`}
                   style={{
+                    position: 'relative',
                     display: 'inline-flex',
                     alignItems: 'center',
-                    gap: 1,
-                    paddingLeft: 3,
-                    marginLeft: 2,
-                    borderLeft: '1px solid rgba(251,191,36,0.55)',
+                    justifyContent: 'center',
+                    outline: '1px solid #fbbf24',
+                    borderRadius: 3,
                   }}
                 >
-                  <span style={{ fontSize: 8.5, color: '#fde047', fontWeight: 900, marginRight: 1 }}>暗</span>
                   <MahjongTile code={m.tiles[0]} size="xs" backStyle={user.equippedTileBack} />
+                  <span
+                    style={{
+                      position: 'absolute',
+                      top: -2,
+                      right: -2,
+                      background: '#b45309',
+                      color: '#fef08a',
+                      fontSize: 7.5,
+                      fontWeight: 900,
+                      padding: '0 2px',
+                      borderRadius: 2,
+                      lineHeight: 1.2,
+                    }}
+                  >
+                    暗
+                  </span>
                 </div>
               ))}
             </div>
@@ -1317,9 +1332,24 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
         };
         return (
           <>
-            {renderMiniXray(room.players[topSeat], { top: 96, left: '50%', transform: 'translateX(-50%)', maxWidth: '70vw' }, false)}
-            {renderMiniXray(room.players[leftSeat], { top: 348, left: 10, maxWidth: 152 }, true)}
-            {renderMiniXray(room.players[rightSeat], { top: 348, right: 10, maxWidth: 152 }, true)}
+            {renderMiniXray(room.players[topSeat], {
+              top: 10,
+              right: 'calc(50% + 74px)',
+              transform: 'scale(0.82)',
+              transformOrigin: 'top right',
+            })}
+            {renderMiniXray(room.players[leftSeat], {
+              top: 74,
+              left: 152,
+              transform: 'scale(0.82)',
+              transformOrigin: 'top left',
+            })}
+            {renderMiniXray(room.players[rightSeat], {
+              top: 74,
+              right: 152,
+              transform: 'scale(0.82)',
+              transformOrigin: 'top right',
+            })}
           </>
         );
       })()}
