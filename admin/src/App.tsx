@@ -14,12 +14,14 @@ import {
   LayoutDashboard,
   LogOut,
   Megaphone,
+  Menu,
   Monitor,
   RefreshCw,
   Settings,
   Shield,
   ShieldCheck,
   Users,
+  X,
 } from 'lucide-react';
 
 type AdminTab = 'overview' | 'rooms' | 'users' | 'admins' | 'matches' | 'system' | 'announcements' | 'audit';
@@ -122,6 +124,7 @@ export const App: React.FC = () => {
   } | null>(null);
 
   const [tab, setTab] = useState<AdminTab>('overview');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [rooms, setRooms] = useState<LiveRoomRow[]>([]);
   const [users, setUsers] = useState<UserRow[]>([]);
@@ -225,11 +228,12 @@ export const App: React.FC = () => {
 
   if (!authed) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0f172a' }}>
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0f172a', padding: 16 }}>
         <form
           onSubmit={handleLogin}
           style={{
-            width: 360,
+            width: '100%',
+            maxWidth: 360,
             background: '#fff',
             borderRadius: 10,
             padding: 28,
@@ -302,31 +306,80 @@ export const App: React.FC = () => {
   ];
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', background: '#f1f5f9', color: '#0f172a' }}>
+    <div className="admin-shell">
+      {/* Mobile Header */}
+      <header className="admin-mobile-header">
+        <button
+          onClick={() => setMobileNavOpen(true)}
+          aria-label="打开菜单"
+          style={{
+            background: 'rgba(255,255,255,0.08)',
+            border: '1px solid rgba(251,191,36,0.3)',
+            color: '#fde047',
+            borderRadius: 6,
+            padding: 6,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+          }}
+        >
+          <Menu size={20} />
+        </button>
+        <div style={{ fontWeight: 900, fontSize: 15, color: '#fde047', textAlign: 'center', flex: 1, margin: '0 8px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          {navItems.find((n) => n[0] === tab)?.[1] || '管理后台'}
+        </div>
+        <button
+          onClick={() => loadCurrentTab(tab)}
+          aria-label="刷新数据"
+          style={{
+            background: 'rgba(255,255,255,0.08)',
+            border: '1px solid rgba(251,191,36,0.3)',
+            color: '#fde047',
+            borderRadius: 6,
+            padding: 6,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+          }}
+        >
+          <RefreshCw size={18} />
+        </button>
+      </header>
+
+      {/* Mobile Drawer Backdrop */}
+      {mobileNavOpen && (
+        <div className="admin-sidebar-backdrop" onClick={() => setMobileNavOpen(false)} />
+      )}
+
       {/* Sidebar */}
-      <aside
-        style={{
-          width: 230,
-          background: 'linear-gradient(180deg, #0b2e26 0%, #091d19 100%)',
-          color: '#e2e8f0',
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
-          padding: '18px 12px',
-          flexShrink: 0,
-        }}
-      >
+      <aside className={`admin-sidebar${mobileNavOpen ? ' is-open' : ''}`}>
         <div>
-          <div style={{ padding: '0 10px 18px', borderBottom: '1px solid rgba(251,191,36,0.2)', marginBottom: 14 }}>
-            <div style={{ fontWeight: 900, fontSize: 16, color: '#fde047' }}>国标麻将 · 服务端管理</div>
-            <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>绝命雀局 Server Console</div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 10px 18px', borderBottom: '1px solid rgba(251,191,36,0.2)', marginBottom: 14 }}>
+            <div>
+              <div style={{ fontWeight: 900, fontSize: 16, color: '#fde047' }}>国标麻将 · 服务端管理</div>
+              <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>绝命雀局 Server Console</div>
+            </div>
+            {mobileNavOpen && (
+              <button
+                onClick={() => setMobileNavOpen(false)}
+                aria-label="关闭菜单"
+                style={{ background: 'transparent', border: 'none', color: '#cbd5e1', cursor: 'pointer', padding: 4 }}
+              >
+                <X size={20} />
+              </button>
+            )}
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             {navItems.map(([key, label, icon]) => (
               <button
                 key={key}
-                onClick={() => setTab(key)}
+                onClick={() => {
+                  setTab(key);
+                  setMobileNavOpen(false);
+                }}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -372,8 +425,8 @@ export const App: React.FC = () => {
       </aside>
 
       {/* Main Content */}
-      <main style={{ flex: 1, padding: 24, overflowY: 'auto' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
+      <main className="admin-main">
+        <div className="admin-page-header">
           <h1 style={{ margin: 0, fontSize: 20 }}>{navItems.find((n) => n[0] === tab)?.[1]}</h1>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             {notice && (
@@ -393,7 +446,7 @@ export const App: React.FC = () => {
         {/* 1. Overview */}
         {tab === 'overview' && overview && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14 }}>
+            <div className="admin-grid-4">
               {[
                 ['当前在线玩家', overview.onlinePlayers, '#0f4c3a'],
                 ['活跃牌桌数', overview.activeTables, '#b45309'],
@@ -407,7 +460,7 @@ export const App: React.FC = () => {
               ))}
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+            <div className="admin-grid-2">
               <div style={{ background: '#fff', padding: 18, borderRadius: 8, boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
                 <h3 style={{ margin: '0 0 12px', fontSize: 15 }}>国标高频和牌番型分布</h3>
                 {overview.topFans.length === 0 ? (
@@ -442,7 +495,8 @@ export const App: React.FC = () => {
             {rooms.length === 0 ? (
               <div style={{ color: '#94a3b8', padding: 24, textAlign: 'center' }}>当前没有活跃房间</div>
             ) : (
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+              <div className="admin-table-wrap">
+<table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                 <thead>
                   <tr style={{ textAlign: 'left', borderBottom: '2px solid #e2e8f0', color: '#475569' }}>
                     <th style={{ padding: 10 }}>房号</th>
@@ -483,6 +537,7 @@ export const App: React.FC = () => {
                   ))}
                 </tbody>
               </table>
+</div>
             )}
           </div>
         )}
@@ -490,12 +545,12 @@ export const App: React.FC = () => {
         {/* 3. Users */}
         {tab === 'users' && (
           <div style={{ background: '#fff', borderRadius: 8, padding: 16, boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
-            <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+            <div className="admin-search-bar">
               <input
                 value={userSearch}
                 onChange={(e) => setUserSearch(e.target.value)}
                 placeholder="搜索用户名或昵称"
-                style={{ padding: '7px 12px', border: '1px solid #cbd5e1', borderRadius: 6, width: 260 }}
+                className="admin-search-input"
               />
               <button
                 onClick={() => loadCurrentTab('users')}
@@ -504,7 +559,8 @@ export const App: React.FC = () => {
                 搜索
               </button>
             </div>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+            <div className="admin-table-wrap">
+<table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
               <thead>
                 <tr style={{ textAlign: 'left', borderBottom: '2px solid #e2e8f0', color: '#475569' }}>
                   <th style={{ padding: 8 }}>用户名</th>
@@ -618,6 +674,7 @@ export const App: React.FC = () => {
                 ))}
               </tbody>
             </table>
+</div>
           </div>
         )}
 
@@ -627,32 +684,32 @@ export const App: React.FC = () => {
             <div style={{ background: '#fff', borderRadius: 8, padding: 18, boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
               <h3 style={{ margin: '0 0 12px', fontSize: 15, color: '#0f172a' }}>添加新管理员账号</h3>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#475569' }}>
+                <label className="admin-form-label" style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#475569' }}>
                   <span>用户名（3~32位字母/数字/下划线）</span>
                   <input
                     value={newAdminUser}
                     onChange={(e) => setNewAdminUser(e.target.value)}
                     placeholder="例如 ops_admin"
-                    style={{ padding: '7px 10px', border: '1px solid #cbd5e1', borderRadius: 6, width: 200 }}
+                    className="admin-form-field-input"
                   />
                 </label>
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#475569' }}>
+                <label className="admin-form-label" style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#475569' }}>
                   <span>显示昵称（选填）</span>
                   <input
                     value={newAdminNick}
                     onChange={(e) => setNewAdminNick(e.target.value)}
                     placeholder="例如 运营管理员"
-                    style={{ padding: '7px 10px', border: '1px solid #cbd5e1', borderRadius: 6, width: 180 }}
+                    className="admin-form-field-input"
                   />
                 </label>
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#475569' }}>
+                <label className="admin-form-label" style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#475569' }}>
                   <span>初始密码（至少 6 位）</span>
                   <input
                     type="password"
                     value={newAdminPass}
                     onChange={(e) => setNewAdminPass(e.target.value)}
                     placeholder="至少 6 位"
-                    style={{ padding: '7px 10px', border: '1px solid #cbd5e1', borderRadius: 6, width: 180 }}
+                    className="admin-form-field-input"
                   />
                 </label>
                 <button
@@ -683,6 +740,7 @@ export const App: React.FC = () => {
                       flash(err instanceof Error ? err.message : '添加失败');
                     }
                   }}
+                  className="admin-btn-full-mobile"
                   style={{ padding: '8px 18px', background: '#0f4c3a', color: '#fde047', fontWeight: 800, border: 'none', borderRadius: 6, cursor: 'pointer', fontSize: 13 }}
                 >
                   添加管理员
@@ -691,7 +749,8 @@ export const App: React.FC = () => {
             </div>
 
             <div style={{ background: '#fff', borderRadius: 8, padding: 16, boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+              <div className="admin-table-wrap">
+<table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                 <thead>
                   <tr style={{ textAlign: 'left', borderBottom: '2px solid #e2e8f0', color: '#475569' }}>
                     <th style={{ padding: 8 }}>用户名</th>
@@ -768,6 +827,7 @@ export const App: React.FC = () => {
                   })}
                 </tbody>
               </table>
+</div>
             </div>
           </div>
         )}
@@ -775,7 +835,8 @@ export const App: React.FC = () => {
         {/* 4. Matches */}
         {tab === 'matches' && (
           <div style={{ background: '#fff', borderRadius: 8, padding: 16, boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+            <div className="admin-table-wrap">
+<table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
               <thead>
                 <tr style={{ textAlign: 'left', borderBottom: '2px solid #e2e8f0' }}>
                   <th style={{ padding: 8 }}>时间</th>
@@ -799,6 +860,7 @@ export const App: React.FC = () => {
                 ))}
               </tbody>
             </table>
+</div>
           </div>
         )}
 
@@ -807,7 +869,7 @@ export const App: React.FC = () => {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18, maxWidth: 780 }}>
             {/* Card 1: Registration & Login Control */}
             <div style={{ background: '#fff', borderRadius: 8, padding: 20, boxShadow: '0 2px 8px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: 10 }}>
+              <div className="admin-card-head">
                 <div>
                   <h3 style={{ margin: 0, fontSize: 15, color: '#0f172a' }}>注册与登录控制</h3>
                   <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>单独保存，立即生效。</div>
@@ -860,7 +922,7 @@ export const App: React.FC = () => {
                 <h3 style={{ margin: 0, fontSize: 15, color: '#0f172a' }}>经济与破产补助</h3>
                 <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>单独保存金币经济与每日破产补助参数。</div>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div className="admin-grid-2-tight">
                 <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700 }}>
                   <span>新账号初始金币</span>
                   <input type="number" value={config.initialCoins} onChange={(e) => setConfig({ ...config, initialCoins: Number(e.target.value) })} style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }} />
@@ -963,7 +1025,7 @@ export const App: React.FC = () => {
                 <h3 style={{ margin: 0, fontSize: 15, color: '#0f172a' }}>角色金币售价与折扣配置</h3>
                 <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>折扣范围 0～100（100 = 不打折，80 = 8折，0 = 限时免费）。单独保存。</div>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div className="admin-grid-2-tight">
                 {CHARACTERS.map((c) => {
                   const orig = config.characterPrices[c.id] ?? c.price;
                   const disc = config.characterDiscounts?.[c.id] ?? 100;
@@ -1015,7 +1077,7 @@ export const App: React.FC = () => {
                 <h3 style={{ margin: 0, fontSize: 15, color: '#0f172a' }}>商城装扮售价与折扣配置（桌布 / 牌背 / 头像框）</h3>
                 <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>折扣范围 0～100（100 = 不打折）。单独保存，客户端将同时显示原价与折后价。</div>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div className="admin-grid-2-tight">
                 {COSMETICS.map((cos) => {
                   const orig = config.cosmeticPrices?.[cos.id] ?? cos.price;
                   const disc = config.cosmeticDiscounts?.[cos.id] ?? 100;
@@ -1064,7 +1126,7 @@ export const App: React.FC = () => {
 
             {/* Card 5: LiveKit Voice Service */}
             <div style={{ background: '#fff', borderRadius: 8, padding: 20, boxShadow: '0 2px 8px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: 10 }}>
+              <div className="admin-card-head">
                 <div>
                   <h3 style={{ margin: 0, fontSize: 15, color: '#0f172a' }}>房间语音服务配置（开源 LiveKit SFU）</h3>
                   <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>填写完整并验证保存后，麻将与希望之船均会显示发起语音按钮。</div>
@@ -1073,7 +1135,7 @@ export const App: React.FC = () => {
                   {config.livekitUrl && config.livekitApiKey && config.livekitApiSecret ? '已配置 · 显示语音按钮' : '未配置 · 隐藏语音按钮'}
                 </span>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div className="admin-grid-2-tight">
                 <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 700, gridColumn: '1 / -1' }}>
                   <span>LiveKit 公网 WebSocket 地址</span>
                   <input value={config.livekitUrl || ''} onChange={(e) => setConfig({ ...config, livekitUrl: e.target.value })} placeholder="wss://livekit.lixf.ink" style={{ padding: 8, border: '1px solid #cbd5e1', borderRadius: 6 }} />
@@ -1148,7 +1210,7 @@ export const App: React.FC = () => {
 
         {/* 6. Announcements Manager */}
         {tab === 'announcements' && (
-          <div style={{ display: 'grid', gridTemplateColumns: '380px 1fr', gap: 18 }}>
+          <div className="admin-grid-announcements">
             <div style={{ background: '#fff', borderRadius: 8, padding: 18, boxShadow: '0 2px 8px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', gap: 10 }}>
               <h3 style={{ margin: 0, fontSize: 15 }}>发布新公告（实时推送在线玩家）</h3>
               <input
@@ -1264,7 +1326,8 @@ export const App: React.FC = () => {
         {/* 7. Audit Logs */}
         {tab === 'audit' && (
           <div style={{ background: '#fff', borderRadius: 8, padding: 16, boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+            <div className="admin-table-wrap">
+<table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
               <thead>
                 <tr style={{ textAlign: 'left', borderBottom: '2px solid #e2e8f0' }}>
                   <th style={{ padding: 8 }}>时间</th>
@@ -1286,6 +1349,7 @@ export const App: React.FC = () => {
                 ))}
               </tbody>
             </table>
+</div>
           </div>
         )}
       </main>
@@ -1294,7 +1358,7 @@ export const App: React.FC = () => {
           onClick={() => !pwdSaving && setPwdModal(null)}
           style={{ position: 'fixed', inset: 0, zIndex: 210, background: 'rgba(15,23,42,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
         >
-          <div onClick={(e) => e.stopPropagation()} style={{ width: 380, maxWidth: '92vw', background: '#fff', borderRadius: 10, padding: '20px 22px', boxShadow: '0 20px 50px rgba(0,0,0,0.3)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="admin-modal-card" onClick={(e) => e.stopPropagation()} style={{ width: 380, background: '#fff', borderRadius: 10, padding: '20px 22px', boxShadow: '0 20px 50px rgba(0,0,0,0.3)', display: 'flex', flexDirection: 'column', gap: 12 }}>
             <h3 style={{ margin: 0, fontSize: 16, color: '#0f172a' }}>{pwdModal.title}</h3>
             <div style={{ fontSize: 13, color: '#475569' }}>目标账号：<strong>{pwdModal.targetLabel}</strong></div>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 13 }}>
@@ -1351,7 +1415,7 @@ export const App: React.FC = () => {
           onClick={() => setAdmConfirm(null)}
           style={{ position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(15,23,42,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
         >
-          <div onClick={(e) => e.stopPropagation()} style={{ width: 380, maxWidth: '92vw', background: '#fff', borderRadius: 10, padding: '20px 22px', boxShadow: '0 20px 50px rgba(0,0,0,0.3)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="admin-modal-card" onClick={(e) => e.stopPropagation()} style={{ width: 380, background: '#fff', borderRadius: 10, padding: '20px 22px', boxShadow: '0 20px 50px rgba(0,0,0,0.3)', display: 'flex', flexDirection: 'column', gap: 12 }}>
             <h3 style={{ margin: 0, fontSize: 16, color: '#0f172a' }}>{admConfirm.title}</h3>
             <div style={{ fontSize: 13, color: '#475569', lineHeight: 1.5 }}>{admConfirm.message}</div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
@@ -1384,10 +1448,10 @@ export const App: React.FC = () => {
           }}
         >
           <div
+            className="admin-modal-card"
             onClick={(e) => e.stopPropagation()}
             style={{
               width: 440,
-              maxWidth: '94vw',
               background: '#fff',
               borderRadius: 10,
               padding: 20,
@@ -1407,7 +1471,7 @@ export const App: React.FC = () => {
               />
               <span>开启该玩家的作弊权限（开启后玩家端大厅和麻将桌将出现「作弊」按钮）</span>
             </label>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, fontSize: 13 }}>
+            <div className="admin-grid-2-tight" style={{ fontSize: 13 }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <span style={{ fontWeight: 600 }}>默认起手配牌</span>
                 <select
