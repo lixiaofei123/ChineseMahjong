@@ -29,7 +29,7 @@ import { PlayerProfileModal } from '../components/PlayerProfileModal';
 import { CheatControlModal } from '../components/CheatControlModal';
 import { HuBufferOverlay } from '../components/HuBufferOverlay';
 import { SettlementOverlay } from './SettlementOverlay';
-import { Bot, LogOut, MessageSquare, Mic, MicOff, PhoneCall, PhoneOff, Send, Video, VideoOff, Volume2, VolumeX , Trophy, SlidersHorizontal } from 'lucide-react';
+import { Bot, Eye, LogOut, MessageSquare, Mic, MicOff, PhoneCall, PhoneOff, Send, Video, VideoOff, Volume2, VolumeX, Trophy, SlidersHorizontal } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 
 interface ChatBubble {
@@ -225,6 +225,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [profileUserId, setProfileUserId] = useState<string | null>(null);
   const [cheatOpen, setCheatOpen] = useState(false);
+  const [xrayPanelOpen, setXrayPanelOpen] = useState(false);
   const [freshRightTile, setFreshRightTile] = useState<TileCode | null>(null);
   const [markedNewTile, setMarkedNewTile] = useState<TileCode | null>(null);
   const lastDrawnKeyRef = useRef<string>('');
@@ -631,20 +632,20 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
               title="庄家"
               style={{
                 position: 'absolute',
-                top: -5,
-                left: -5,
-                width: 15,
-                height: 15,
+                top: isTablet ? -8 : -5,
+                left: isTablet ? -8 : -5,
+                width: isTablet ? 26 : 15,
+                height: isTablet ? 26 : 15,
                 borderRadius: '50%',
                 background: '#e11d48',
-                border: '1px solid #fef08a',
+                border: isTablet ? '2px solid #fef08a' : '1px solid #fef08a',
                 color: '#fff',
-                fontSize: 8.5,
+                fontSize: isTablet ? 13 : 8.5,
                 fontWeight: 900,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                boxShadow: '0 1px 4px rgba(0,0,0,0.8)',
+                boxShadow: isTablet ? '0 0 8px rgba(225,29,72,0.9)' : '0 1px 4px rgba(0,0,0,0.8)',
                 zIndex: 6,
               }}
             >
@@ -1147,6 +1148,26 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
           </div>
         )}
 
+        {user.cheatEnabled && user.cheatConfig?.xrayHands && (
+          <button
+            onClick={() => setXrayPanelOpen((v) => !v)}
+            className="kaiji-btn-secondary"
+            style={{
+              padding: '5px 8px',
+              fontSize: 11,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 3,
+              borderColor: xrayPanelOpen ? '#38bdf8' : 'rgba(56,189,248,0.65)',
+              background: xrayPanelOpen ? 'rgba(14,116,144,0.45)' : undefined,
+              color: '#7dd3fc',
+            }}
+            title="展开/收起三家明牌透视浮层"
+          >
+            <Eye size={13} color="#38bdf8" />
+            <span>透视</span>
+          </button>
+        )}
         {user.cheatEnabled && (
           <button
             onClick={() => setCheatOpen(true)}
@@ -1247,6 +1268,155 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
       <div style={{ position: 'absolute', top: isTablet ? 324 : 120, right: isTablet ? 16 : 12, fontSize: isTablet ? 12.5 : 10, color: '#cbd5e1', zIndex: 12, pointerEvents: 'none' }}>
         手牌 {room.players[rightSeat].handCount} 张
       </div>
+
+      {/* Plan A: iPad always-on mini X-ray strips for all 3 opponents */}
+      {isTablet && user.cheatEnabled && user.cheatConfig?.xrayHands && room.status === 'playing' && (() => {
+        const renderMiniXray = (p: PublicPlayerState, style: React.CSSProperties, wrap: boolean) => {
+          const concealedKongs = p.melds.filter((m) => m.type === 'kong_concealed');
+          if (!p.hand || (p.hand.length === 0 && concealedKongs.length === 0)) return null;
+          return (
+            <div
+              style={{
+                position: 'absolute',
+                background: 'rgba(8,47,73,0.78)',
+                border: '1px solid rgba(56,189,248,0.55)',
+                borderRadius: 6,
+                padding: '3px 5px',
+                display: 'flex',
+                flexWrap: wrap ? 'wrap' : 'nowrap',
+                gap: 2,
+                alignItems: 'center',
+                justifyContent: wrap ? 'flex-start' : 'center',
+                zIndex: 13,
+                pointerEvents: 'none',
+                boxShadow: '0 2px 10px rgba(0,0,0,0.45)',
+                ...style,
+              }}
+            >
+              {p.hand.map((xt, xi) => (
+                <MahjongTile key={`ax-${p.seatIndex}-${xi}-${xt}`} code={xt} size="xs" backStyle={user.equippedTileBack} />
+              ))}
+              {concealedKongs.map((m, mi) => (
+                <div
+                  key={`axk-${p.seatIndex}-${mi}`}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 1,
+                    paddingLeft: 3,
+                    marginLeft: 2,
+                    borderLeft: '1px solid rgba(251,191,36,0.55)',
+                  }}
+                >
+                  <span style={{ fontSize: 8.5, color: '#fde047', fontWeight: 900, marginRight: 1 }}>暗</span>
+                  <MahjongTile code={m.tiles[0]} size="xs" backStyle={user.equippedTileBack} />
+                </div>
+              ))}
+            </div>
+          );
+        };
+        return (
+          <>
+            {renderMiniXray(room.players[topSeat], { top: 96, left: '50%', transform: 'translateX(-50%)', maxWidth: '70vw' }, false)}
+            {renderMiniXray(room.players[leftSeat], { top: 348, left: 10, maxWidth: 152 }, true)}
+            {renderMiniXray(room.players[rightSeat], { top: 348, right: 10, maxWidth: 152 }, true)}
+          </>
+        );
+      })()}
+
+      {/* Plan B: One-tap floating 3-opponent X-ray panel (mobile & iPad) */}
+      {xrayPanelOpen && user.cheatEnabled && user.cheatConfig?.xrayHands && (
+        <div
+          style={{
+            position: 'fixed',
+            top: isTablet ? 58 : 48,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 48,
+            width: 'min(94vw, 560px)',
+            maxHeight: '72vh',
+            overflowY: 'auto',
+            background: 'rgba(10,18,32,0.94)',
+            border: '1.5px solid rgba(56,189,248,0.65)',
+            borderRadius: 10,
+            padding: '10px 12px',
+            boxShadow: '0 12px 32px rgba(0,0,0,0.65)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+            backdropFilter: 'blur(6px)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: 12.5, fontWeight: 900, color: '#7dd3fc', display: 'flex', alignItems: 'center', gap: 5 }}>
+              <Eye size={14} color="#38bdf8" />
+              三家明牌透视
+            </span>
+            <button
+              onClick={() => setXrayPanelOpen(false)}
+              className="kaiji-btn-secondary"
+              style={{ padding: '2px 8px', fontSize: 11 }}
+            >
+              收起
+            </button>
+          </div>
+          {([
+            ['对家', room.players[topSeat]],
+            ['上家', room.players[leftSeat]],
+            ['下家', room.players[rightSeat]],
+          ] as [string, PublicPlayerState][]).map(([posLabel, p]) => {
+            const concealedKongs = p.melds.filter((m) => m.type === 'kong_concealed');
+            return (
+              <div
+                key={`xp-${p.seatIndex}`}
+                style={{
+                  background: 'rgba(15,23,42,0.75)',
+                  border: '1px solid rgba(148,163,184,0.28)',
+                  borderRadius: 7,
+                  padding: '6px 8px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, color: '#e2e8f0' }}>
+                  <span>
+                    <strong style={{ color: '#fde047', marginRight: 5 }}>{posLabel}</strong>
+                    {p.nickname}
+                    {p.isTing && <span style={{ marginLeft: 5, color: '#fb7185', fontWeight: 900 }}>[听]</span>}
+                  </span>
+                  <span style={{ color: '#94a3b8' }}>手牌 {p.hand?.length ?? p.handCount} 张</span>
+                </div>
+                {p.hand && p.hand.length > 0 ? (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'center' }}>
+                    {p.hand.map((xt, xi) => (
+                      <MahjongTile key={`xp-${p.seatIndex}-${xi}-${xt}`} code={xt} size="xs" backStyle={user.equippedTileBack} />
+                    ))}
+                    {concealedKongs.map((m, mi) => (
+                      <div
+                        key={`xpk-${p.seatIndex}-${mi}`}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 1,
+                          paddingLeft: 4,
+                          marginLeft: 3,
+                          borderLeft: '1px solid rgba(251,191,36,0.55)',
+                        }}
+                      >
+                        <span style={{ fontSize: 9.5, color: '#fde047', fontWeight: 900, marginRight: 2 }}>暗杠</span>
+                        <MahjongTile code={m.tiles[0]} size="xs" backStyle={user.equippedTileBack} />
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <span style={{ fontSize: 11, color: '#64748b' }}>暂无手牌数据</span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Locked Center Compass & 4 Discard Rivers (hard margin from side stacks) */}
       <div
