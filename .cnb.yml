@@ -28,6 +28,17 @@
 
 main:
   push:
+    - imports: 
+        - https://cnb.cool/xiaofei/secrets/-/blob/main/github.yml
+      stages:
+        - name: sync to github
+          image: tencentcom/git-sync
+          settings:
+            target_url: https://github.com/lixiaofei123/ChineseMahjong.git
+            auth_type: https
+            username: ${GIT_USERNAME}
+            password: ${GIT_ACCESS_TOKEN}
+            force: true
     - name: release
       services:
         - docker
