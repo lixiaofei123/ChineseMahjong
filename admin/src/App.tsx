@@ -117,6 +117,7 @@ export const App: React.FC = () => {
     label: string;
     enabled: boolean;
     dealTier: string;
+    dealBoostPct: number;
     drawBoostPct: number;
     fanRoute: string;
     noDealIn: boolean;
@@ -594,6 +595,7 @@ export const App: React.FC = () => {
                               label: `${u.nickname}（${u.username}）`,
                               enabled: u.cheat_enabled === 1,
                               dealTier: parsed.dealTier || 'off',
+                              dealBoostPct: parsed.dealBoostPct === undefined ? 100 : Number(parsed.dealBoostPct),
                               drawBoostPct: Number(parsed.drawBoostPct || 0),
                               fanRoute: parsed.fanRoute || 'off',
                               noDealIn: Boolean(parsed.noDealIn),
@@ -1486,6 +1488,17 @@ export const App: React.FC = () => {
                 </select>
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span style={{ fontWeight: 600 }}>默认起手配牌概率 ({cheatModal.dealBoostPct}%)</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={cheatModal.dealBoostPct}
+                  onChange={(e) => setCheatModal({ ...cheatModal, dealBoostPct: Number(e.target.value) })}
+                />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <span style={{ fontWeight: 600 }}>默认摸牌加权 ({cheatModal.drawBoostPct}%)</span>
                 <input
                   type="range"
@@ -1550,6 +1563,7 @@ export const App: React.FC = () => {
                       cheatEnabled: cheatModal.enabled,
                       cheatConfig: {
                         dealTier: cheatModal.dealTier,
+                        dealBoostPct: cheatModal.dealBoostPct,
                         drawBoostPct: cheatModal.drawBoostPct,
                         fanRoute: cheatModal.fanRoute,
                         noDealIn: cheatModal.noDealIn,

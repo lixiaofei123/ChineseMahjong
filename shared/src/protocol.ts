@@ -22,6 +22,7 @@ export interface RoomRules {
   baseBet: number;         // 底分金币/番 (0=休闲练习房, 10, 50, 100)
   turnTimeoutSec: 15 | 30 | 60 | 120 | 300; // 出牌时限
   includeFlowers: boolean; // 含8花牌
+  extendedRules?: boolean; // 拓展玩法：开启后支持天胡/地胡、报听、自定义起胡番数（默认关闭，强制8番）
 }
 
 export interface SeatSummary {
@@ -253,6 +254,7 @@ export type MahjongCheatFanRoute =
 
 export interface MahjongCheatConfig {
   dealTier: MahjongCheatDealTier;
+  dealBoostPct: number; // 0..100
   drawBoostPct: number; // 0..100
   fanRoute: MahjongCheatFanRoute;
   noDealIn: boolean;

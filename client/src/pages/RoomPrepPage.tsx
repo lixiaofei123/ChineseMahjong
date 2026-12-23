@@ -317,20 +317,46 @@ export const RoomPrepPage: React.FC<RoomPrepPageProps> = ({
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                    <span style={{ fontWeight: 800, color: room.rules.extendedRules ? '#fde047' : '#e2e8f0' }}>⚡ 拓展玩法</span>
+                    <span style={{ fontSize: 10, color: '#94a3b8' }}>天胡/地胡、报听、自选起胡番数</span>
+                  </div>
+                  <button
+                    disabled={!isHost}
+                    onClick={() =>
+                      onUpdateRules({
+                        extendedRules: !room.rules.extendedRules,
+                        ...(!room.rules.extendedRules ? {} : { minFan: 8 }),
+                      })
+                    }
+                    className={room.rules.extendedRules ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
+                    style={{ padding: '4px 12px', fontSize: 11.5, whiteSpace: 'nowrap' }}
+                  >
+                    {room.rules.extendedRules ? '已开启' : '已关闭（标准）'}
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', opacity: room.rules.extendedRules ? 1 : 0.58 }}>
                   <span>起胡番数</span>
-                  <div style={{ display: 'flex', gap: 5 }}>
-                    {([1, 2, 4, 8] as const).map((fan) => (
-                      <button
-                        key={fan}
-                        disabled={!isHost}
-                        onClick={() => onUpdateRules({ minFan: fan })}
-                        className={room.rules.minFan === fan ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
-                        style={{ padding: '4px 9px', fontSize: 11 }}
-                      >
-                        {fan}番
-                      </button>
-                    ))}
+                  <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+                    {room.rules.extendedRules ? (
+                      ([1, 2, 4, 8] as const).map((fan) => (
+                        <button
+                          key={fan}
+                          disabled={!isHost}
+                          onClick={() => onUpdateRules({ minFan: fan })}
+                          className={room.rules.minFan === fan ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
+                          style={{ padding: '4px 9px', fontSize: 11 }}
+                        >
+                          {fan}番
+                        </button>
+                      ))
+                    ) : (
+                      <span style={{ fontSize: 11.5, fontWeight: 800, color: '#cbd5e1', padding: '3px 10px', borderRadius: 6, background: 'rgba(15,23,42,0.7)', border: '1px solid rgba(148,163,184,0.3)' }}>
+                        固定 8 番（开启拓展可改）
+                      </span>
+                    )}
                   </div>
                 </div>
 

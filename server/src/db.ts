@@ -642,6 +642,7 @@ export function removeFriendship(userA: string, userB: string): void {
 
 export const DEFAULT_MAHJONG_CHEAT_CONFIG: MahjongCheatConfig = {
   dealTier: 'off',
+  dealBoostPct: 100,
   drawBoostPct: 0,
   fanRoute: 'off',
   noDealIn: false,
@@ -674,10 +675,13 @@ export function normalizeMahjongCheatConfig(raw: unknown): MahjongCheatConfig {
   const fanRoute = VALID_FAN_ROUTES.includes(obj.fanRoute as MahjongCheatFanRoute)
     ? (obj.fanRoute as MahjongCheatFanRoute)
     : 'off';
+  const dealPctNum = obj.dealBoostPct === undefined ? 100 : Number(obj.dealBoostPct);
+  const dealBoostPct = Number.isFinite(dealPctNum) ? Math.max(0, Math.min(100, Math.round(dealPctNum))) : 100;
   const pctNum = Number(obj.drawBoostPct);
   const drawBoostPct = Number.isFinite(pctNum) ? Math.max(0, Math.min(100, Math.round(pctNum))) : 0;
   return {
     dealTier,
+    dealBoostPct,
     drawBoostPct,
     fanRoute,
     noDealIn: Boolean(obj.noDealIn),

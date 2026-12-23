@@ -61,13 +61,15 @@ export class RoomManager {
     // Leave previous waiting/finished room if any
     this.leaveCurrentRoom(user.id);
 
+    const extendedRules = Boolean(rules?.extendedRules);
     const fullRules: RoomRules = {
       circles: rules?.circles === 4 ? 4 : 1,
-      minFan: rules?.minFan && [1, 2, 4, 8].includes(rules.minFan) ? rules.minFan : 1,
+      minFan: extendedRules && rules?.minFan && [1, 2, 4, 8].includes(rules.minFan) ? rules.minFan : 8,
       baseBet: rules?.baseBet !== undefined ? rules.baseBet : user.coins <= 0 ? 0 : 10,
       turnTimeoutSec:
         rules?.turnTimeoutSec && [15, 30, 60, 120, 300].includes(rules.turnTimeoutSec) ? rules.turnTimeoutSec : 60,
       includeFlowers: rules?.includeFlowers !== undefined ? rules.includeFlowers : true,
+      extendedRules,
     };
 
     const code = this.generateCode();
@@ -105,10 +107,11 @@ export class RoomManager {
     const baseBet = user.coins <= 0 ? 0 : 10;
     const created = this.createRoom(user, {
       circles: 1,
-      minFan: 1,
+      minFan: 8,
       baseBet,
       turnTimeoutSec: 120,
       includeFlowers: true,
+      extendedRules: false,
     });
     if (!created.ok || !created.room) return created;
 

@@ -293,8 +293,16 @@ export class MahjongRoom {
     if (patch.baseBet !== undefined && [0, 10, 50, 100].includes(patch.baseBet)) {
       this.rules.baseBet = patch.baseBet;
     }
-    if (patch.minFan !== undefined && [1, 2, 4, 8].includes(patch.minFan)) {
+    if (patch.extendedRules !== undefined) {
+      this.rules.extendedRules = Boolean(patch.extendedRules);
+      if (!this.rules.extendedRules) {
+        this.rules.minFan = 8;
+      }
+    }
+    if (this.rules.extendedRules && patch.minFan !== undefined && [1, 2, 4, 8].includes(patch.minFan)) {
       this.rules.minFan = patch.minFan;
+    } else if (!this.rules.extendedRules) {
+      this.rules.minFan = 8;
     }
     this.lastActivityAt = Date.now();
     this.syncAll();
@@ -523,6 +531,8 @@ export class MahjongRoom {
     const { enabled, config } = getUserCheatState(seat.userId);
     if (!enabled) return;
     if (config.dealTier === 'off' && config.fanRoute === 'off') return;
+    const dealPct = config.dealBoostPct ?? 100;
+    if (dealPct <= 0 || Math.random() * 100 >= dealPct) return;
 
     const targetLen = seat.hand.length; // 14 for dealer, 13 for non-dealer
     const desired: TileCode[] = [];
@@ -795,8 +805,8 @@ export class MahjongRoom {
         winningTile: winTile,
         isSelfDraw: true,
         isLastTileDraw: this.wall.length === 0,
-        isHeavenlyHand: seatIndex === this.dealerSeat && this.totalDiscardsThisHand === 0 && !this.anyMeldClaimedThisHand,
-        isEarthlyHand: seatIndex !== this.dealerSeat && this.seatDrawCount[seatIndex] === 1 && !this.anyMeldClaimedThisHand,
+        isHeavenlyHand: Boolean(this.rules.extendedRules) && seatIndex === this.dealerSeat && this.totalDiscardsThisHand === 0 && !this.anyMeldClaimedThisHand,
+        isEarthlyHand: Boolean(this.rules.extendedRules) && seatIndex !== this.dealerSeat && this.seatDrawCount[seatIndex] === 1 && !this.anyMeldClaimedThisHand,
         isKongBloom: this.lastDrawWasKongReplacement,
         prevalentWind: this.roundWind,
         seatWind: seat.wind,
@@ -837,7 +847,7 @@ export class MahjongRoom {
     if (this.status !== 'playing' || this.currentTurnSeat !== seatIndex) return [];
     if (this.pendingClaimsBySeat.size > 0 || this.pendingRobbingKong) return [];
     const seat = this.seats[seatIndex];
-    if (seat.isTing || seat.hand.length + seat.melds.length * 3 !== 14) return [];
+    if (!this.rules.extendedRules || seat.isTing || seat.hand.length + seat.melds.length * 3 !== 14) return [];
 
     const unique = Array.from(new Set(seat.hand));
     const result: TileCode[] = [];
@@ -871,6 +881,7 @@ export class MahjongRoom {
   }
 
   public declareTing(seatIndex: number, tile: TileCode): { ok: boolean; error?: string } {
+    if (!this.rules.extendedRules) return { ok: false, error: '当前房间未开启拓展玩法，不支持报听' };
     if (this.status !== 'playing' || this.currentTurnSeat !== seatIndex) {
       return { ok: false, error: '当前不是你的回合' };
     }
@@ -1220,7 +1231,7 @@ export class MahjongRoom {
           winningTile: tile,
           isSelfDraw: false,
           isLastTileClaim: this.wall.length === 0,
-          isEarthlyHand: i !== this.dealerSeat && this.totalDiscardsThisHand === 1 && !this.anyMeldClaimedThisHand,
+          isEarthlyHand: Boolean(this.rules.extendedRules) && i !== this.dealerSeat && this.totalDiscardsThisHand === 1 && !this.anyMeldClaimedThisHand,
           isLastVisibleCopy,
           prevalentWind: this.roundWind,
           seatWind: seat.wind,
@@ -1540,8 +1551,8 @@ export class MahjongRoom {
         winningTile,
         isSelfDraw,
         isLastTileDraw: isSelfDraw && winType === 'last_tile',
-        isHeavenlyHand: isSelfDraw && winnerSeat === this.dealerSeat && this.totalDiscardsThisHand === 0 && !this.anyMeldClaimedThisHand,
-        isEarthlyHand: winnerSeat !== this.dealerSeat && !this.anyMeldClaimedThisHand && (isSelfDraw ? this.seatDrawCount[winnerSeat] === 1 : this.totalDiscardsThisHand === 1),
+        isHeavenlyHand: Boolean(this.rules.extendedRules) && isSelfDraw && winnerSeat === this.dealerSeat && this.totalDiscardsThisHand === 0 && !this.anyMeldClaimedThisHand,
+        isEarthlyHand: Boolean(this.rules.extendedRules) && winnerSeat !== this.dealerSeat && !this.anyMeldClaimedThisHand && (isSelfDraw ? this.seatDrawCount[winnerSeat] === 1 : this.totalDiscardsThisHand === 1),
         isLastTileClaim: !isSelfDraw && winType === 'last_tile',
         isKongBloom: winType === 'kong_bloom',
         isRobbingKong: winType === 'robbing_kong',

@@ -9,6 +9,7 @@ import { apiFetch } from '../api';
 
 export const DEFAULT_CLIENT_CHEAT_CONFIG: MahjongCheatConfig = {
   dealTier: 'off',
+  dealBoostPct: 100,
   drawBoostPct: 0,
   fanRoute: 'off',
   noDealIn: false,
@@ -148,6 +149,22 @@ export const CheatControlModal: React.FC<CheatControlModalProps> = ({
             })}
           </div>
         </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 3, marginTop: 4 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, fontWeight: 800 }}>
+              <span style={{ color: '#94a3b8' }}>起手配牌触发概率（{cfg.dealTier === 'off' ? '仅对选了大番路线生效' : '命中后发目标牌型'}）</span>
+              <span style={{ color: '#fde047' }}>{cfg.dealBoostPct ?? 100}%</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={cfg.dealBoostPct ?? 100}
+              onChange={(e) => setCfg((prev) => ({ ...prev, dealBoostPct: Number(e.target.value) }))}
+              style={{ width: '100%', accentColor: '#e11d48', cursor: 'pointer' }}
+            />
+          </div>
 
         {/* 2. Draw Boost Slider */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>

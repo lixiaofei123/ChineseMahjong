@@ -534,6 +534,13 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
     const bubble = chatBubbles.find((b) => b.seatIndex === p.seatIndex);
     const isInVoice = Boolean(p.userId && room.voiceSession?.participantIds.includes(p.userId));
     const isDealer = p.seatIndex === room.dealerSeat;
+    const isMeCard = p.seatIndex === mySeat;
+    const showCheatBadge = isMeCard && Boolean(user.cheatEnabled);
+    const bSize = isTablet ? 26 : 16;
+    const bOff = isTablet ? -8 : -5;
+    const bBorder = isTablet ? '2px solid' : '1.5px solid';
+    const bFont = isTablet ? 13 : 8.5;
+    const bIcon = isTablet ? 14 : 9;
 
     return (
       <div
@@ -633,15 +640,15 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
               title="庄家"
               style={{
                 position: 'absolute',
-                top: isTablet ? -8 : -5,
-                left: isTablet ? -8 : -5,
-                width: isTablet ? 26 : 15,
-                height: isTablet ? 26 : 15,
+                top: bOff,
+                left: bOff,
+                width: bSize,
+                height: bSize,
                 borderRadius: '50%',
                 background: '#e11d48',
-                border: isTablet ? '2px solid #fef08a' : '1px solid #fef08a',
+                border: `${bBorder} #fef08a`,
                 color: '#fff',
-                fontSize: isTablet ? 13 : 8.5,
+                fontSize: bFont,
                 fontWeight: 900,
                 display: 'flex',
                 alignItems: 'center',
@@ -660,15 +667,15 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
               title="已报听（和牌+1番）"
               style={{
                 position: 'absolute',
-                top: isTablet ? -8 : -5,
-                right: isTablet ? -8 : -5,
-                width: isTablet ? 26 : 16,
-                height: isTablet ? 26 : 16,
+                top: bOff,
+                right: bOff,
+                width: bSize,
+                height: bSize,
                 borderRadius: '50%',
                 background: 'linear-gradient(135deg, #e11d48, #f59e0b)',
-                border: isTablet ? '2px solid #fef08a' : '1.5px solid #fef08a',
+                border: `${bBorder} #fef08a`,
                 color: '#fff',
-                fontSize: isTablet ? 13 : 9,
+                fontSize: bFont,
                 fontWeight: 900,
                 display: 'flex',
                 alignItems: 'center',
@@ -681,19 +688,41 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
             </div>
           )}
 
-          {/* Bottom-Right: Voice Mic icon */}
+          {/* Bottom-Right: Cheat badge (self only) + Voice Mic icon */}
+          {showCheatBadge && (
+            <div
+              title="已开启作弊功能"
+              style={{
+                position: 'absolute',
+                bottom: bOff,
+                right: bOff,
+                width: bSize,
+                height: bSize,
+                borderRadius: '50%',
+                background: 'linear-gradient(135deg, #d97706, #7c3aed)',
+                border: `${bBorder} #fde047`,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                boxShadow: '0 0 8px rgba(251,191,36,0.9)',
+                zIndex: 7,
+              }}
+            >
+              <SlidersHorizontal size={bIcon} color="#fef08a" />
+            </div>
+          )}
           {isInVoice && (
             <div
               title="正在房间语音通话中"
               style={{
                 position: 'absolute',
-                bottom: -4,
-                right: -4,
-                width: 15,
-                height: 15,
+                bottom: showCheatBadge ? bOff + bSize + 2 : bOff,
+                right: bOff,
+                width: bSize,
+                height: bSize,
                 borderRadius: '50%',
                 background: '#16a34a',
-                border: '1.5px solid #bbf7d0',
+                border: `${bBorder} #bbf7d0`,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -701,7 +730,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
                 zIndex: 6,
               }}
             >
-              <Mic size={9} color="#fff" />
+              <Mic size={bIcon} color="#fff" />
             </div>
           )}
 
@@ -711,13 +740,13 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
               title="托管中"
               style={{
                 position: 'absolute',
-                bottom: isTablet ? -6 : -4,
-                left: isTablet ? -6 : -4,
-                width: isTablet ? 26 : 15,
-                height: isTablet ? 26 : 15,
+                bottom: bOff,
+                left: bOff,
+                width: bSize,
+                height: bSize,
                 borderRadius: '50%',
                 background: '#0284c7',
-                border: isTablet ? '2px solid #bae6fd' : '1.5px solid #bae6fd',
+                border: `${bBorder} #bae6fd`,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -725,7 +754,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
                 zIndex: 6,
               }}
             >
-              <Bot size={isTablet ? 15 : 9} color="#fff" />
+              <Bot size={bIcon} color="#fff" />
             </div>
           )}
         </div>
