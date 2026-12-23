@@ -692,8 +692,8 @@ export const App: React.FC = () => {
             onInviteUser={(targetUserId: string) => gameSocket.send('room:invite', { targetUserId })}
             onGiftCoins={(targetUserId: string, amount: number) => gameSocket.send('social:gift_coins', { targetUserId, amount })}
             onLeave={() => gameSocket.send('room:leave')}
-            onAddOrUpdateBot={(seatIndex: number, difficulty: AiDifficulty) =>
-              gameSocket.send('room:add_bot', { seatIndex, difficulty })
+            onAddOrUpdateBot={(seatIndex: number, difficulty: AiDifficulty, llmBotId?: string) =>
+              gameSocket.send('room:add_bot', { seatIndex, difficulty, llmBotId })
             }
             onRemoveSeat={(seatIndex: number) => gameSocket.send('room:remove_seat', { seatIndex })}
             onUpdateRules={(rules: Partial<RoomRules>) => gameSocket.send('room:update_rules', { rules })}

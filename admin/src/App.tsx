@@ -4,12 +4,14 @@ import {
   AnnouncementItem,
   CHARACTERS,
   COSMETICS,
+  LlmBotProfile,
   SystemConfig,
   WIND_NAMES,
 } from '@guobiao/shared';
 import { adminFetch, getAdminToken, setAdminToken } from './api';
 import {
   Activity,
+  Bot,
   ClipboardList,
   LayoutDashboard,
   LogOut,
@@ -24,7 +26,7 @@ import {
   X,
 } from 'lucide-react';
 
-type AdminTab = 'overview' | 'rooms' | 'users' | 'admins' | 'matches' | 'system' | 'announcements' | 'audit';
+type AdminTab = 'overview' | 'rooms' | 'users' | 'admins' | 'llm_bots' | 'matches' | 'system' | 'announcements' | 'audit';
 
 interface OverviewData {
   onlinePlayers: number;
@@ -138,6 +140,22 @@ export const App: React.FC = () => {
   const [accessFeedback, setAccessFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditRow[]>([]);
+  const [llmBots, setLlmBots] = useState<LlmBotProfile[]>([]);
+  const [llmModels, setLlmModels] = useState<string[]>([]);
+  const [llmModelsLoading, setLlmModelsLoading] = useState(false);
+  const [llmModelsMsg, setLlmModelsMsg] = useState('');
+  const [llmTesting, setLlmTesting] = useState(false);
+  const [llmTestResult, setLlmTestResult] = useState<{ key: string; ok: boolean; msg: string } | null>(null);
+  const [llmModal, setLlmModal] = useState<{
+    id?: string;
+    name: string;
+    enabled: boolean;
+    avatarUrl: string;
+    portraitUrl: string;
+    baseUrl: string;
+    apiKey: string;
+    modelName: string;
+  } | null>(null);
   const [notice, setNotice] = useState('');
   const [admConfirm, setAdmConfirm] = useState<{ title: string; message: string; action: () => Promise<void> | void } | null>(null);
   const [admins, setAdmins] = useState<AdminRow[]>([]);
@@ -189,6 +207,9 @@ export const App: React.FC = () => {
       } else if (t === 'announcements') {
         const res = await adminFetch<{ announcements: AnnouncementItem[] }>('/api/admin/announcements');
         setAnnouncements(res.announcements);
+      } else if (t === 'llm_bots') {
+        const res = await adminFetch<{ bots: LlmBotProfile[] }>('/api/admin/llm-bots');
+        setLlmBots(res.bots || []);
       } else if (t === 'audit') {
         const res = await adminFetch<{ logs: AuditRow[] }>('/api/admin/audit-logs');
         setAuditLogs(res.logs);
@@ -207,6 +228,42 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (authed) loadCurrentTab(tab);
   }, [authed, tab]);
+
+  const fetchLlmModels = async (baseUrl: string, apiKey: string) => {
+    if (!baseUrl.trim()) return;
+    setLlmModelsLoading(true);
+    setLlmModelsMsg('');
+    try {
+      const res = await adminFetch<{ models: string[] }>('/api/admin/llm-bots/fetch-models', {
+        method: 'POST',
+        body: JSON.stringify({ baseUrl: baseUrl.trim(), apiKey: apiKey.trim() }),
+      });
+      const list = res.models || [];
+      setLlmModels(list);
+      setLlmModelsMsg(list.length > 0 ? `已自动获取 ${list.length} 个模型` : '接口未返回模型列表，可手动输入');
+    } catch (err) {
+      setLlmModels([]);
+      setLlmModelsMsg(err instanceof Error ? err.message : '拉取失败，可手动输入');
+    } finally {
+      setLlmModelsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!llmModal) {
+      setLlmModels([]);
+      setLlmModelsMsg('');
+      setLlmTestResult(null);
+      return;
+    }
+    const base = llmModal.baseUrl.trim();
+    const key = llmModal.apiKey.trim();
+    if (!base || !key) return;
+    const t = setTimeout(() => {
+      void fetchLlmModels(base, key);
+    }, 600);
+    return () => clearTimeout(t);
+  }, [llmModal?.baseUrl, llmModal?.apiKey]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -300,6 +357,7 @@ export const App: React.FC = () => {
     ['rooms', '活跃房间监控', <Monitor size={16} />],
     ['users', '玩家账号管理', <Users size={16} />],
     ['admins', '管理员账号管理', <ShieldCheck size={16} />],
+    ['llm_bots', '大模型AI角色', <Bot size={16} />],
     ['matches', '对局与番型日志', <Activity size={16} />],
     ['system', '系统配置', <Settings size={16} />],
     ['announcements', '系统公告管理', <Megaphone size={16} />],
@@ -830,6 +888,133 @@ export const App: React.FC = () => {
                 </tbody>
               </table>
 </div>
+            </div>
+          </div>
+        )}
+
+        {/* 3.8 LLM AI Bots */}
+        {tab === 'llm_bots' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ background: '#fff', borderRadius: 8, padding: 16, boxShadow: '0 2px 8px rgba(0,0,0,0.05)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+              <div>
+                <div style={{ fontWeight: 800, fontSize: 15 }}>大模型 AI 角色库（兼容 OpenAI Chat Completions 协议）</div>
+                <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
+                  启用后，前端创建房间点击「+ 添加 AI」即可选择对应角色；出牌时间不受房间倒计时限制。
+                </div>
+              </div>
+              <button
+                onClick={() =>
+                  setLlmModal({
+                    name: '',
+                    enabled: true,
+                    avatarUrl: '',
+                    portraitUrl: '',
+                    baseUrl: 'https://api.openai.com/v1',
+                    apiKey: '',
+                    modelName: 'gpt-4o-mini',
+                  })
+                }
+                style={{ padding: '8px 16px', background: '#0f4c3a', color: '#fde047', fontWeight: 800, border: 'none', borderRadius: 6, cursor: 'pointer', fontSize: 13 }}
+              >
+                + 新增 AI 角色
+              </button>
+            </div>
+
+            <div style={{ background: '#fff', borderRadius: 8, padding: 16, boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
+              {llmBots.length === 0 ? (
+                <div style={{ color: '#94a3b8', padding: 24, textAlign: 'center', fontSize: 13 }}>
+                  暂无大模型 AI 角色，点击右上角「+ 新增 AI 角色」创建。
+                </div>
+              ) : (
+                <div className="admin-table-wrap">
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                    <thead>
+                      <tr style={{ textAlign: 'left', borderBottom: '2px solid #e2e8f0', color: '#475569' }}>
+                        <th style={{ padding: 8 }}>角色</th>
+                        <th style={{ padding: 8 }}>状态</th>
+                        <th style={{ padding: 8 }}>模型名称</th>
+                        <th style={{ padding: 8 }}>Base URL</th>
+                        <th style={{ padding: 8 }}>操作</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {llmBots.map((b) => (
+                        <tr key={b.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                          <td style={{ padding: 8 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              {b.avatarUrl ? (
+                                <img src={b.avatarUrl} alt={b.name} style={{ width: 32, height: 32, borderRadius: 6, objectFit: 'cover', border: '1px solid #cbd5e1' }} />
+                              ) : (
+                                <div style={{ width: 32, height: 32, borderRadius: 6, background: '#0f172a', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                  <Bot size={16} color="#38bdf8" />
+                                </div>
+                              )}
+                              <span style={{ fontWeight: 800 }}>{b.name}</span>
+                            </div>
+                          </td>
+                          <td style={{ padding: 8, fontWeight: 700, color: b.enabled ? '#16a34a' : '#94a3b8' }}>
+                            {b.enabled ? '已启用' : '已停用'}
+                          </td>
+                          <td style={{ padding: 8, fontFamily: 'monospace', fontSize: 12 }}>{b.modelName || '-'}</td>
+                          <td style={{ padding: 8, fontSize: 12, color: '#475569', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {b.baseUrl || '-'}
+                          </td>
+                          <td style={{ padding: 8 }}>
+                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                              <button
+                                onClick={() =>
+                                  setLlmModal({
+                                    id: b.id,
+                                    name: b.name,
+                                    enabled: b.enabled,
+                                    avatarUrl: b.avatarUrl || '',
+                                    portraitUrl: b.portraitUrl || '',
+                                    baseUrl: b.baseUrl || '',
+                                    apiKey: b.apiKey || '',
+                                    modelName: b.modelName || '',
+                                  })
+                                }
+                                style={{ padding: '3px 9px', background: '#1d4ed8', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}
+                              >
+                                编辑
+                              </button>
+                              <button
+                                onClick={async () => {
+                                  await adminFetch(`/api/admin/llm-bots/${b.id}`, {
+                                    method: 'PUT',
+                                    body: JSON.stringify({ enabled: !b.enabled }),
+                                  });
+                                  flash(b.enabled ? `已停用 ${b.name}` : `已启用 ${b.name}`);
+                                  loadCurrentTab('llm_bots');
+                                }}
+                                style={{ padding: '3px 9px', background: b.enabled ? '#d97706' : '#16a34a', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}
+                              >
+                                {b.enabled ? '停用' : '启用'}
+                              </button>
+                              <button
+                                onClick={() =>
+                                  setAdmConfirm({
+                                    title: '确认删除大模型 AI 角色？',
+                                    message: `确定删除角色「${b.name}」吗？`,
+                                    action: async () => {
+                                      await adminFetch(`/api/admin/llm-bots/${b.id}`, { method: 'DELETE' });
+                                      flash(`已删除 ${b.name}`);
+                                      loadCurrentTab('llm_bots');
+                                    },
+                                  })
+                                }
+                                style={{ padding: '3px 9px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}
+                              >
+                                删除
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1436,6 +1621,210 @@ export const App: React.FC = () => {
           </div>
         </div>
       )}
+      {llmModal && (
+        <div
+          onClick={() => setLlmModal(null)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 105, padding: 14 }}
+        >
+          <div
+            className="admin-modal-card"
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: 460, background: '#fff', borderRadius: 10, padding: 20, boxShadow: '0 20px 50px rgba(0,0,0,0.3)', display: 'flex', flexDirection: 'column', gap: 10, color: '#0f172a' }}
+          >
+            <h3 style={{ margin: 0, fontSize: 16 }}>{llmModal.id ? '编辑大模型 AI 角色' : '新增大模型 AI 角色'}</h3>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+              <span style={{ fontWeight: 700 }}>角色名称 *（必填）</span>
+              <input
+                value={llmModal.name}
+                onChange={(e) => setLlmModal({ ...llmModal, name: e.target.value })}
+                placeholder="例如：DeepSeek雀神"
+                style={{ padding: 7, borderRadius: 6, border: '1px solid #cbd5e1' }}
+              />
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700 }}>
+              <input
+                type="checkbox"
+                checked={llmModal.enabled}
+                onChange={(e) => setLlmModal({ ...llmModal, enabled: e.target.checked })}
+              />
+              <span>启用该角色（启用后前端创建房间可见）</span>
+            </label>
+            <div className="admin-grid-2-tight" style={{ fontSize: 12.5 }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                <span style={{ fontWeight: 600 }}>头像 URL（选填，空则默认）</span>
+                <input
+                  value={llmModal.avatarUrl}
+                  onChange={(e) => setLlmModal({ ...llmModal, avatarUrl: e.target.value })}
+                  placeholder="https://..."
+                  style={{ padding: 6, borderRadius: 5, border: '1px solid #cbd5e1' }}
+                />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                <span style={{ fontWeight: 600 }}>立绘 URL（选填，空则默认）</span>
+                <input
+                  value={llmModal.portraitUrl}
+                  onChange={(e) => setLlmModal({ ...llmModal, portraitUrl: e.target.value })}
+                  placeholder="https://..."
+                  style={{ padding: 6, borderRadius: 5, border: '1px solid #cbd5e1' }}
+                />
+              </label>
+            </div>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 12.5 }}>
+              <span style={{ fontWeight: 700 }}>API Base URL</span>
+              <input
+                value={llmModal.baseUrl}
+                onChange={(e) => setLlmModal({ ...llmModal, baseUrl: e.target.value })}
+                placeholder="https://api.openai.com/v1"
+                style={{ padding: 7, borderRadius: 6, border: '1px solid #cbd5e1' }}
+              />
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 12.5 }}>
+              <span style={{ fontWeight: 700 }}>API Key</span>
+              <input
+                type="password"
+                value={llmModal.apiKey}
+                onChange={(e) => setLlmModal({ ...llmModal, apiKey: e.target.value })}
+                placeholder="sk-..."
+                style={{ padding: 7, borderRadius: 6, border: '1px solid #cbd5e1' }}
+              />
+            </label>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12.5 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontWeight: 700 }}>模型名称（可手填，也可下拉选择）</span>
+                <button
+                  type="button"
+                  disabled={llmModelsLoading || !llmModal.baseUrl.trim()}
+                  onClick={() => void fetchLlmModels(llmModal.baseUrl, llmModal.apiKey)}
+                  style={{ padding: '2px 8px', borderRadius: 4, border: '1px solid #cbd5e1', background: '#f8fafc', fontSize: 11, cursor: 'pointer', color: '#0f4c3a', fontWeight: 700 }}
+                >
+                  {llmModelsLoading ? '拉取中…' : '刷新模型列表'}
+                </button>
+              </div>
+              <input
+                list="llm-model-options"
+                value={llmModal.modelName}
+                onChange={(e) => setLlmModal({ ...llmModal, modelName: e.target.value })}
+                placeholder="gpt-4o-mini / deepseek-chat"
+                style={{ padding: 7, borderRadius: 6, border: '1px solid #cbd5e1' }}
+              />
+              <datalist id="llm-model-options">
+                {llmModels.map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
+              {llmModels.length > 0 && (
+                <select
+                  value={llmModels.includes(llmModal.modelName) ? llmModal.modelName : ''}
+                  onChange={(e) => {
+                    if (e.target.value) setLlmModal({ ...llmModal, modelName: e.target.value });
+                  }}
+                  style={{ padding: 6, borderRadius: 6, border: '1px solid #cbd5e1', background: '#f8fafc', fontSize: 12 }}
+                >
+                  <option value="">-- 从下拉列表选择模型（{llmModels.length} 个）--</option>
+                  {llmModels.map((m) => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                </select>
+              )}
+              {llmModelsMsg && (
+                <span style={{ fontSize: 11, color: llmModels.length > 0 ? '#16a34a' : '#d97706' }}>{llmModelsMsg}</span>
+              )}
+            </div>
+            {(() => {
+              const cfgKey = `${llmModal.baseUrl.trim()}|${llmModal.apiKey.trim()}|${llmModal.modelName.trim()}`;
+              const testPassed = Boolean(llmTestResult?.ok && llmTestResult.key === cfgKey);
+              return (
+                <>
+                  <div style={{ fontSize: 12, minHeight: 18 }}>
+                    {llmTestResult && llmTestResult.key === cfgKey ? (
+                      <span style={{ fontWeight: 700, color: llmTestResult.ok ? '#16a34a' : '#dc2626' }}>
+                        {llmTestResult.msg}
+                      </span>
+                    ) : (
+                      <span style={{ color: '#64748b' }}>请先点击「测试连接」，测试通过后才能保存。</span>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 4 }}>
+                    <button
+                      type="button"
+                      disabled={llmTesting || !llmModal.baseUrl.trim() || !llmModal.modelName.trim()}
+                      onClick={async () => {
+                        setLlmTesting(true);
+                        setLlmTestResult(null);
+                        try {
+                          const res = await adminFetch<{ ok: boolean; latencyMs: number; reply: string }>('/api/admin/llm-bots/test', {
+                            method: 'POST',
+                            body: JSON.stringify({
+                              baseUrl: llmModal.baseUrl.trim(),
+                              apiKey: llmModal.apiKey.trim(),
+                              modelName: llmModal.modelName.trim(),
+                            }),
+                          });
+                          setLlmTestResult({
+                            key: cfgKey,
+                            ok: true,
+                            msg: `✓ 测试通过（耗时 ${res.latencyMs}ms，回复：${res.reply}）`,
+                          });
+                        } catch (err) {
+                          setLlmTestResult({
+                            key: cfgKey,
+                            ok: false,
+                            msg: `✕ ${err instanceof Error ? err.message : '测试失败'}`,
+                          });
+                        } finally {
+                          setLlmTesting(false);
+                        }
+                      }}
+                      style={{ padding: '6px 14px', borderRadius: 5, border: '1px solid #0284c7', background: '#e0f2fe', color: '#0369a1', fontWeight: 800, cursor: 'pointer' }}
+                    >
+                      {llmTesting ? '测试中…' : '测试连接'}
+                    </button>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button onClick={() => setLlmModal(null)} style={{ padding: '6px 14px', borderRadius: 5, border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer' }}>
+                        取消
+                      </button>
+                      <button
+                        disabled={!testPassed}
+                        onClick={async () => {
+                          if (!llmModal.name.trim()) {
+                            flash('角色名称必填');
+                            return;
+                          }
+                          if (!testPassed) {
+                            flash('请先通过测试连接');
+                            return;
+                          }
+                          const endpoint = llmModal.id ? `/api/admin/llm-bots/${llmModal.id}` : '/api/admin/llm-bots';
+                          const method = llmModal.id ? 'PUT' : 'POST';
+                          await adminFetch(endpoint, {
+                            method,
+                            body: JSON.stringify(llmModal),
+                          });
+                          flash(llmModal.id ? `已更新 ${llmModal.name}` : `已新增 ${llmModal.name}`);
+                          setLlmModal(null);
+                          loadCurrentTab('llm_bots');
+                        }}
+                        style={{
+                          padding: '6px 16px',
+                          borderRadius: 5,
+                          border: 'none',
+                          background: testPassed ? '#0f4c3a' : '#94a3b8',
+                          color: testPassed ? '#fde047' : '#f1f5f9',
+                          fontWeight: 800,
+                          cursor: testPassed ? 'pointer' : 'not-allowed',
+                        }}
+                      >
+                        保存角色
+                      </button>
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
       {cheatModal && (
         <div
           onClick={() => setCheatModal(null)}

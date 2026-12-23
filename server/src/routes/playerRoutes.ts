@@ -7,6 +7,7 @@ import {
   getSystemConfig,
   getTodayStr,
   getUserCheatState,
+  listEnabledPublicLlmBots,
   normalizeMahjongCheatConfig,
   queryAll,
   queryOne,
@@ -439,4 +440,9 @@ playerRouter.post('/cheat-config', (req: AuthedRequest, res) => {
   const nextCfg = normalizeMahjongCheatConfig(req.body || {});
   runSql('UPDATE users SET cheat_config_json = ? WHERE id = ?', [JSON.stringify(nextCfg), userId], true);
   res.json({ ok: true, cheatEnabled: true, cheatConfig: nextCfg });
+});
+
+
+playerRouter.get('/llm-bots', (_req, res) => {
+  res.json({ bots: listEnabledPublicLlmBots() });
 });

@@ -21,6 +21,7 @@ import {
   SelfActionOption,
   TILE_LABELS,
   TileCode,
+  WIND_NAMES,
   Wind,
   createFullDeck,
   evaluateMcrHand,
@@ -33,13 +34,17 @@ import {
   sortTiles,
 } from '@guobiao/shared';
 import { chooseAiClaim, chooseAiDiscard } from './aiEngine';
-import { queryOne, runSql, saveDb, tryTriggerBankruptcySubsidy , getUserCheatState } from '../db';
+import { askLlmClaim, askLlmDiscard, LlmDecisionContext } from './llmBotService';
+import { getLlmBotById, queryOne, runSql, saveDb, tryTriggerBankruptcySubsidy, getUserCheatState } from '../db';
 
 export interface SeatInternal {
   seatIndex: number;
   userId: string | null;
   isBot: boolean;
   aiDifficulty: AiDifficulty;
+  llmBotId?: string;
+  avatarUrl?: string;
+  portraitUrl?: string;
   nickname: string;
   characterId: CharacterId;
   avatarFrame: string;
@@ -107,6 +112,7 @@ export class MahjongRoom {
   private claimTimer: NodeJS.Timeout | null = null;
   private nextRoundTimer: NodeJS.Timeout | null = null;
   private botTimer: NodeJS.Timeout | null = null;
+  private llmTurnSeq = 0;
   private lastDrawWasKongReplacement = false;
   private totalDiscardsThisHand = 0;
   private anyMeldClaimedThisHand = false;
@@ -233,7 +239,8 @@ export class MahjongRoom {
   public addOrUpdateBot(
     requesterSeat: number,
     targetSeat: number,
-    difficulty: AiDifficulty
+    difficulty: AiDifficulty,
+    llmBotId?: string
   ): { ok: boolean; error?: string } {
     if (this.status !== 'waiting') return { ok: false, error: '牌局已开始，无法调整AI' };
     if (requesterSeat !== this.hostSeat) return { ok: false, error: '只有房主可以配置AI机器人' };
@@ -252,14 +259,31 @@ export class MahjongRoom {
     seat.userId = null;
     seat.aiDifficulty = difficulty;
     seat.characterId = seat.characterId && seat.nickname ? seat.characterId : pick.characterId;
-    seat.nickname = `${CHARACTER_MAP[seat.characterId].name}`;
-    seat.avatarFrame =
-      difficulty === 'master'
-        ? 'frame_imperial_crown'
-        : difficulty === 'intermediate'
-          ? 'frame_crimson_flame'
-          : 'frame_steel_edge';
-    seat.coins = difficulty === 'master' ? 50000 : difficulty === 'intermediate' ? 20000 : 8000;
+
+    if (difficulty === 'llm' && llmBotId) {
+      const llmBot = getLlmBotById(llmBotId);
+      if (!llmBot || !llmBot.enabled) {
+        return { ok: false, error: '该大模型AI角色未启用或不存在' };
+      }
+      seat.llmBotId = llmBot.id;
+      seat.nickname = llmBot.name;
+      seat.avatarUrl = llmBot.avatarUrl || undefined;
+      seat.portraitUrl = llmBot.portraitUrl || undefined;
+      seat.avatarFrame = 'frame_imperial_crown';
+      seat.coins = 80000;
+    } else {
+      seat.llmBotId = undefined;
+      seat.avatarUrl = undefined;
+      seat.portraitUrl = undefined;
+      seat.nickname = `${CHARACTER_MAP[seat.characterId].name}`;
+      seat.avatarFrame =
+        difficulty === 'master'
+          ? 'frame_imperial_crown'
+          : difficulty === 'intermediate'
+            ? 'frame_crimson_flame'
+            : 'frame_steel_edge';
+      seat.coins = difficulty === 'master' ? 50000 : difficulty === 'intermediate' ? 20000 : 8000;
+    }
     seat.score = 0;
     seat.ready = true;
     seat.connected = true;
@@ -933,7 +957,12 @@ export class MahjongRoom {
         return;
       }
     }
-    if (seat.isBot || seat.isAutoManaged) {
+    if (seat.isBot && seat.aiDifficulty === 'llm') {
+      // LLM AI bot turn time is unrestricted by room turnTimeoutSec
+      this.turnDeadlineMs = 0;
+      this.syncAll();
+      this.botTimer = setTimeout(() => this.executeBotTurn(seatIndex), 600);
+    } else if (seat.isBot || seat.isAutoManaged) {
       this.botTimer = setTimeout(() => this.executeBotTurn(seatIndex), seat.isBot ? 5000 : 1800);
     } else {
       this.turnTimer = setTimeout(() => {
@@ -996,20 +1025,84 @@ export class MahjongRoom {
       }
     }
 
-    // 3. Choose discard via AI engine
-    const visibleDiscards = this.seats.flatMap((s) => s.discards);
-    const tile = chooseAiDiscard({
-      difficulty: seat.isBot ? seat.aiDifficulty : 'intermediate',
-      hand: seat.hand,
-      melds: seat.melds,
-      flowers: seat.flowers,
-      visibleDiscards,
-      opponentMeldCounts: this.seats.filter((_, i) => i !== seatIndex).map((s) => s.melds.length),
-      prevalentWind: this.roundWind,
+    // 3. Choose discard via LLM AI (if configured) or rule AI engine
+    const fallbackDiff = seat.isBot && seat.aiDifficulty !== 'llm' ? seat.aiDifficulty : 'master';
+    const runFallbackDiscard = () => {
+      if (this.status !== 'playing' || this.currentTurnSeat !== seatIndex) return;
+      const visibleDiscards = this.seats.flatMap((s) => s.discards);
+      const tile = chooseAiDiscard({
+        difficulty: fallbackDiff,
+        hand: seat.hand,
+        melds: seat.melds,
+        flowers: seat.flowers,
+        visibleDiscards,
+        opponentMeldCounts: this.seats.filter((_, i) => i !== seatIndex).map((s) => s.melds.length),
+        prevalentWind: this.roundWind,
+        seatWind: seat.wind,
+        minFan: this.rules.minFan,
+      });
+      this.performDiscard(seatIndex, tile);
+    };
+
+    if (seat.isBot && seat.aiDifficulty === 'llm' && seat.llmBotId) {
+      const seq = ++this.llmTurnSeq;
+      const ctx = this.buildLlmContext(seatIndex);
+      void askLlmDiscard(ctx).then((ans) => {
+        if (seq !== this.llmTurnSeq || this.status !== 'playing' || this.currentTurnSeat !== seatIndex) return;
+        if (ans && seat.hand.includes(ans.tile)) {
+          if (ans.declareTing && this.rules.extendedRules) {
+            const tingRes = this.declareTing(seatIndex, ans.tile);
+            if (tingRes.ok) return;
+          }
+          this.performDiscard(seatIndex, ans.tile);
+          return;
+        }
+        runFallbackDiscard();
+      });
+      return;
+    }
+
+    runFallbackDiscard();
+  }
+
+  private buildLlmContext(seatIndex: number): LlmDecisionContext {
+    const seat = this.seats[seatIndex];
+    const relMap: Array<[number, '下家' | '对家' | '上家']> = [
+      [(seatIndex + 1) % 4, '下家'],
+      [(seatIndex + 2) % 4, '对家'],
+      [(seatIndex + 3) % 4, '上家'],
+    ];
+    return {
+      botId: seat.llmBotId || '',
+      roundWind: this.roundWind,
       seatWind: seat.wind,
-      minFan: this.rules.minFan,
-    });
-    this.performDiscard(seatIndex, tile);
+      isDealer: seatIndex === this.dealerSeat,
+      handNumber: this.handNumber,
+      totalHands: this.totalHands,
+      wallRemaining: this.wall.length,
+      rules: { ...this.rules },
+      hand: [...seat.hand],
+      lastDrawn: seat.lastDrawn || undefined,
+      melds: seat.melds.map((m) => ({ ...m, tiles: [...m.tiles] })),
+      flowers: [...seat.flowers],
+      isTing: seat.isTing,
+      tingDiscardTiles: this.getTingDiscardTiles(seatIndex),
+      opponents: relMap.map(([oppIdx, rel]) => {
+        const opp = this.seats[oppIdx];
+        return {
+          relation: rel,
+          wind: `${WIND_NAMES[opp.wind]}风`,
+          score: opp.score,
+          isTing: opp.isTing,
+          melds: opp.melds.map((m) => ({
+            type: m.type,
+            tiles: m.type === 'kong_concealed' ? ['BACK', 'BACK', 'BACK', 'BACK'] : [...m.tiles],
+          })),
+          flowers: [...opp.flowers],
+          discards: [...opp.discards],
+        };
+      }),
+    };
   }
 
   public performSelfAction(
@@ -1318,9 +1411,41 @@ export class MahjongRoom {
   private submitBotClaim(seatIdx: number, opts: PendingClaimOption[]): void {
     if (!this.pendingClaimsBySeat.has(seatIdx) || this.chosenClaims.has(seatIdx)) return;
     const seat = this.seats[seatIdx];
+    // Always claim win immediately for LLM bots
+    const huOpt = opts.find((o) => o.type === 'hu');
+    if (seat.isBot && seat.aiDifficulty === 'llm' && huOpt) {
+      this.submitClaim(seatIdx, 'hu', huOpt.tiles);
+      return;
+    }
+    if (seat.isBot && seat.aiDifficulty === 'llm' && seat.llmBotId) {
+      const ctx = this.buildLlmContext(seatIdx);
+      void askLlmClaim(ctx, opts).then((ans) => {
+        if (!this.pendingClaimsBySeat.has(seatIdx) || this.chosenClaims.has(seatIdx)) return;
+        if (ans) {
+          this.submitClaim(seatIdx, ans.type, ans.tiles);
+          return;
+        }
+        const fallback = chooseAiClaim(
+          {
+            difficulty: 'master',
+            hand: seat.hand,
+            melds: seat.melds,
+            flowers: seat.flowers,
+            visibleDiscards: this.seats.flatMap((s) => s.discards),
+            opponentMeldCounts: this.seats.filter((_, i) => i !== seatIdx).map((s) => s.melds.length),
+            prevalentWind: this.roundWind,
+            seatWind: seat.wind,
+            minFan: this.rules.minFan,
+          },
+          opts
+        );
+        this.submitClaim(seatIdx, fallback.type, fallback.tiles);
+      });
+      return;
+    }
     const choice = chooseAiClaim(
       {
-        difficulty: seat.isBot ? seat.aiDifficulty : 'intermediate',
+        difficulty: seat.isBot && seat.aiDifficulty !== 'llm' ? seat.aiDifficulty : 'master',
         hand: seat.hand,
         melds: seat.melds,
         flowers: seat.flowers,
@@ -1892,6 +2017,9 @@ export class MahjongRoom {
         userId: s.userId,
         isBot: s.isBot,
         aiDifficulty: s.isBot ? s.aiDifficulty : undefined,
+        llmBotId: s.isBot ? s.llmBotId : undefined,
+        avatarUrl: s.isBot ? s.avatarUrl : undefined,
+        portraitUrl: s.isBot ? s.portraitUrl : undefined,
         nickname: s.nickname,
         characterId: s.characterId,
         avatarFrame: s.avatarFrame,

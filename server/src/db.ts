@@ -12,6 +12,8 @@ import {
   STARTER_CHARACTER_IDS,
   STARTER_COSMETIC_IDS,
   SystemConfig,
+  LlmBotProfile,
+  PublicLlmBotProfile,
   MahjongCheatConfig,
   MahjongCheatDealTier,
   MahjongCheatFanRoute,
@@ -226,6 +228,18 @@ export async function initDatabase(): Promise<void> {
       player_count INTEGER NOT NULL,
       participant_ids TEXT NOT NULL,
       replay_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS llm_bots (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      avatar_url TEXT NOT NULL DEFAULT '',
+      portrait_url TEXT NOT NULL DEFAULT '',
+      base_url TEXT NOT NULL DEFAULT '',
+      api_key TEXT NOT NULL DEFAULT '',
+      model_name TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
     );
 
@@ -705,4 +719,124 @@ export function getUserCheatState(userId: string): { enabled: boolean; config: M
   } catch {
     return { enabled: true, config: { ...DEFAULT_MAHJONG_CHEAT_CONFIG } };
   }
+}
+
+
+// ==================== LLM AI Bot Profiles ====================
+interface LlmBotDbRow {
+  id: string;
+  name: string;
+  enabled: number;
+  avatar_url: string;
+  portrait_url: string;
+  base_url: string;
+  api_key: string;
+  model_name: string;
+  created_at: string;
+}
+
+function mapLlmBotRow(r: LlmBotDbRow): LlmBotProfile {
+  return {
+    id: r.id,
+    name: r.name,
+    enabled: r.enabled === 1,
+    avatarUrl: r.avatar_url || '',
+    portraitUrl: r.portrait_url || '',
+    baseUrl: r.base_url || '',
+    apiKey: r.api_key || '',
+    modelName: r.model_name || '',
+    createdAt: r.created_at,
+  };
+}
+
+export function listLlmBots(): LlmBotProfile[] {
+  const rows = queryAll<LlmBotDbRow>('SELECT * FROM llm_bots ORDER BY created_at ASC');
+  return rows.map(mapLlmBotRow);
+}
+
+export function listEnabledPublicLlmBots(): PublicLlmBotProfile[] {
+  const rows = queryAll<LlmBotDbRow>(
+    'SELECT id, name, avatar_url, portrait_url FROM llm_bots WHERE enabled = 1 ORDER BY created_at ASC'
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    avatarUrl: r.avatar_url || '',
+    portraitUrl: r.portrait_url || '',
+  }));
+}
+
+export function getLlmBotById(id: string): LlmBotProfile | null {
+  const r = queryOne<LlmBotDbRow>('SELECT * FROM llm_bots WHERE id = ?', [id]);
+  return r ? mapLlmBotRow(r) : null;
+}
+
+export function createLlmBot(input: {
+  name: string;
+  enabled?: boolean;
+  avatarUrl?: string;
+  portraitUrl?: string;
+  baseUrl?: string;
+  apiKey?: string;
+  modelName?: string;
+}): LlmBotProfile {
+  const id = uuidv4();
+  const createdAt = new Date().toISOString();
+  runSql(
+    `INSERT INTO llm_bots (id, name, enabled, avatar_url, portrait_url, base_url, api_key, model_name, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      input.name.trim(),
+      input.enabled === false ? 0 : 1,
+      (input.avatarUrl || '').trim(),
+      (input.portraitUrl || '').trim(),
+      (input.baseUrl || '').trim(),
+      (input.apiKey || '').trim(),
+      (input.modelName || '').trim(),
+      createdAt,
+    ],
+    true
+  );
+  return getLlmBotById(id)!;
+}
+
+export function updateLlmBot(
+  id: string,
+  patch: Partial<{
+    name: string;
+    enabled: boolean;
+    avatarUrl: string;
+    portraitUrl: string;
+    baseUrl: string;
+    apiKey: string;
+    modelName: string;
+  }>
+): LlmBotProfile | null {
+  const existing = getLlmBotById(id);
+  if (!existing) return null;
+  runSql(
+    `UPDATE llm_bots
+     SET name = ?, enabled = ?, avatar_url = ?, portrait_url = ?, base_url = ?, api_key = ?, model_name = ?
+     WHERE id = ?`,
+    [
+      patch.name !== undefined ? patch.name.trim() : existing.name,
+      patch.enabled !== undefined ? (patch.enabled ? 1 : 0) : (existing.enabled ? 1 : 0),
+      patch.avatarUrl !== undefined ? patch.avatarUrl.trim() : (existing.avatarUrl || ''),
+      patch.portraitUrl !== undefined ? patch.portraitUrl.trim() : (existing.portraitUrl || ''),
+      patch.baseUrl !== undefined ? patch.baseUrl.trim() : existing.baseUrl,
+      patch.apiKey !== undefined ? patch.apiKey.trim() : (existing.apiKey || ''),
+      patch.modelName !== undefined ? patch.modelName.trim() : existing.modelName,
+      id,
+    ],
+    true
+  );
+  return getLlmBotById(id);
+}
+
+export function deleteLlmBot(id: string): boolean {
+  const existing = getLlmBotById(id);
+  if (!existing) return false;
+  runSql('DELETE FROM llm_bots WHERE id = ?', [id], true);
+  return true;
 }

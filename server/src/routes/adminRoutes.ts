@@ -5,8 +5,12 @@ import { v4 as uuidv4 } from 'uuid';
 import { AnnouncementDisplayType, AnnouncementItem } from '@guobiao/shared';
 import { AuthedRequest, requireAdmin } from '../auth';
 import {
+  createLlmBot,
+  deleteLlmBot,
   getSystemConfig,
+  listLlmBots,
   normalizeMahjongCheatConfig,
+  updateLlmBot,
   getTodayStr,
   logAdminAudit,
   queryAll,
@@ -508,6 +512,147 @@ export function createAdminRouter(hooks: AdminHooks): Router {
     );
     logAdminAudit(req.auth!.userId, req.auth!.username, 'SET_USER_CHEAT', target.username, `enabled=${enabled}`);
     res.json({ ok: true, cheatEnabled: enabled, cheatConfig: config });
+  });
+
+  // ==================== LLM AI Bot Management ====================
+  router.post('/llm-bots/fetch-models', async (req: AuthedRequest, res) => {
+    const rawBase = String(req.body?.baseUrl || '').trim();
+    const apiKey = String(req.body?.apiKey || '').trim();
+    if (!rawBase) {
+      res.status(400).json({ error: '请先填写 Base URL' });
+      return;
+    }
+    const clean = rawBase.replace(/\/+$/, '').replace(/\/chat\/completions$/i, '');
+    const modelsUrl = clean.endsWith('/models') ? clean : `${clean}/models`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    try {
+      const headers: Record<string, string> = {};
+      if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
+      const r = await fetch(modelsUrl, { headers, signal: controller.signal });
+      if (!r.ok) {
+        res.status(400).json({ error: `拉取失败 (HTTP ${r.status})` });
+        return;
+      }
+      const data = (await r.json()) as { data?: Array<{ id?: string }>; models?: Array<{ id?: string; name?: string }> };
+      const ids = new Set<string>();
+      if (Array.isArray(data?.data)) {
+        for (const item of data.data) {
+          if (typeof item?.id === 'string' && item.id.trim()) ids.add(item.id.trim());
+        }
+      } else if (Array.isArray(data?.models)) {
+        for (const item of data.models) {
+          const val = item?.id || item?.name;
+          if (typeof val === 'string' && val.trim()) ids.add(val.trim());
+        }
+      }
+      const models = Array.from(ids).sort();
+      res.json({ models });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : '拉取模型列表失败' });
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
+  router.post('/llm-bots/test', async (req: AuthedRequest, res) => {
+    const rawBase = String(req.body?.baseUrl || '').trim();
+    const apiKey = String(req.body?.apiKey || '').trim();
+    const modelName = String(req.body?.modelName || '').trim();
+    if (!rawBase || !modelName) {
+      res.status(400).json({ ok: false, error: '请先填写 Base URL 和模型名称' });
+      return;
+    }
+    const clean = rawBase.replace(/\/+$/, '').replace(/\/models$/i, '');
+    const chatUrl = clean.endsWith('/chat/completions') ? clean : `${clean}/chat/completions`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    const start = Date.now();
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
+      const r = await fetch(chatUrl, {
+        method: 'POST',
+        headers,
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: modelName,
+          max_tokens: 12,
+          temperature: 0,
+          messages: [{ role: 'user', content: 'ping, reply OK' }],
+        }),
+      });
+      const latencyMs = Date.now() - start;
+      if (!r.ok) {
+        const text = await r.text().catch(() => '');
+        res.status(400).json({ ok: false, error: `测试失败 (HTTP ${r.status}) ${text.slice(0, 120)}` });
+        return;
+      }
+      const data = (await r.json()) as { choices?: Array<{ message?: { content?: string } }> };
+      const reply = String(data?.choices?.[0]?.message?.content || 'OK').trim().slice(0, 40);
+      res.json({ ok: true, latencyMs, reply });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err instanceof Error ? err.message : '连接测试失败' });
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
+  router.get('/llm-bots', (_req, res) => {
+    res.json({ bots: listLlmBots() });
+  });
+
+  router.post('/llm-bots', (req: AuthedRequest, res) => {
+    const name = String(req.body?.name || '').trim();
+    if (!name) {
+      res.status(400).json({ error: '角色名称必填' });
+      return;
+    }
+    const bot = createLlmBot({
+      name,
+      enabled: req.body?.enabled !== false,
+      avatarUrl: String(req.body?.avatarUrl || ''),
+      portraitUrl: String(req.body?.portraitUrl || ''),
+      baseUrl: String(req.body?.baseUrl || ''),
+      apiKey: String(req.body?.apiKey || ''),
+      modelName: String(req.body?.modelName || ''),
+    });
+    logAdminAudit(req.auth!.userId, req.auth!.username, 'CREATE_LLM_BOT', bot.name, `model=${bot.modelName}`);
+    res.json({ ok: true, bot });
+  });
+
+  router.put('/llm-bots/:id', (req: AuthedRequest, res) => {
+    const id = String(req.params.id || '');
+    if (req.body?.name !== undefined && !String(req.body.name).trim()) {
+      res.status(400).json({ error: '角色名称不能为空' });
+      return;
+    }
+    const bot = updateLlmBot(id, {
+      name: req.body?.name !== undefined ? String(req.body.name) : undefined,
+      enabled: req.body?.enabled !== undefined ? Boolean(req.body.enabled) : undefined,
+      avatarUrl: req.body?.avatarUrl !== undefined ? String(req.body.avatarUrl) : undefined,
+      portraitUrl: req.body?.portraitUrl !== undefined ? String(req.body.portraitUrl) : undefined,
+      baseUrl: req.body?.baseUrl !== undefined ? String(req.body.baseUrl) : undefined,
+      apiKey: req.body?.apiKey !== undefined ? String(req.body.apiKey) : undefined,
+      modelName: req.body?.modelName !== undefined ? String(req.body.modelName) : undefined,
+    });
+    if (!bot) {
+      res.status(404).json({ error: '大模型AI角色不存在' });
+      return;
+    }
+    logAdminAudit(req.auth!.userId, req.auth!.username, 'UPDATE_LLM_BOT', bot.name, `enabled=${bot.enabled}`);
+    res.json({ ok: true, bot });
+  });
+
+  router.delete('/llm-bots/:id', (req: AuthedRequest, res) => {
+    const id = String(req.params.id || '');
+    const ok = deleteLlmBot(id);
+    if (!ok) {
+      res.status(404).json({ error: '大模型AI角色不存在' });
+      return;
+    }
+    logAdminAudit(req.auth!.userId, req.auth!.username, 'DELETE_LLM_BOT', id, '');
+    res.json({ ok: true });
   });
 
   return router;

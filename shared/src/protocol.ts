@@ -1,12 +1,32 @@
 import { TileCode, Wind } from './tiles';
 import { CharacterId } from './characters';
 
-export type AiDifficulty = 'beginner' | 'intermediate' | 'master';
+export type AiDifficulty = 'beginner' | 'intermediate' | 'master' | 'llm';
 export const AI_DIFFICULTY_LABELS: Record<AiDifficulty, string> = {
   beginner: '入门AI',
   intermediate: '进阶AI',
   master: '大师AI',
+  llm: '大模型AI',
 };
+
+export interface LlmBotProfile {
+  id: string;
+  name: string;
+  enabled: boolean;
+  avatarUrl?: string;
+  portraitUrl?: string;
+  baseUrl: string;
+  apiKey?: string;
+  modelName: string;
+  createdAt?: string;
+}
+
+export interface PublicLlmBotProfile {
+  id: string;
+  name: string;
+  avatarUrl?: string;
+  portraitUrl?: string;
+}
 
 export type MeldType = 'chi' | 'pong' | 'kong_exposed' | 'kong_concealed' | 'kong_added';
 
@@ -30,6 +50,9 @@ export interface SeatSummary {
   userId: string | null; // null if empty or bot
   isBot: boolean;
   aiDifficulty?: AiDifficulty;
+  llmBotId?: string;
+  avatarUrl?: string;
+  portraitUrl?: string;
   nickname: string;
   characterId: CharacterId;
   avatarFrame: string;
@@ -46,6 +69,9 @@ export interface PublicPlayerState {
   userId: string | null;
   isBot: boolean;
   aiDifficulty?: AiDifficulty;
+  llmBotId?: string;
+  avatarUrl?: string;
+  portraitUrl?: string;
   nickname: string;
   characterId: CharacterId;
   avatarFrame: string;

@@ -595,8 +595,9 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
             </div>
           ) : (
             <img
-              src={isTablet ? cdef.portraitUrl : cdef.avatarUrl}
-              alt={cdef.name}
+              src={isTablet ? (p.portraitUrl || p.avatarUrl || cdef.portraitUrl) : (p.avatarUrl || p.portraitUrl || cdef.avatarUrl)}
+              onError={(e) => { (e.currentTarget as HTMLImageElement).src = isTablet ? cdef.portraitUrl : cdef.avatarUrl; }}
+              alt={p.nickname || cdef.name}
               title={!p.isBot && p.userId ? '点击查看玩家战绩' : undefined}
               onClick={!p.isBot && p.userId ? () => setProfileUserId(p.userId!) : undefined}
               style={{
@@ -1608,13 +1609,13 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
             <div style={{ fontSize: 10.5, fontWeight: 900, color: '#fde047' }}>{WIND_NAMES[room.roundWind]}风圈</div>
             <div
               style={{
-                fontSize: 24,
+                fontSize: room.turnDeadlineMs === 0 ? 18 : 24,
                 fontWeight: 900,
-                color: countdown <= 5 ? '#ef4444' : '#fff',
+                color: room.turnDeadlineMs === 0 ? '#38bdf8' : countdown <= 5 ? '#ef4444' : '#fff',
                 lineHeight: 1.1,
               }}
             >
-              {countdown}
+              {room.turnDeadlineMs === 0 ? '∞' : countdown}
             </div>
             <div style={{ fontSize: 9.5, color: '#cbd5e1' }}>余 {room.wallRemaining} 张</div>
           </div>

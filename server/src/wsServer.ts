@@ -308,7 +308,8 @@ export class GameWsServer {
         const res = room.addOrUpdateBot(
           seat,
           Number(payload.seatIndex),
-          (payload.difficulty as AiDifficulty) || 'intermediate'
+          (payload.difficulty as AiDifficulty) || 'intermediate',
+          typeof payload.llmBotId === 'string' ? payload.llmBotId : undefined
         );
         if (!res.ok) this.sendRaw(conn.ws, 'error', { message: res.error });
         break;
