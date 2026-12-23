@@ -535,7 +535,7 @@ export const GameTablePage: React.FC<GameTablePageProps> = ({
     const isInVoice = Boolean(p.userId && room.voiceSession?.participantIds.includes(p.userId));
     const isDealer = p.seatIndex === room.dealerSeat;
     const isMeCard = p.seatIndex === mySeat;
-    const showCheatBadge = isMeCard && Boolean(user.cheatEnabled);
+    const showCheatBadge = Boolean(p.cheatEnabled || (isMeCard && user.cheatEnabled));
     const bSize = isTablet ? 26 : 16;
     const bOff = isTablet ? -8 : -5;
     const bBorder = isTablet ? '2px solid' : '1.5px solid';

@@ -237,15 +237,15 @@ export const RoomPrepPage: React.FC<RoomPrepPageProps> = ({
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
                       <span style={{ fontSize: 13, color: '#94a3b8' }}>空位（可分享房号或加AI）</span>
                       {isHost && (
-                        <div style={{ display: 'flex', gap: 6 }}>
+                        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'center' }}>
                           {(['beginner', 'intermediate', 'master'] as AiDifficulty[]).map((diff) => (
                             <button
                               key={diff}
                               onClick={() => onAddOrUpdateBot(p.seatIndex, diff)}
                               className="kaiji-btn-secondary"
-                              style={{ padding: '4px 7px', fontSize: 11, display: 'flex', alignItems: 'center', gap: 3 }}
+                              style={{ padding: '4px 6px', fontSize: 10.5, display: 'flex', alignItems: 'center', gap: 2, whiteSpace: 'nowrap' }}
                             >
-                              <Bot size={12} />
+                              <Bot size={11} />
                               <span>{AI_DIFFICULTY_LABELS[diff]}</span>
                             </button>
                           ))}
@@ -259,118 +259,116 @@ export const RoomPrepPage: React.FC<RoomPrepPageProps> = ({
           </div>
 
           {/* Rule Settings Panel */}
-          <div className="kaiji-panel" style={{ flex: 0.9, padding: 14, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-            <div>
-              <div style={{ fontWeight: 900, fontSize: 16, color: '#fde047', borderBottom: '1px solid rgba(251,191,36,0.25)', paddingBottom: 8, marginBottom: 12 }}>
-                牌局规则设置
+          <div className="kaiji-panel" style={{ flex: 0.9, padding: '11px 13px', display: 'flex', flexDirection: 'column', gap: 8, minHeight: 0, overflow: 'hidden' }}>
+            <div style={{ fontWeight: 900, fontSize: 15, color: '#fde047', borderBottom: '1px solid rgba(251,191,36,0.25)', paddingBottom: 6, flexShrink: 0 }}>
+              牌局规则设置
+            </div>
+
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 7, fontSize: 12.5, paddingRight: 2 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                <span style={{ whiteSpace: 'nowrap' }}>局数选择</span>
+                <div style={{ display: 'flex', gap: 5 }}>
+                  {([1, 4] as const).map((c) => (
+                    <button
+                      key={c}
+                      disabled={!isHost}
+                      onClick={() => onUpdateRules({ circles: c })}
+                      className={room.rules.circles === c ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
+                      style={{ padding: '3px 9px', fontSize: 11.5, whiteSpace: 'nowrap' }}
+                    >
+                      {c === 1 ? '东风一圈(4局)' : '四圈完整(16局)'}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 11, fontSize: 13 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span>局数选择</span>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    {([1, 4] as const).map((c) => (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                <span style={{ whiteSpace: 'nowrap' }}>每番底分</span>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  {[0, 10, 50, 100].map((bet) => (
+                    <button
+                      key={bet}
+                      disabled={!isHost}
+                      onClick={() => onUpdateRules({ baseBet: bet })}
+                      className={room.rules.baseBet === bet ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
+                      style={{ padding: '3px 7px', fontSize: 11, whiteSpace: 'nowrap' }}
+                    >
+                      {bet === 0 ? '0练习' : `${bet}金`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                <span style={{ whiteSpace: 'nowrap' }}>出牌时限</span>
+                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                  {([15, 30, 60, 120, 300] as const).map((sec) => (
+                    <button
+                      key={sec}
+                      disabled={!isHost}
+                      onClick={() => onUpdateRules({ turnTimeoutSec: sec })}
+                      className={room.rules.turnTimeoutSec === sec ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
+                      style={{ padding: '3px 6px', fontSize: 11, whiteSpace: 'nowrap' }}
+                    >
+                      {sec}秒
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                <span style={{ whiteSpace: 'nowrap', fontWeight: 800, color: room.rules.extendedRules ? '#fde047' : '#e2e8f0' }}>
+                  ⚡ 拓展玩法
+                  <span style={{ fontSize: 9.5, fontWeight: 500, color: '#94a3b8', marginLeft: 4 }}>天/地胡·报听·改番</span>
+                </span>
+                <button
+                  disabled={!isHost}
+                  onClick={() =>
+                    onUpdateRules({
+                      extendedRules: !room.rules.extendedRules,
+                      ...(!room.rules.extendedRules ? {} : { minFan: 8 }),
+                    })
+                  }
+                  className={room.rules.extendedRules ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
+                  style={{ padding: '3px 10px', fontSize: 11, whiteSpace: 'nowrap' }}
+                >
+                  {room.rules.extendedRules ? '已开启' : '关闭(标准)'}
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, opacity: room.rules.extendedRules ? 1 : 0.58 }}>
+                <span style={{ whiteSpace: 'nowrap' }}>起胡番数</span>
+                <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                  {room.rules.extendedRules ? (
+                    ([1, 2, 4, 8] as const).map((fan) => (
                       <button
-                        key={c}
+                        key={fan}
                         disabled={!isHost}
-                        onClick={() => onUpdateRules({ circles: c })}
-                        className={room.rules.circles === c ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
-                        style={{ padding: '4px 10px', fontSize: 12 }}
+                        onClick={() => onUpdateRules({ minFan: fan })}
+                        className={room.rules.minFan === fan ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
+                        style={{ padding: '3px 8px', fontSize: 11, whiteSpace: 'nowrap' }}
                       >
-                        {c === 1 ? '东风一圈(4局)' : '四圈完整(16局)'}
+                        {fan}番
                       </button>
-                    ))}
-                  </div>
+                    ))
+                  ) : (
+                    <span style={{ fontSize: 11, fontWeight: 800, color: '#cbd5e1', padding: '2px 9px', borderRadius: 6, background: 'rgba(15,23,42,0.7)', border: '1px solid rgba(148,163,184,0.3)', whiteSpace: 'nowrap' }}>
+                      固定 8 番
+                    </span>
+                  )}
                 </div>
+              </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span>每番底分</span>
-                  <div style={{ display: 'flex', gap: 5 }}>
-                    {[0, 10, 50, 100].map((bet) => (
-                      <button
-                        key={bet}
-                        disabled={!isHost}
-                        onClick={() => onUpdateRules({ baseBet: bet })}
-                        className={room.rules.baseBet === bet ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
-                        style={{ padding: '4px 8px', fontSize: 11 }}
-                      >
-                        {bet === 0 ? '0练习' : `${bet}金`}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span>出牌时限</span>
-                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                    {([15, 30, 60, 120, 300] as const).map((sec) => (
-                      <button
-                        key={sec}
-                        disabled={!isHost}
-                        onClick={() => onUpdateRules({ turnTimeoutSec: sec })}
-                        className={room.rules.turnTimeoutSec === sec ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
-                        style={{ padding: '4px 7px', fontSize: 11 }}
-                      >
-                        {sec}秒
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                    <span style={{ fontWeight: 800, color: room.rules.extendedRules ? '#fde047' : '#e2e8f0' }}>⚡ 拓展玩法</span>
-                    <span style={{ fontSize: 10, color: '#94a3b8' }}>天胡/地胡、报听、自选起胡番数</span>
-                  </div>
-                  <button
-                    disabled={!isHost}
-                    onClick={() =>
-                      onUpdateRules({
-                        extendedRules: !room.rules.extendedRules,
-                        ...(!room.rules.extendedRules ? {} : { minFan: 8 }),
-                      })
-                    }
-                    className={room.rules.extendedRules ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
-                    style={{ padding: '4px 12px', fontSize: 11.5, whiteSpace: 'nowrap' }}
-                  >
-                    {room.rules.extendedRules ? '已开启' : '已关闭（标准）'}
-                  </button>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', opacity: room.rules.extendedRules ? 1 : 0.58 }}>
-                  <span>起胡番数</span>
-                  <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
-                    {room.rules.extendedRules ? (
-                      ([1, 2, 4, 8] as const).map((fan) => (
-                        <button
-                          key={fan}
-                          disabled={!isHost}
-                          onClick={() => onUpdateRules({ minFan: fan })}
-                          className={room.rules.minFan === fan ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
-                          style={{ padding: '4px 9px', fontSize: 11 }}
-                        >
-                          {fan}番
-                        </button>
-                      ))
-                    ) : (
-                      <span style={{ fontSize: 11.5, fontWeight: 800, color: '#cbd5e1', padding: '3px 10px', borderRadius: 6, background: 'rgba(15,23,42,0.7)', border: '1px solid rgba(148,163,184,0.3)' }}>
-                        固定 8 番（开启拓展可改）
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span>补花规则</span>
-                  <button
-                    disabled={!isHost}
-                    onClick={() => onUpdateRules({ includeFlowers: !room.rules.includeFlowers })}
-                    className={room.rules.includeFlowers ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
-                    style={{ padding: '4px 12px', fontSize: 12 }}
-                  >
-                    {room.rules.includeFlowers ? '含8花牌 (144张)' : '不含花牌 (136张)'}
-                  </button>
-                </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                <span style={{ whiteSpace: 'nowrap' }}>补花规则</span>
+                <button
+                  disabled={!isHost}
+                  onClick={() => onUpdateRules({ includeFlowers: !room.rules.includeFlowers })}
+                  className={room.rules.includeFlowers ? 'kaiji-btn-primary' : 'kaiji-btn-secondary'}
+                  style={{ padding: '3px 10px', fontSize: 11.5, whiteSpace: 'nowrap' }}
+                >
+                  {room.rules.includeFlowers ? '含8花牌 (144张)' : '不含花牌 (136张)'}
+                </button>
               </div>
             </div>
 
@@ -380,19 +378,21 @@ export const RoomPrepPage: React.FC<RoomPrepPageProps> = ({
                 className="kaiji-btn-primary"
                 style={{
                   width: '100%',
-                  padding: '12px 0',
-                  fontSize: 17,
+                  padding: '9px 0',
+                  fontSize: 15.5,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  gap: 8,
+                  gap: 6,
+                  flexShrink: 0,
+                  marginTop: 2,
                 }}
               >
-                <Play size={18} />
+                <Play size={16} />
                 <span>开始牌局（空位自动补AI）</span>
               </button>
             ) : (
-              <div style={{ textAlign: 'center', color: '#94a3b8', fontSize: 13 }}>等待房主点击开始牌局…</div>
+              <div style={{ textAlign: 'center', color: '#94a3b8', fontSize: 12.5, flexShrink: 0 }}>等待房主点击开始牌局…</div>
             )}
           </div>
         </div>

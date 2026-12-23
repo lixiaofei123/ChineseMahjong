@@ -1902,6 +1902,7 @@ export class MahjongRoom {
         ready: s.ready,
         isAutoManaged: s.isAutoManaged,
         isTing: s.isTing,
+        cheatEnabled: !s.isBot && s.userId ? getUserCheatState(s.userId).enabled : undefined,
         handCount: s.hand.length,
         hand: isSelf || canXray || this.status === 'round_end' || this.status === 'finished' ? [...s.hand] : undefined,
         melds: s.melds.map((m) => ({

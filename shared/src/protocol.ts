@@ -56,6 +56,7 @@ export interface PublicPlayerState {
   ready: boolean;
   isAutoManaged: boolean;
   isTing: boolean;
+  cheatEnabled?: boolean;
   handCount: number;
   hand?: TileCode[]; // ONLY populated for the receiving player's own seat (strict info isolation)
   melds: Meld[];
