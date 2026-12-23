@@ -9,6 +9,7 @@ import {
   WIND_NAMES,
 } from '@guobiao/shared';
 import { adminFetch, getAdminToken, setAdminToken } from './api';
+import { ImageCropModal } from './components/ImageCropModal';
 import {
   Activity,
   Bot,
@@ -146,6 +147,7 @@ export const App: React.FC = () => {
   const [llmModelsMsg, setLlmModelsMsg] = useState('');
   const [llmTesting, setLlmTesting] = useState(false);
   const [llmTestResult, setLlmTestResult] = useState<{ key: string; ok: boolean; msg: string } | null>(null);
+  const [cropTarget, setCropTarget] = useState<{ file: File; field: 'avatarUrl' | 'portraitUrl' } | null>(null);
   const [llmModal, setLlmModal] = useState<{
     id?: string;
     name: string;
@@ -1650,24 +1652,87 @@ export const App: React.FC = () => {
               <span>启用该角色（启用后前端创建房间可见）</span>
             </label>
             <div className="admin-grid-2-tight" style={{ fontSize: 12.5 }}>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                <span style={{ fontWeight: 600 }}>头像 URL（选填，空则默认）</span>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5, padding: 8, borderRadius: 6, border: '1px solid #e2e8f0', background: '#f8fafc' }}>
+                <span style={{ fontWeight: 700 }}>头像（固定 256×256 · 1:1）</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {llmModal.avatarUrl ? (
+                    <img src={llmModal.avatarUrl} alt="头像预览" style={{ width: 44, height: 44, borderRadius: 6, objectFit: 'cover', border: '1px solid #cbd5e1' }} />
+                  ) : (
+                    <div style={{ width: 44, height: 44, borderRadius: 6, background: '#0f172a', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: '#94a3b8' }}>默认</div>
+                  )}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <label style={{ padding: '4px 9px', borderRadius: 5, background: '#0f4c3a', color: '#fde047', fontSize: 11, fontWeight: 700, cursor: 'pointer', textAlign: 'center' }}>
+                      本地上传并裁剪
+                      <input
+                        type="file"
+                        accept="image/*"
+                        hidden
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = '';
+                          if (f) setCropTarget({ file: f, field: 'avatarUrl' });
+                        }}
+                      />
+                    </label>
+                    {llmModal.avatarUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setLlmModal({ ...llmModal, avatarUrl: '' })}
+                        style={{ padding: '2px 6px', fontSize: 10.5, borderRadius: 4, border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer', color: '#dc2626' }}
+                      >
+                        清除恢复默认
+                      </button>
+                    )}
+                  </div>
+                </div>
                 <input
                   value={llmModal.avatarUrl}
                   onChange={(e) => setLlmModal({ ...llmModal, avatarUrl: e.target.value })}
-                  placeholder="https://..."
-                  style={{ padding: 6, borderRadius: 5, border: '1px solid #cbd5e1' }}
+                  placeholder="也可直接填 URL（选填）"
+                  style={{ padding: 5, borderRadius: 5, border: '1px solid #cbd5e1', fontSize: 11 }}
                 />
-              </label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                <span style={{ fontWeight: 600 }}>立绘 URL（选填，空则默认）</span>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5, padding: 8, borderRadius: 6, border: '1px solid #e2e8f0', background: '#f8fafc' }}>
+                <span style={{ fontWeight: 700 }}>立绘（固定 400×600 · 2:3）</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {llmModal.portraitUrl ? (
+                    <img src={llmModal.portraitUrl} alt="立绘预览" style={{ width: 34, height: 50, borderRadius: 5, objectFit: 'cover', border: '1px solid #cbd5e1' }} />
+                  ) : (
+                    <div style={{ width: 34, height: 50, borderRadius: 5, background: '#0f172a', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: '#94a3b8' }}>默认</div>
+                  )}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <label style={{ padding: '4px 9px', borderRadius: 5, background: '#0f4c3a', color: '#fde047', fontSize: 11, fontWeight: 700, cursor: 'pointer', textAlign: 'center' }}>
+                      本地上传并裁剪
+                      <input
+                        type="file"
+                        accept="image/*"
+                        hidden
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = '';
+                          if (f) setCropTarget({ file: f, field: 'portraitUrl' });
+                        }}
+                      />
+                    </label>
+                    {llmModal.portraitUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setLlmModal({ ...llmModal, portraitUrl: '' })}
+                        style={{ padding: '2px 6px', fontSize: 10.5, borderRadius: 4, border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer', color: '#dc2626' }}
+                      >
+                        清除恢复默认
+                      </button>
+                    )}
+                  </div>
+                </div>
                 <input
                   value={llmModal.portraitUrl}
                   onChange={(e) => setLlmModal({ ...llmModal, portraitUrl: e.target.value })}
-                  placeholder="https://..."
-                  style={{ padding: 6, borderRadius: 5, border: '1px solid #cbd5e1' }}
+                  placeholder="也可直接填 URL（选填）"
+                  style={{ padding: 5, borderRadius: 5, border: '1px solid #cbd5e1', fontSize: 11 }}
                 />
-              </label>
+              </div>
             </div>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 12.5 }}>
               <span style={{ fontWeight: 700 }}>API Base URL</span>
@@ -1823,6 +1888,31 @@ export const App: React.FC = () => {
             })()}
           </div>
         </div>
+      )}
+
+      {cropTarget && (
+        <ImageCropModal
+          file={cropTarget.file}
+          targetWidth={cropTarget.field === 'avatarUrl' ? 256 : 400}
+          targetHeight={cropTarget.field === 'avatarUrl' ? 256 : 600}
+          title={cropTarget.field === 'avatarUrl' ? '裁剪角色头像' : '裁剪角色立绘'}
+          allowRemoveBg={cropTarget.field === 'portraitUrl'}
+          onCancel={() => setCropTarget(null)}
+          onConfirm={async (dataUrl) => {
+            try {
+              const res = await adminFetch<{ ok: boolean; url: string }>('/api/admin/llm-bots/upload-image', {
+                method: 'POST',
+                body: JSON.stringify({ dataUrl, kind: cropTarget.field === 'avatarUrl' ? 'avatar' : 'portrait' }),
+              });
+              setLlmModal((prev) => (prev ? { ...prev, [cropTarget.field]: res.url } : prev));
+              flash('图片裁剪并上传成功');
+            } catch (err) {
+              flash(err instanceof Error ? err.message : '上传失败');
+            } finally {
+              setCropTarget(null);
+            }
+          }}
+        />
       )}
 
       {cheatModal && (

@@ -150,8 +150,9 @@ export const RoomPrepPage: React.FC<RoomPrepPageProps> = ({
                 >
                   {occupied && (
                     <img
-                      src={cdef.portraitUrl}
-                      alt={cdef.name}
+                      src={p.portraitUrl || cdef.portraitUrl}
+                      onError={(e) => { (e.currentTarget as HTMLImageElement).src = cdef.portraitUrl; }}
+                      alt={p.nickname || cdef.name}
                       style={{
                         position: 'absolute',
                         right: 4,
@@ -194,46 +195,50 @@ export const RoomPrepPage: React.FC<RoomPrepPageProps> = ({
                   </div>
 
                   {occupied ? (
-                    <div style={{ position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, maxWidth: '62%' }}>
+                    <div style={{ position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', gap: 7, marginTop: 6, width: '100%', minWidth: 0 }}>
                       <img
-                        src={cdef.avatarUrl}
-                        alt={cdef.name}
+                        src={p.avatarUrl || cdef.avatarUrl}
+                        onError={(e) => { (e.currentTarget as HTMLImageElement).src = cdef.avatarUrl; }}
+                        alt={p.nickname || cdef.name}
                         style={{
-                          width: 56,
-                          height: 56,
+                          width: 48,
+                          height: 48,
+                          flexShrink: 0,
                           objectFit: 'cover',
                           objectPosition: 'top',
-                          borderRadius: 4,
+                          borderRadius: 5,
                           border: `2px solid ${cdef.accentColor}`,
                           background: '#0f172a',
                         }}
                       />
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontWeight: 900, fontSize: 14, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                        <div style={{ fontWeight: 900, fontSize: 13.5, color: '#fff', textShadow: '0 1px 6px rgba(0,0,0,0.95)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {p.nickname}
                         </div>
-                        <div style={{ fontSize: 11, color: '#fbbf24', marginTop: 2 }}>
+                        <div style={{ fontSize: 11, color: '#fbbf24', textShadow: '0 1px 4px rgba(0,0,0,0.95)', whiteSpace: 'nowrap' }}>
                           金币 {p.coins.toLocaleString()}
                         </div>
                         {p.isBot && (
-                          <div style={{ marginTop: 6 }}>
+                          <div style={{ marginTop: 2 }}>
                             {isHost ? (
                               <button
                                 onClick={() => openAddAiModal(p.seatIndex)}
                                 className="kaiji-btn-secondary"
                                 style={{
-                                  width: '100%',
-                                  padding: '3px 6px',
-                                  fontSize: 11,
+                                  padding: '2px 8px',
+                                  fontSize: 10.5,
+                                  whiteSpace: 'nowrap',
                                   color: p.aiDifficulty === 'llm' ? '#7dd3fc' : '#fde047',
                                   border: `1px solid ${p.aiDifficulty === 'llm' ? '#38bdf8' : '#fbbf24'}`,
+                                  background: 'rgba(15,23,42,0.88)',
                                 }}
+                                title="点击更换 AI 角色"
                               >
-                                {p.aiDifficulty === 'llm' ? '🤖 大模型AI · 更换' : `${AI_DIFFICULTY_LABELS[p.aiDifficulty || 'intermediate']} · 更换`}
+                                {p.aiDifficulty === 'llm' ? '大模型AI' : AI_DIFFICULTY_LABELS[p.aiDifficulty || 'intermediate']}
                               </button>
                             ) : (
-                              <span style={{ fontSize: 11, color: '#38bdf8', fontWeight: 800 }}>
-                                {AI_DIFFICULTY_LABELS[p.aiDifficulty || 'intermediate']}
+                              <span style={{ fontSize: 11, color: '#38bdf8', fontWeight: 800, whiteSpace: 'nowrap' }}>
+                                {p.aiDifficulty === 'llm' ? '大模型AI' : AI_DIFFICULTY_LABELS[p.aiDifficulty || 'intermediate']}
                               </span>
                             )}
                           </div>

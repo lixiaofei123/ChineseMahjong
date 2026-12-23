@@ -1,4 +1,6 @@
 import { verifyLiveKitConnection } from '../voice/livekitToken';
+import fs from 'fs';
+import path from 'path';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
@@ -596,6 +598,27 @@ export function createAdminRouter(hooks: AdminHooks): Router {
     } finally {
       clearTimeout(timer);
     }
+  });
+
+  router.post('/llm-bots/upload-image', (req: AuthedRequest, res) => {
+    const dataUrl = String(req.body?.dataUrl || '');
+    const m = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/);
+    if (!m) {
+      res.status(400).json({ error: '无效的图片格式（仅支持 PNG/JPG/WebP）' });
+      return;
+    }
+    const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
+    const buf = Buffer.from(m[2], 'base64');
+    if (buf.length > 4 * 1024 * 1024) {
+      res.status(400).json({ error: '图片大小不能超过 4MB' });
+      return;
+    }
+    const dataDir = process.env.DATA_DIR || path.resolve(__dirname, '../../../data');
+    const dir = path.join(dataDir, 'uploads', 'llm-bots');
+    fs.mkdirSync(dir, { recursive: true });
+    const filename = `${uuidv4()}.${ext}`;
+    fs.writeFileSync(path.join(dir, filename), buf);
+    res.json({ ok: true, url: `/uploads/llm-bots/${filename}` });
   });
 
   router.get('/llm-bots', (_req, res) => {

@@ -34,7 +34,7 @@ import {
   sortTiles,
 } from '@guobiao/shared';
 import { chooseAiClaim, chooseAiDiscard } from './aiEngine';
-import { askLlmClaim, askLlmDiscard, LlmDecisionContext } from './llmBotService';
+import { askLlmDiscard, LlmDecisionContext } from './llmBotService';
 import { getLlmBotById, queryOne, runSql, saveDb, tryTriggerBankruptcySubsidy, getUserCheatState } from '../db';
 
 export interface SeatInternal {
@@ -963,7 +963,7 @@ export class MahjongRoom {
       this.syncAll();
       this.botTimer = setTimeout(() => this.executeBotTurn(seatIndex), 600);
     } else if (seat.isBot || seat.isAutoManaged) {
-      this.botTimer = setTimeout(() => this.executeBotTurn(seatIndex), seat.isBot ? 5000 : 1800);
+      this.botTimer = setTimeout(() => this.executeBotTurn(seatIndex), seat.isBot ? 2000 : 1800);
     } else {
       this.turnTimer = setTimeout(() => {
         if (this.status === 'playing' && this.currentTurnSeat === seatIndex && this.pendingClaimsBySeat.size === 0) {
@@ -1393,7 +1393,7 @@ export class MahjongRoom {
     for (const [seatIdx, opts] of this.pendingClaimsBySeat.entries()) {
       const seat = this.seats[seatIdx];
       if (seat.isBot || seat.isAutoManaged) {
-        setTimeout(() => this.submitBotClaim(seatIdx, opts), seat.isBot ? 1400 : 900);
+        setTimeout(() => this.submitBotClaim(seatIdx, opts), seat.isBot ? 500 : 900);
       }
     }
 
@@ -1417,32 +1417,7 @@ export class MahjongRoom {
       this.submitClaim(seatIdx, 'hu', huOpt.tiles);
       return;
     }
-    if (seat.isBot && seat.aiDifficulty === 'llm' && seat.llmBotId) {
-      const ctx = this.buildLlmContext(seatIdx);
-      void askLlmClaim(ctx, opts).then((ans) => {
-        if (!this.pendingClaimsBySeat.has(seatIdx) || this.chosenClaims.has(seatIdx)) return;
-        if (ans) {
-          this.submitClaim(seatIdx, ans.type, ans.tiles);
-          return;
-        }
-        const fallback = chooseAiClaim(
-          {
-            difficulty: 'master',
-            hand: seat.hand,
-            melds: seat.melds,
-            flowers: seat.flowers,
-            visibleDiscards: this.seats.flatMap((s) => s.discards),
-            opponentMeldCounts: this.seats.filter((_, i) => i !== seatIdx).map((s) => s.melds.length),
-            prevalentWind: this.roundWind,
-            seatWind: seat.wind,
-            minFan: this.rules.minFan,
-          },
-          opts
-        );
-        this.submitClaim(seatIdx, fallback.type, fallback.tiles);
-      });
-      return;
-    }
+    // LLM bots always delegate claim responses (chi/pong/kong/hu/pass) directly to master rule AI
     const choice = chooseAiClaim(
       {
         difficulty: seat.isBot && seat.aiDifficulty !== 'llm' ? seat.aiDifficulty : 'master',
